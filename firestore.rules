@@ -1,0 +1,661 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isBoundedStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll(['cityName', 'commandPin', 'googleSheetsCsvUrl']) &&
+        data.keys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized']) &&
+        isNonEmptyStr(data.cityName, 120) &&
+        (!('cityLogoUrl' in data) || isBoundedStr(data.cityLogoUrl, 90000)) &&
+        isNonEmptyStr(data.commandPin, 32) &&
+        (!('healthCommandPin' in data) || isNonEmptyStr(data.healthCommandPin, 32)) &&
+        isBoundedStr(data.googleSheetsCsvUrl, 1000) &&
+        (!('citizenCreateAgencies' in data) || (data.citizenCreateAgencies is list && data.citizenCreateAgencies.size() <= 5 && data.citizenCreateAgencies.hasOnly(['police', 'justice', 'health']))) &&
+        (!('adminAvatarUrl' in data) || isBoundedStr(data.adminAvatarUrl, 65000)) &&
+        (!('adminWallpaperId' in data) || isBoundedStr(data.adminWallpaperId, 40)) &&
+        (!('jobsInitialized' in data) || data.jobsInitialized is bool);
+    }
+
+    function isValidProvinceItem(data) {
+      return data.keys().hasAll(['id', 'name', 'order']) &&
+        data.keys().hasOnly(['id', 'name', 'order']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.name, 80) &&
+        data.order is number && data.order >= 0 && data.order <= 1000;
+    }
+
+    function isValidPoliceRank(data) {
+      return data.keys().hasAll(['id', 'name', 'order']) &&
+        data.keys().hasOnly(['id', 'name', 'order']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.name, 120) &&
+        data.order is number && data.order >= 0 && data.order <= 1000;
+    }
+
+    function isValidHealthRank(data) {
+      return data.keys().hasAll(['id', 'name', 'order']) &&
+        data.keys().hasOnly(['id', 'name', 'order']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.name, 120) &&
+        data.order is number && data.order >= 0 && data.order <= 1000;
+    }
+
+    function isValidJudgeRank(data) {
+      return data.keys().hasAll(['id', 'name', 'order', 'permissions']) &&
+        data.keys().hasOnly(['id', 'name', 'order', 'permissions']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.name, 120) &&
+        data.order is number && data.order >= 0 && data.order <= 1000 &&
+        data.permissions is map &&
+        data.permissions.keys().hasAll(['manageCitizens', 'manageVerdicts', 'manageWarrants', 'deleteRecords', 'viewFullRecords']) &&
+        data.permissions.keys().hasOnly(['manageCitizens', 'manageVerdicts', 'manageWarrants', 'deleteRecords', 'viewFullRecords']) &&
+        data.permissions.manageCitizens is bool &&
+        data.permissions.manageVerdicts is bool &&
+        data.permissions.manageWarrants is bool &&
+        data.permissions.deleteRecords is bool &&
+        data.permissions.viewFullRecords is bool;
+    }
+
+    function isValidDepartment(data) {
+      return data.keys().hasAll(['id', 'code', 'name']) &&
+        data.keys().hasOnly(['id', 'code', 'name', 'description']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.code, 24) &&
+        isNonEmptyStr(data.name, 120) &&
+        (!('description' in data) || isBoundedStr(data.description, 500));
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['id', 'fullName', 'username', 'password', 'agency', 'rankId', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'fullName', 'username', 'password', 'agency', 'rankId', 'citizenId', 'active', 'canManageCitizens', 'createdAt']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.fullName, 120) &&
+        isNonEmptyStr(data.username, 80) &&
+        isNonEmptyStr(data.password, 120) &&
+        data.agency in ['police', 'justice', 'health', 'admin'] &&
+        isNonEmptyStr(data.rankId, 64) &&
+        (!('citizenId' in data) || isBoundedStr(data.citizenId, 64)) &&
+        data.active is bool &&
+        (!('canManageCitizens' in data) || data.canManageCitizens is bool) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidCitizen(data) {
+      return data.keys().hasAll(['id', 'firstName', 'secondName', 'age', 'province', 'nationalId', 'generalStatus', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'firstName', 'secondName', 'age', 'province', 'nationalId', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps', 'jobId', 'jobTitle', 'createdAt']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.firstName, 80) &&
+        isNonEmptyStr(data.secondName, 80) &&
+        data.age is number && data.age >= 1 && data.age <= 150 &&
+        isNonEmptyStr(data.province, 80) &&
+        data.nationalId is string && data.nationalId.matches('^[0-9]{6}$') &&
+        data.generalStatus in ['سليم', 'مطلوب للشرطة', 'مطلوب للقضاء', 'محكوم'] &&
+        (!('password' in data) || isNonEmptyStr(data.password, 120)) &&
+        (!('balance' in data) || (data.balance is number && data.balance >= 0 && data.balance <= 10000000000)) &&
+        (!('mdtInstalled' in data) || data.mdtInstalled is bool) &&
+        (!('avatarUrl' in data) || isBoundedStr(data.avatarUrl, 65000)) &&
+        (!('wallpaperId' in data) || isBoundedStr(data.wallpaperId, 40)) &&
+        (!('installedApps' in data) || (data.installedApps is list && data.installedApps.size() <= 15 && data.installedApps.hasOnly(['taghreeda', 'tikbook', 'mdt']))) &&
+        (!('jobId' in data) || isBoundedStr(data.jobId, 64)) &&
+        (!('jobTitle' in data) || isBoundedStr(data.jobTitle, 120)) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidJobDefinition(data) {
+      return data.keys().hasAll(['id', 'name', 'order', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'name', 'sector', 'description', 'order', 'createdAt']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.name, 120) &&
+        (!('sector' in data) || isBoundedStr(data.sector, 80)) &&
+        (!('description' in data) || isBoundedStr(data.description, 300)) &&
+        data.order is number && data.order >= 0 && data.order <= 1000 &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidCitizenAsset(data) {
+      return data.keys().hasAll(['id', 'citizenId', 'type', 'name', 'notes', 'addedBy', 'addedAt']) &&
+        data.keys().hasOnly(['id', 'citizenId', 'type', 'name', 'notes', 'addedBy', 'addedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.citizenId) &&
+        data.type in ['سيارة / مركبة', 'بيت / عقار'] &&
+        isNonEmptyStr(data.name, 160) &&
+        isBoundedStr(data.notes, 500) &&
+        isNonEmptyStr(data.addedBy, 120) &&
+        isNonEmptyStr(data.addedAt, 64);
+    }
+
+    function isValidPoliceOfficer(data) {
+      return data.keys().hasAll(['id', 'citizenId', 'status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments', 'hiredAt']) &&
+        data.keys().hasOnly(['id', 'citizenId', 'status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments', 'hiredAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.citizenId) &&
+        data.status in ['Available', 'Busy', 'Off Duty', 'Exception'] &&
+        isValidId(data.rankId) &&
+        isBoundedStr(data.position, 120) &&
+        isValidId(data.departmentId) &&
+        isNonEmptyStr(data.unit, 32) &&
+        data.points is number && data.points >= -100000 && data.points <= 1000000 &&
+        data.specialties is list && data.specialties.size() <= 10 &&
+        data.specialties.hasOnly(['Airship', 'Motel Cycle', 'Speed Unit']) &&
+        data.warnings is map &&
+        data.warnings.keys().hasAll(['w1', 'w2', 'w3']) &&
+        data.warnings.keys().hasOnly(['w1', 'w2', 'w3']) &&
+        data.warnings.w1 is bool &&
+        data.warnings.w2 is bool &&
+        data.warnings.w3 is bool &&
+        isBoundedStr(data.comments, 500) &&
+        isNonEmptyStr(data.hiredAt, 64);
+    }
+
+    function isValidHealthOfficer(data) {
+      return data.keys().hasAll(['id', 'citizenId', 'status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments', 'hiredAt']) &&
+        data.keys().hasOnly(['id', 'citizenId', 'status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments', 'hiredAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.citizenId) &&
+        data.status in ['Available', 'Busy', 'Off Duty', 'Exception'] &&
+        isValidId(data.rankId) &&
+        isBoundedStr(data.position, 120) &&
+        isValidId(data.departmentId) &&
+        isNonEmptyStr(data.unit, 32) &&
+        data.points is number && data.points >= -100000 && data.points <= 1000000 &&
+        data.specialties is list && data.specialties.size() <= 10 &&
+        (data.specialties.size() == 0 || isNonEmptyStr(data.specialties[0], 60)) &&
+        data.warnings is map &&
+        data.warnings.keys().hasAll(['w1', 'w2', 'w3']) &&
+        data.warnings.keys().hasOnly(['w1', 'w2', 'w3']) &&
+        data.warnings.w1 is bool &&
+        data.warnings.w2 is bool &&
+        data.warnings.w3 is bool &&
+        isBoundedStr(data.comments, 500) &&
+        isNonEmptyStr(data.hiredAt, 64);
+    }
+
+    function isValidCriminalRecord(data) {
+      return data.keys().hasAll(['id', 'citizenId', 'charge', 'type', 'fineAmount', 'jailMonths', 'status', 'issuerName', 'issuerRank', 'issuerAgency', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'citizenId', 'charge', 'type', 'fineAmount', 'jailMonths', 'status', 'issuerName', 'issuerRank', 'issuerAgency', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.citizenId) &&
+        isNonEmptyStr(data.charge, 500) &&
+        data.type in ['citation', 'verdict'] &&
+        data.fineAmount is number && data.fineAmount >= 0 && data.fineAmount <= 100000000 &&
+        data.jailMonths is number && data.jailMonths >= 0 && data.jailMonths <= 10000 &&
+        data.status in ['غير مدفوعة', 'مدفوعة', 'سارية', 'منتهية'] &&
+        isNonEmptyStr(data.issuerName, 120) &&
+        isNonEmptyStr(data.issuerRank, 120) &&
+        data.issuerAgency in ['police', 'justice', 'health', 'admin'] &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidWarrant(data) {
+      return data.keys().hasAll(['id', 'citizenId', 'reason', 'severity', 'requestingAgency', 'status', 'issuerName', 'issuerRank', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'citizenId', 'reason', 'severity', 'requestingAgency', 'status', 'issuerName', 'issuerRank', 'createdAt', 'resolvedAt', 'resolvedBy']) &&
+        isValidId(data.id) &&
+        isValidId(data.citizenId) &&
+        isNonEmptyStr(data.reason, 600) &&
+        data.severity in ['منخفض', 'متوسط', 'عالي', 'خطير جداً'] &&
+        data.requestingAgency in ['مطلوب للشرطة', 'مطلوب للقضاء'] &&
+        data.status in ['نشط', 'تم القبض', 'ملغى'] &&
+        isNonEmptyStr(data.issuerName, 120) &&
+        isNonEmptyStr(data.issuerRank, 120) &&
+        isNonEmptyStr(data.createdAt, 64) &&
+        (!('resolvedAt' in data) || isBoundedStr(data.resolvedAt, 64)) &&
+        (!('resolvedBy' in data) || isBoundedStr(data.resolvedBy, 120));
+    }
+
+    function isValidOperationLog(data) {
+      return data.keys().hasAll(['id', 'action', 'details', 'actorName', 'actorAgency', 'timestamp']) &&
+        data.keys().hasOnly(['id', 'action', 'details', 'actorName', 'actorAgency', 'timestamp']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.action, 160) &&
+        isBoundedStr(data.details, 600) &&
+        isNonEmptyStr(data.actorName, 120) &&
+        data.actorAgency in ['police', 'justice', 'health', 'admin'] &&
+        isNonEmptyStr(data.timestamp, 64);
+    }
+
+    function isValidBankTransaction(data) {
+      return data.keys().hasAll(['id', 'fromCitizenId', 'fromName', 'fromNationalId', 'toCitizenId', 'toName', 'toNationalId', 'amount', 'reason', 'type', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'fromCitizenId', 'fromName', 'fromNationalId', 'toCitizenId', 'toName', 'toNationalId', 'amount', 'reason', 'type', 'createdAt']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.fromCitizenId, 64) &&
+        isNonEmptyStr(data.fromName, 120) &&
+        isNonEmptyStr(data.fromNationalId, 24) &&
+        isNonEmptyStr(data.toCitizenId, 64) &&
+        isNonEmptyStr(data.toName, 120) &&
+        isNonEmptyStr(data.toNationalId, 24) &&
+        data.amount is number && data.amount > 0 && data.amount <= 1000000000 &&
+        isBoundedStr(data.reason, 300) &&
+        data.type in ['transfer', 'admin_deposit', 'admin_deduct', 'salary'] &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['id', 'conversationId', 'senderId', 'senderName', 'senderNationalId', 'receiverId', 'receiverName', 'receiverNationalId', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'conversationId', 'senderId', 'senderName', 'senderNationalId', 'receiverId', 'receiverName', 'receiverNationalId', 'text', 'isDeleted', 'deletedAt', 'deletedBy', 'createdAt']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.conversationId, 140) &&
+        isNonEmptyStr(data.senderId, 64) &&
+        isNonEmptyStr(data.senderName, 120) &&
+        isNonEmptyStr(data.senderNationalId, 24) &&
+        isNonEmptyStr(data.receiverId, 64) &&
+        isNonEmptyStr(data.receiverName, 120) &&
+        isNonEmptyStr(data.receiverNationalId, 24) &&
+        isNonEmptyStr(data.text, 1000) &&
+        (!('isDeleted' in data) || data.isDeleted is bool) &&
+        (!('deletedAt' in data) || isBoundedStr(data.deletedAt, 64)) &&
+        (!('deletedBy' in data) || isBoundedStr(data.deletedBy, 120)) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidEmergencyReport(data) {
+      return data.keys().hasAll(['id', 'agency', 'title', 'details', 'location', 'reporterCitizenId', 'reporterName', 'reporterNationalId', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'agency', 'title', 'details', 'location', 'reporterCitizenId', 'reporterName', 'reporterNationalId', 'status', 'acceptedBy', 'acceptedAt', 'closedBy', 'closedAt', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.agency in ['police', 'health'] &&
+        isNonEmptyStr(data.title, 160) &&
+        isNonEmptyStr(data.details, 1000) &&
+        isNonEmptyStr(data.location, 200) &&
+        isNonEmptyStr(data.reporterCitizenId, 64) &&
+        isNonEmptyStr(data.reporterName, 120) &&
+        isNonEmptyStr(data.reporterNationalId, 24) &&
+        data.status in ['قيد الانتظار', 'تم الاستلام', 'مغلق'] &&
+        (!('acceptedBy' in data) || isBoundedStr(data.acceptedBy, 120)) &&
+        (!('acceptedAt' in data) || isBoundedStr(data.acceptedAt, 64)) &&
+        (!('closedBy' in data) || isBoundedStr(data.closedBy, 120)) &&
+        (!('closedAt' in data) || isBoundedStr(data.closedAt, 64)) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidHealthReport(data) {
+      return data.keys().hasAll(['id', 'citizenId', 'citizenNationalId', 'reportType', 'diagnosis', 'treatment', 'doctorName', 'doctorRank', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'citizenId', 'citizenNationalId', 'reportType', 'diagnosis', 'treatment', 'doctorName', 'doctorRank', 'notes', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.citizenId) &&
+        data.citizenNationalId is string && data.citizenNationalId.matches('^[0-9]{6}$') &&
+        isNonEmptyStr(data.reportType, 160) &&
+        isNonEmptyStr(data.diagnosis, 800) &&
+        isNonEmptyStr(data.treatment, 800) &&
+        isNonEmptyStr(data.doctorName, 120) &&
+        isNonEmptyStr(data.doctorRank, 120) &&
+        (!('notes' in data) || isBoundedStr(data.notes, 500)) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidSocialProfile(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'ownerType', 'nationalId', 'displayName', 'username', 'bio', 'avatarUrl', 'verified', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'ownerType', 'nationalId', 'displayName', 'username', 'bio', 'avatarUrl', 'verified', 'createdAt']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.ownerId, 64) &&
+        data.ownerType in ['citizen', 'admin'] &&
+        isNonEmptyStr(data.nationalId, 24) &&
+        isNonEmptyStr(data.displayName, 80) &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 32 &&
+        isBoundedStr(data.bio, 300) &&
+        isBoundedStr(data.avatarUrl, 65000) &&
+        data.verified is bool &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidTweet(data) {
+      return data.keys().hasAll(['id', 'authorId', 'content', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'authorId', 'content', 'imageUrl', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.authorId) &&
+        isNonEmptyStr(data.content, 500) &&
+        (!('imageUrl' in data) || isBoundedStr(data.imageUrl, 120000)) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidSocialLike(data) {
+      return data.keys().hasAll(['id', 'targetId', 'userId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'targetId', 'userId', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.targetId) &&
+        isValidId(data.userId) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidSocialFollow(data) {
+      return data.keys().hasAll(['id', 'followerId', 'targetId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'followerId', 'targetId', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.followerId) &&
+        isValidId(data.targetId) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidTikbookVideo(data) {
+      return data.keys().hasAll(['id', 'authorId', 'caption', 'videoUrl', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'authorId', 'caption', 'videoUrl', 'audioLabel', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.authorId) &&
+        isNonEmptyStr(data.caption, 400) &&
+        isNonEmptyStr(data.videoUrl, 940000) &&
+        (!('audioLabel' in data) || isBoundedStr(data.audioLabel, 120)) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidTikbookVideoChunk(data) {
+      return data.keys().hasAll(['id', 'videoId', 'chunkIndex', 'data', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'videoId', 'chunkIndex', 'data', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.videoId) &&
+        data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex <= 30 &&
+        isNonEmptyStr(data.data, 700000) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    match /settings/{settingId} {
+      allow get: if settingId == 'main';
+      allow create: if settingId == 'main' && isValidSystemSettings(incoming());
+      allow update: if settingId == 'main' && isValidSystemSettings(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized']);
+    }
+
+    match /provinces/{provinceId} {
+      allow get: if isValidId(provinceId);
+      allow list: if request.time != null;
+      allow create: if isValidId(provinceId) && isValidProvinceItem(incoming()) && incoming().id == provinceId;
+      allow update: if isValidId(provinceId) && isValidProvinceItem(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order']);
+      allow delete: if isValidId(provinceId);
+    }
+
+    match /policeRanks/{rankId} {
+      allow get: if isValidId(rankId);
+      allow list: if request.time != null;
+      allow create: if isValidId(rankId) && isValidPoliceRank(incoming()) && incoming().id == rankId;
+      allow update: if isValidId(rankId) && isValidPoliceRank(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order']);
+      allow delete: if isValidId(rankId);
+    }
+
+    match /healthRanks/{rankId} {
+      allow get: if isValidId(rankId);
+      allow list: if request.time != null;
+      allow create: if isValidId(rankId) && isValidHealthRank(incoming()) && incoming().id == rankId;
+      allow update: if isValidId(rankId) && isValidHealthRank(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order']);
+      allow delete: if isValidId(rankId);
+    }
+
+    match /judgeRanks/{rankId} {
+      allow get: if isValidId(rankId);
+      allow list: if request.time != null;
+      allow create: if isValidId(rankId) && isValidJudgeRank(incoming()) && incoming().id == rankId;
+      allow update: if isValidId(rankId) && isValidJudgeRank(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order', 'permissions']);
+      allow delete: if isValidId(rankId);
+    }
+
+    match /departments/{deptId} {
+      allow get: if isValidId(deptId);
+      allow list: if request.time != null;
+      allow create: if isValidId(deptId) && isValidDepartment(incoming()) && incoming().id == deptId;
+      allow update: if isValidId(deptId) && isValidDepartment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'description']);
+      allow delete: if isValidId(deptId);
+    }
+
+    match /healthDepartments/{deptId} {
+      allow get: if isValidId(deptId);
+      allow list: if request.time != null;
+      allow create: if isValidId(deptId) && isValidDepartment(incoming()) && incoming().id == deptId;
+      allow update: if isValidId(deptId) && isValidDepartment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'description']);
+      allow delete: if isValidId(deptId);
+    }
+
+    match /accounts/{accountId} {
+      allow get: if isValidId(accountId);
+      allow list: if request.time != null;
+      allow create: if isValidId(accountId) && isValidUserAccount(incoming()) && incoming().id == accountId;
+      allow update: if isValidId(accountId) && isValidUserAccount(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'username', 'password', 'agency', 'rankId', 'citizenId', 'active', 'canManageCitizens']);
+      allow delete: if isValidId(accountId) && existing().agency != 'admin';
+    }
+
+    match /citizens/{citizenId} {
+      allow get: if isValidId(citizenId);
+      allow list: if request.time != null;
+      allow create: if isValidId(citizenId) && isValidCitizen(incoming()) && incoming().id == citizenId;
+      allow update: if isValidId(citizenId) && isValidCitizen(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().nationalId == existing().nationalId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['firstName', 'secondName', 'age', 'province', 'jobId', 'jobTitle', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps']);
+      allow delete: if isValidId(citizenId);
+    }
+
+    match /jobs/{jobId} {
+      allow get: if isValidId(jobId);
+      allow list: if request.time != null;
+      allow create: if isValidId(jobId) && isValidJobDefinition(incoming()) && incoming().id == jobId;
+      allow update: if isValidId(jobId) && isValidJobDefinition(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sector', 'description', 'order']);
+      allow delete: if isValidId(jobId);
+    }
+
+    match /assets/{assetId} {
+      allow get: if isValidId(assetId);
+      allow list: if request.time != null;
+      allow create: if isValidId(assetId) && isValidCitizenAsset(incoming()) && incoming().id == assetId;
+      allow update: if isValidId(assetId) && isValidCitizenAsset(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().citizenId == existing().citizenId &&
+        incoming().addedBy == existing().addedBy &&
+        incoming().addedAt == existing().addedAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['type', 'name', 'notes']);
+      allow delete: if isValidId(assetId);
+    }
+
+    match /policeRoster/{officerId} {
+      allow get: if isValidId(officerId);
+      allow list: if request.time != null;
+      allow create: if isValidId(officerId) && isValidPoliceOfficer(incoming()) && incoming().id == officerId;
+      allow update: if isValidId(officerId) && isValidPoliceOfficer(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().citizenId == existing().citizenId &&
+        incoming().hiredAt == existing().hiredAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments']);
+      allow delete: if isValidId(officerId);
+    }
+
+    match /healthRoster/{officerId} {
+      allow get: if isValidId(officerId);
+      allow list: if request.time != null;
+      allow create: if isValidId(officerId) && isValidHealthOfficer(incoming()) && incoming().id == officerId;
+      allow update: if isValidId(officerId) && isValidHealthOfficer(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().citizenId == existing().citizenId &&
+        incoming().hiredAt == existing().hiredAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments']);
+      allow delete: if isValidId(officerId);
+    }
+
+    match /records/{recordId} {
+      allow get: if isValidId(recordId);
+      allow list: if request.time != null;
+      allow create: if isValidId(recordId) && isValidCriminalRecord(incoming()) && incoming().id == recordId;
+      allow update: if isValidId(recordId) && isValidCriminalRecord(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().citizenId == existing().citizenId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(recordId);
+    }
+
+    match /warrants/{warrantId} {
+      allow get: if isValidId(warrantId);
+      allow list: if request.time != null;
+      allow create: if isValidId(warrantId) && isValidWarrant(incoming()) && incoming().id == warrantId;
+      allow update: if isValidId(warrantId) && isValidWarrant(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().citizenId == existing().citizenId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedAt', 'resolvedBy']);
+      allow delete: if isValidId(warrantId);
+    }
+
+    match /logs/{logId} {
+      allow get: if isValidId(logId);
+      allow list: if request.time != null && request.query.limit <= 250;
+      allow create: if isValidId(logId) && isValidOperationLog(incoming()) && incoming().id == logId;
+      allow delete: if isValidId(logId);
+    }
+
+    match /bankTransactions/{txId} {
+      allow get: if isValidId(txId);
+      allow list: if request.time != null;
+      allow create: if isValidId(txId) && isValidBankTransaction(incoming()) && incoming().id == txId;
+      allow delete: if isValidId(txId);
+    }
+
+    match /messages/{msgId} {
+      allow get: if isValidId(msgId);
+      allow list: if request.time != null;
+      allow create: if isValidId(msgId) && isValidChatMessage(incoming()) && incoming().id == msgId;
+      allow update: if isValidId(msgId) && isValidChatMessage(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().conversationId == existing().conversationId &&
+        incoming().senderId == existing().senderId &&
+        incoming().receiverId == existing().receiverId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['text', 'isDeleted', 'deletedAt', 'deletedBy']);
+      allow delete: if isValidId(msgId);
+    }
+
+    match /emergencyReports/{reportId} {
+      allow get: if isValidId(reportId);
+      allow list: if request.time != null;
+      allow create: if isValidId(reportId) && isValidEmergencyReport(incoming()) && incoming().id == reportId;
+      allow update: if isValidId(reportId) && isValidEmergencyReport(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().agency == existing().agency &&
+        incoming().reporterCitizenId == existing().reporterCitizenId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedAt', 'closedBy', 'closedAt']);
+      allow delete: if isValidId(reportId);
+    }
+
+    match /healthReports/{reportId} {
+      allow get: if isValidId(reportId);
+      allow list: if request.time != null;
+      allow create: if isValidId(reportId) && isValidHealthReport(incoming()) && incoming().id == reportId;
+      allow delete: if isValidId(reportId);
+    }
+
+    match /taghreedaProfiles/{profileId} {
+      allow get: if isValidId(profileId);
+      allow list: if request.time != null;
+      allow create: if isValidId(profileId) && isValidSocialProfile(incoming()) && incoming().id == profileId;
+      allow update: if isValidId(profileId) && isValidSocialProfile(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().ownerType == existing().ownerType &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'bio', 'avatarUrl', 'verified']);
+      allow delete: if isValidId(profileId);
+    }
+
+    match /tweets/{tweetId} {
+      allow get: if isValidId(tweetId);
+      allow list: if request.time != null;
+      allow create: if isValidId(tweetId) && isValidTweet(incoming()) && incoming().id == tweetId;
+      allow delete: if isValidId(tweetId);
+    }
+
+    match /tweetLikes/{likeId} {
+      allow get: if isValidId(likeId);
+      allow list: if request.time != null;
+      allow create: if isValidId(likeId) && isValidSocialLike(incoming()) && incoming().id == likeId;
+      allow delete: if isValidId(likeId);
+    }
+
+    match /taghreedaFollows/{followId} {
+      allow get: if isValidId(followId);
+      allow list: if request.time != null;
+      allow create: if isValidId(followId) && isValidSocialFollow(incoming()) && incoming().id == followId;
+      allow delete: if isValidId(followId);
+    }
+
+    match /tikbookProfiles/{profileId} {
+      allow get: if isValidId(profileId);
+      allow list: if request.time != null;
+      allow create: if isValidId(profileId) && isValidSocialProfile(incoming()) && incoming().id == profileId;
+      allow update: if isValidId(profileId) && isValidSocialProfile(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().ownerType == existing().ownerType &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'bio', 'avatarUrl', 'verified']);
+      allow delete: if isValidId(profileId);
+    }
+
+    match /tikbookVideos/{videoId} {
+      allow get: if isValidId(videoId);
+      allow list: if request.time != null;
+      allow create: if isValidId(videoId) && isValidTikbookVideo(incoming()) && incoming().id == videoId;
+      allow delete: if isValidId(videoId);
+    }
+
+    match /tikbookVideoChunks/{chunkId} {
+      allow get: if isValidId(chunkId);
+      allow list: if request.time != null && request.query.limit <= 30;
+      allow create: if isValidId(chunkId) && isValidTikbookVideoChunk(incoming()) && incoming().id == chunkId;
+      allow delete: if isValidId(chunkId);
+    }
+
+    match /tikbookLikes/{likeId} {
+      allow get: if isValidId(likeId);
+      allow list: if request.time != null;
+      allow create: if isValidId(likeId) && isValidSocialLike(incoming()) && incoming().id == likeId;
+      allow delete: if isValidId(likeId);
+    }
+
+    match /tikbookFollows/{followId} {
+      allow get: if isValidId(followId);
+      allow list: if request.time != null;
+      allow create: if isValidId(followId) && isValidSocialFollow(incoming()) && incoming().id == followId;
+      allow delete: if isValidId(followId);
+    }
+  }
+}

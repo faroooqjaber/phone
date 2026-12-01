@@ -1,0 +1,1137 @@
+{
+  "entities": {
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Global MDT and city command settings.",
+      "type": "object",
+      "properties": {
+        "cityName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the city across the Smartphone OS and MDT."
+        },
+        "cityLogoUrl": {
+          "type": "string",
+          "maxLength": 90000,
+          "description": "Official city seal/logo URL or cropped data URI configured by Admin."
+        },
+        "commandPin": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Unified police command mode PIN."
+        },
+        "healthCommandPin": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Unified Ministry of Health command mode PIN."
+        },
+        "googleSheetsCsvUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Published Google Sheets CSV URL for roster sync."
+        },
+        "citizenCreateAgencies": {
+          "type": "array",
+          "description": "Agencies granted permission by Admin to create citizens."
+        },
+        "adminAvatarUrl": {
+          "type": "string",
+          "maxLength": 65000,
+          "description": "Admin smartphone avatar URL or compressed data URI."
+        },
+        "adminWallpaperId": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Admin selected smartphone wallpaper theme ID."
+        },
+        "jobsInitialized": {
+          "type": "boolean",
+          "description": "One-time flag indicating starter system jobs were initialized."
+        }
+      },
+      "required": ["cityName", "commandPin", "googleSheetsCsvUrl"]
+    },
+    "ProvinceItem": {
+      "title": "ProvinceItem",
+      "description": "City province/district option (max 5 in system).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "order": {
+          "type": "number"
+        }
+      },
+      "required": ["id", "name", "order"]
+    },
+    "PoliceRank": {
+      "title": "PoliceRank",
+      "description": "Police hierarchy rank.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "order": {
+          "type": "number"
+        }
+      },
+      "required": ["id", "name", "order"]
+    },
+    "HealthRank": {
+      "title": "HealthRank",
+      "description": "Ministry of Health / EMS hierarchy rank.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "order": {
+          "type": "number"
+        }
+      },
+      "required": ["id", "name", "order"]
+    },
+    "JudgeRank": {
+      "title": "JudgeRank",
+      "description": "Judiciary rank with granular permissions.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "order": {
+          "type": "number"
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Boolean capability flags for this judicial rank."
+        }
+      },
+      "required": ["id", "name", "order", "permissions"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Police or Health ministry department / tactical unit.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "required": ["id", "code", "name"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "MDT operator account for Police, Justice, Health, or Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "password": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "agency": {
+          "type": "string",
+          "enum": ["police", "justice", "health", "admin"]
+        },
+        "rankId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "citizenId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "canManageCitizens": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "fullName", "username", "password", "agency", "rankId", "active", "createdAt"]
+    },
+    "Citizen": {
+      "title": "Citizen",
+      "description": "Civil registry citizen record with RP Smartphone credentials, bank balance, and MDT install flag.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "firstName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "secondName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "age": {
+          "type": "number"
+        },
+        "province": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "nationalId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "generalStatus": {
+          "type": "string",
+          "enum": ["سليم", "مطلوب للشرطة", "مطلوب للقضاء", "محكوم"]
+        },
+        "password": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "balance": {
+          "type": "number"
+        },
+        "mdtInstalled": {
+          "type": "boolean"
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 65000
+        },
+        "wallpaperId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "installedApps": {
+          "type": "array"
+        },
+        "jobId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "jobTitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "firstName", "secondName", "age", "province", "nationalId", "generalStatus", "createdAt"]
+    },
+    "JobDefinition": {
+      "title": "JobDefinition",
+      "description": "System-approved citizen job managed exclusively by Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "sector": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "order": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "name", "order", "createdAt"]
+    },
+    "CitizenAsset": {
+      "title": "CitizenAsset",
+      "description": "Registered vehicle or real estate asset owned by a citizen.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "citizenId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "type": {
+          "type": "string",
+          "enum": ["سيارة / مركبة", "بيت / عقار"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "addedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "citizenId", "type", "name", "notes", "addedBy", "addedAt"]
+    },
+    "PoliceOfficer": {
+      "title": "PoliceOfficer",
+      "description": "Active duty officer entry in the police roster.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "citizenId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Available", "Busy", "Off Duty", "Exception"]
+        },
+        "rankId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "position": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "departmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "points": {
+          "type": "number"
+        },
+        "specialties": {
+          "type": "array"
+        },
+        "warnings": {
+          "type": "object"
+        },
+        "comments": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "hiredAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "citizenId", "status", "rankId", "position", "departmentId", "unit", "points", "specialties", "warnings", "comments", "hiredAt"]
+    },
+    "HealthOfficer": {
+      "title": "HealthOfficer",
+      "description": "Active duty paramedic or medical staff entry in the Ministry of Health roster.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "citizenId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Available", "Busy", "Off Duty", "Exception"]
+        },
+        "rankId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "position": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "departmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "points": {
+          "type": "number"
+        },
+        "specialties": {
+          "type": "array"
+        },
+        "warnings": {
+          "type": "object"
+        },
+        "comments": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "hiredAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "citizenId", "status", "rankId", "position", "departmentId", "unit", "points", "specialties", "warnings", "comments", "hiredAt"]
+    },
+    "CriminalRecord": {
+      "title": "CriminalRecord",
+      "description": "Police citation or judicial verdict record.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "citizenId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "charge": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "type": {
+          "type": "string",
+          "enum": ["citation", "verdict"]
+        },
+        "fineAmount": {
+          "type": "number"
+        },
+        "jailMonths": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["غير مدفوعة", "مدفوعة", "سارية", "منتهية"]
+        },
+        "issuerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "issuerRank": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "issuerAgency": {
+          "type": "string",
+          "enum": ["police", "justice", "health", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "citizenId", "charge", "type", "fineAmount", "jailMonths", "status", "issuerName", "issuerRank", "issuerAgency", "createdAt"]
+    },
+    "Warrant": {
+      "title": "Warrant",
+      "description": "Active or resolved police/judicial warrant.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "citizenId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["منخفض", "متوسط", "عالي", "خطير جداً"]
+        },
+        "requestingAgency": {
+          "type": "string",
+          "enum": ["مطلوب للشرطة", "مطلوب للقضاء"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["نشط", "تم القبض", "ملغى"]
+        },
+        "issuerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "issuerRank": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "resolvedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "resolvedBy": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "required": ["id", "citizenId", "reason", "severity", "requestingAgency", "status", "issuerName", "issuerRank", "createdAt"]
+    },
+    "OperationLog": {
+      "title": "OperationLog",
+      "description": "Audit trail entry for MDT operations.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "actorAgency": {
+          "type": "string",
+          "enum": ["police", "justice", "health", "admin"]
+        },
+        "timestamp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "action", "details", "actorName", "actorAgency", "timestamp"]
+    },
+    "BankTransaction": {
+      "title": "BankTransaction",
+      "description": "Real-time citizen bank transfer or admin salary/balance adjustment.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromCitizenId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "fromName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "fromNationalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "toCitizenId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "toName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "toNationalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "amount": {
+          "type": "number"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "type": {
+          "type": "string",
+          "enum": ["transfer", "admin_deposit", "admin_deduct", "salary"]
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "fromCitizenId", "fromName", "fromNationalId", "toCitizenId", "toName", "toNationalId", "amount", "reason", "type", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Direct real-time smartphone message between citizens or admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "conversationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "senderNationalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "receiverId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "receiverName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "receiverNationalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "isDeleted": {
+          "type": "boolean"
+        },
+        "deletedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "deletedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "conversationId", "senderId", "senderName", "senderNationalId", "receiverId", "receiverName", "receiverNationalId", "text", "createdAt"]
+    },
+    "EmergencyReport": {
+      "title": "EmergencyReport",
+      "description": "911 dispatch report submitted from citizen smartphone to Police or Health.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "agency": {
+          "type": "string",
+          "enum": ["police", "health"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "details": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "reporterCitizenId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "reporterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "reporterNationalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "status": {
+          "type": "string",
+          "enum": ["قيد الانتظار", "تم الاستلام", "مغلق"]
+        },
+        "acceptedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "acceptedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "closedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "closedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "agency", "title", "details", "location", "reporterCitizenId", "reporterName", "reporterNationalId", "status", "createdAt"]
+    },
+    "HealthReport": {
+      "title": "HealthReport",
+      "description": "Medical/health report filed by Ministry of Health for a citizen.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "citizenId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "citizenNationalId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "reportType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "diagnosis": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800
+        },
+        "treatment": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800
+        },
+        "doctorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "doctorRank": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "citizenId", "citizenNationalId", "reportType", "diagnosis", "treatment", "doctorName", "doctorRank", "createdAt"]
+    },
+    "TaghreedaProfile": {
+      "title": "TaghreedaProfile",
+      "description": "Public social profile on Taghreeda (Twitter/X-style app).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ownerType": { "type": "string", "enum": ["citizen", "admin"] },
+        "nationalId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "bio": { "type": "string", "maxLength": 300 },
+        "avatarUrl": { "type": "string", "maxLength": 65000 },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "ownerId", "ownerType", "nationalId", "displayName", "username", "bio", "avatarUrl", "verified", "createdAt"]
+    },
+    "Tweet": {
+      "title": "Tweet",
+      "description": "Post published on Taghreeda.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 120000 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "authorId", "content", "createdAt"]
+    },
+    "SocialLike": {
+      "title": "SocialLike",
+      "description": "Like record linking a user to a tweet or TikBook video.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "targetId", "userId", "createdAt"]
+    },
+    "SocialFollow": {
+      "title": "SocialFollow",
+      "description": "Follow relationship between two social profiles.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "followerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "followerId", "targetId", "createdAt"]
+    },
+    "TikbookProfile": {
+      "title": "TikbookProfile",
+      "description": "Public creator profile on TikBook (TikTok-style vertical video app).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ownerType": { "type": "string", "enum": ["citizen", "admin"] },
+        "nationalId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "bio": { "type": "string", "maxLength": 300 },
+        "avatarUrl": { "type": "string", "maxLength": 65000 },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "ownerId", "ownerType", "nationalId", "displayName", "username", "bio", "avatarUrl", "verified", "createdAt"]
+    },
+    "TikbookVideo": {
+      "title": "TikbookVideo",
+      "description": "Vertical short video published on TikBook.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "caption": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "videoUrl": { "type": "string", "minLength": 1, "maxLength": 940000 },
+        "audioLabel": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "authorId", "caption", "videoUrl", "createdAt"]
+    },
+    "TikbookVideoChunk": {
+      "title": "TikbookVideoChunk",
+      "description": "Ordered base64 data chunk for uploaded TikBook videos stored safely under the 1MB Firestore document cap.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "videoId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chunkIndex": { "type": "number" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 700000 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "videoId", "chunkIndex", "data", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "City configuration document (settings/main)."
+    },
+    "/provinces/{provinceId}": {
+      "schema": { "$ref": "#/entities/ProvinceItem" },
+      "description": "Available provinces/districts (up to 5)."
+    },
+    "/policeRanks/{rankId}": {
+      "schema": { "$ref": "#/entities/PoliceRank" },
+      "description": "Ordered police ranks."
+    },
+    "/healthRanks/{rankId}": {
+      "schema": { "$ref": "#/entities/HealthRank" },
+      "description": "Ordered Ministry of Health ranks."
+    },
+    "/judgeRanks/{rankId}": {
+      "schema": { "$ref": "#/entities/JudgeRank" },
+      "description": "Ordered judicial ranks with permission flags."
+    },
+    "/departments/{deptId}": {
+      "schema": { "$ref": "#/entities/Department" },
+      "description": "Police departments."
+    },
+    "/healthDepartments/{deptId}": {
+      "schema": { "$ref": "#/entities/Department" },
+      "description": "Ministry of Health / EMS departments."
+    },
+    "/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "MDT operator accounts."
+    },
+    "/citizens/{citizenId}": {
+      "schema": { "$ref": "#/entities/Citizen" },
+      "description": "Civil registry citizens with phone login, balance, job, avatar, wallpaper, and installed apps."
+    },
+    "/jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/JobDefinition" },
+      "description": "Approved system jobs catalog managed by Admin."
+    },
+    "/assets/{assetId}": {
+      "schema": { "$ref": "#/entities/CitizenAsset" },
+      "description": "Citizen-owned vehicles and properties."
+    },
+    "/policeRoster/{officerId}": {
+      "schema": { "$ref": "#/entities/PoliceOfficer" },
+      "description": "Police roster entries."
+    },
+    "/healthRoster/{officerId}": {
+      "schema": { "$ref": "#/entities/HealthOfficer" },
+      "description": "Ministry of Health / EMS roster entries."
+    },
+    "/records/{recordId}": {
+      "schema": { "$ref": "#/entities/CriminalRecord" },
+      "description": "Police citations and judicial verdicts."
+    },
+    "/warrants/{warrantId}": {
+      "schema": { "$ref": "#/entities/Warrant" },
+      "description": "Wanted warrants."
+    },
+    "/logs/{logId}": {
+      "schema": { "$ref": "#/entities/OperationLog" },
+      "description": "System audit logs."
+    },
+    "/bankTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/BankTransaction" },
+      "description": "Bank transfers and admin balance transactions."
+    },
+    "/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time citizen smartphone messages."
+    },
+    "/emergencyReports/{reportId}": {
+      "schema": { "$ref": "#/entities/EmergencyReport" },
+      "description": "911 dispatch reports sent to Police or Health."
+    },
+    "/healthReports/{reportId}": {
+      "schema": { "$ref": "#/entities/HealthReport" },
+      "description": "Medical/health reports uploaded by Ministry of Health."
+    },
+    "/taghreedaProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/TaghreedaProfile" },
+      "description": "Taghreeda user profiles with admin verification status."
+    },
+    "/tweets/{tweetId}": {
+      "schema": { "$ref": "#/entities/Tweet" },
+      "description": "Taghreeda timeline posts."
+    },
+    "/tweetLikes/{likeId}": {
+      "schema": { "$ref": "#/entities/SocialLike" },
+      "description": "Likes on Taghreeda tweets."
+    },
+    "/taghreedaFollows/{followId}": {
+      "schema": { "$ref": "#/entities/SocialFollow" },
+      "description": "Follow relationships on Taghreeda."
+    },
+    "/tikbookProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/TikbookProfile" },
+      "description": "TikBook creator profiles with admin verification status."
+    },
+    "/tikbookVideos/{videoId}": {
+      "schema": { "$ref": "#/entities/TikbookVideo" },
+      "description": "Vertical short videos on TikBook."
+    },
+    "/tikbookVideoChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/TikbookVideoChunk" },
+      "description": "Chunked video payloads for uploaded TikBook clips."
+    },
+    "/tikbookLikes/{likeId}": {
+      "schema": { "$ref": "#/entities/SocialLike" },
+      "description": "Likes on TikBook videos."
+    },
+    "/tikbookFollows/{followId}": {
+      "schema": { "$ref": "#/entities/SocialFollow" },
+      "description": "Follow relationships on TikBook."
+    }
+  }
+}
