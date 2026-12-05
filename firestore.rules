@@ -119,7 +119,7 @@ service cloud.firestore {
         (!('mdtInstalled' in data) || data.mdtInstalled is bool) &&
         (!('avatarUrl' in data) || isBoundedStr(data.avatarUrl, 65000)) &&
         (!('wallpaperId' in data) || isBoundedStr(data.wallpaperId, 40)) &&
-        (!('installedApps' in data) || (data.installedApps is list && data.installedApps.size() <= 15 && data.installedApps.hasOnly(['taghreeda', 'tikbook', 'mdt']))) &&
+        (!('installedApps' in data) || (data.installedApps is list && data.installedApps.size() <= 15 && data.installedApps.hasOnly(['taghreeda', 'tikbook', 'mdt', 'gang_tablet']))) &&
         (!('jobId' in data) || isBoundedStr(data.jobId, 64)) &&
         (!('jobTitle' in data) || isBoundedStr(data.jobTitle, 120)) &&
         isNonEmptyStr(data.createdAt, 64);
@@ -255,7 +255,7 @@ service cloud.firestore {
 
     function isValidChatMessage(data) {
       return data.keys().hasAll(['id', 'conversationId', 'senderId', 'senderName', 'senderNationalId', 'receiverId', 'receiverName', 'receiverNationalId', 'text', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'conversationId', 'senderId', 'senderName', 'senderNationalId', 'receiverId', 'receiverName', 'receiverNationalId', 'text', 'isDeleted', 'deletedAt', 'deletedBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'conversationId', 'senderId', 'senderName', 'senderNationalId', 'receiverId', 'receiverName', 'receiverNationalId', 'text', 'replyToId', 'replyToSenderName', 'replyToText', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy', 'createdAt']) &&
         isValidId(data.id) &&
         isNonEmptyStr(data.conversationId, 140) &&
         isNonEmptyStr(data.senderId, 64) &&
@@ -265,9 +265,143 @@ service cloud.firestore {
         isNonEmptyStr(data.receiverName, 120) &&
         isNonEmptyStr(data.receiverNationalId, 24) &&
         isNonEmptyStr(data.text, 1000) &&
+        (!('replyToId' in data) || isBoundedStr(data.replyToId, 64)) &&
+        (!('replyToSenderName' in data) || isBoundedStr(data.replyToSenderName, 120)) &&
+        (!('replyToText' in data) || isBoundedStr(data.replyToText, 300)) &&
+        (!('isEdited' in data) || data.isEdited is bool) &&
+        (!('editedAt' in data) || isBoundedStr(data.editedAt, 64)) &&
+        (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 50)) &&
         (!('isDeleted' in data) || data.isDeleted is bool) &&
         (!('deletedAt' in data) || isBoundedStr(data.deletedAt, 64)) &&
         (!('deletedBy' in data) || isBoundedStr(data.deletedBy, 120)) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidChatGroup(data) {
+      return data.keys().hasAll(['id', 'name', 'memberIds', 'createdByCitizenId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'memberIds', 'createdByCitizenId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.name, 80) &&
+        data.memberIds is list && data.memberIds.size() >= 1 && data.memberIds.size() <= 5 &&
+        isNonEmptyStr(data.createdByCitizenId, 64) &&
+        isNonEmptyStr(data.createdAt, 64) &&
+        isNonEmptyStr(data.updatedAt, 64);
+    }
+
+    function isValidChatGroupMessage(data) {
+      return data.keys().hasAll(['id', 'groupId', 'senderId', 'senderName', 'senderNationalId', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'groupId', 'senderId', 'senderName', 'senderNationalId', 'text', 'replyToId', 'replyToSenderName', 'replyToText', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.groupId) &&
+        isNonEmptyStr(data.senderId, 64) &&
+        isNonEmptyStr(data.senderName, 120) &&
+        isNonEmptyStr(data.senderNationalId, 24) &&
+        isNonEmptyStr(data.text, 1000) &&
+        (!('replyToId' in data) || isBoundedStr(data.replyToId, 64)) &&
+        (!('replyToSenderName' in data) || isBoundedStr(data.replyToSenderName, 120)) &&
+        (!('replyToText' in data) || isBoundedStr(data.replyToText, 300)) &&
+        (!('isEdited' in data) || data.isEdited is bool) &&
+        (!('editedAt' in data) || isBoundedStr(data.editedAt, 64)) &&
+        (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 50)) &&
+        (!('isDeleted' in data) || data.isDeleted is bool) &&
+        (!('deletedAt' in data) || isBoundedStr(data.deletedAt, 64)) &&
+        (!('deletedBy' in data) || isBoundedStr(data.deletedBy, 120)) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidCitizenPresence(data) {
+      return data.keys().hasAll(['id', 'citizenId', 'isOnline', 'lastSeenAt', 'typingTargetId', 'typingTargetType', 'typingUpdatedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'citizenId', 'isOnline', 'lastSeenAt', 'typingTargetId', 'typingTargetType', 'typingUpdatedAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.citizenId) &&
+        data.isOnline is bool &&
+        isNonEmptyStr(data.lastSeenAt, 64) &&
+        isBoundedStr(data.typingTargetId, 64) &&
+        data.typingTargetType in ['direct', 'group', ''] &&
+        isBoundedStr(data.typingUpdatedAt, 64) &&
+        isNonEmptyStr(data.updatedAt, 64);
+    }
+
+    function isValidTikbookLiveStream(data) {
+      return data.keys().hasAll(['id', 'broadcasterProfileId', 'broadcasterOwnerId', 'broadcasterOwnerType', 'broadcasterName', 'broadcasterUsername', 'broadcasterNationalId', 'title', 'characterId', 'backdropId', 'status', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'startedAt']) &&
+        data.keys().hasOnly(['id', 'broadcasterProfileId', 'broadcasterOwnerId', 'broadcasterOwnerType', 'broadcasterName', 'broadcasterUsername', 'broadcasterNationalId', 'title', 'characterId', 'backdropId', 'status', 'endedReason', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'startedAt', 'endedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.broadcasterProfileId) &&
+        isNonEmptyStr(data.broadcasterOwnerId, 64) &&
+        data.broadcasterOwnerType in ['citizen', 'admin'] &&
+        isNonEmptyStr(data.broadcasterName, 120) &&
+        isNonEmptyStr(data.broadcasterUsername, 32) &&
+        isNonEmptyStr(data.broadcasterNationalId, 24) &&
+        isNonEmptyStr(data.title, 120) &&
+        data.characterId in ['classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter'] &&
+        data.backdropId in ['studio', 'courtroom', 'city_night', 'emergency', 'facility', 'vip_lounge'] &&
+        data.status in ['live', 'ended'] &&
+        (!('endedReason' in data) || data.endedReason in ['owner_ended', 'admin_stopped']) &&
+        isBoundedStr(data.currentSpeech, 200) &&
+        isBoundedStr(data.currentSpeechAt, 64) &&
+        data.likesCount is number && data.likesCount >= 0 && data.likesCount <= 100000000 &&
+        data.giftsCount is number && data.giftsCount >= 0 && data.giftsCount <= 1000000 &&
+        data.totalGiftsValue is number && data.totalGiftsValue >= 0 && data.totalGiftsValue <= 10000000000 &&
+        isNonEmptyStr(data.startedAt, 64) &&
+        (!('endedAt' in data) || isBoundedStr(data.endedAt, 64));
+    }
+
+    function isValidTikbookLiveMessage(data) {
+      return data.keys().hasAll(['id', 'streamId', 'senderOwnerId', 'senderName', 'senderNationalId', 'kind', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'streamId', 'senderOwnerId', 'senderName', 'senderNationalId', 'kind', 'text', 'giftId', 'giftName', 'giftAmount', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.streamId) &&
+        isNonEmptyStr(data.senderOwnerId, 64) &&
+        isNonEmptyStr(data.senderName, 120) &&
+        isNonEmptyStr(data.senderNationalId, 24) &&
+        data.kind in ['chat', 'gift', 'system'] &&
+        isNonEmptyStr(data.text, 300) &&
+        (!('giftId' in data) || data.giftId in ['rose', 'diamond', 'crown', 'lion', 'whale', 'castle']) &&
+        (!('giftName' in data) || isBoundedStr(data.giftName, 64)) &&
+        (!('giftAmount' in data) || (data.giftAmount is number && data.giftAmount >= 0 && data.giftAmount <= 1000000)) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidTikbookLiveSpeechLog(data) {
+      return data.keys().hasAll(['id', 'streamId', 'streamTitle', 'broadcasterOwnerId', 'broadcasterName', 'broadcasterNationalId', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'streamId', 'streamTitle', 'broadcasterOwnerId', 'broadcasterName', 'broadcasterNationalId', 'text', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.streamId) &&
+        isNonEmptyStr(data.streamTitle, 120) &&
+        isNonEmptyStr(data.broadcasterOwnerId, 64) &&
+        isNonEmptyStr(data.broadcasterName, 120) &&
+        isNonEmptyStr(data.broadcasterNationalId, 24) &&
+        isNonEmptyStr(data.text, 200) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidTikbookLiveGiftRecord(data) {
+      return data.keys().hasAll(['id', 'streamId', 'streamTitle', 'supporterCitizenId', 'supporterName', 'supporterNationalId', 'broadcasterOwnerId', 'broadcasterName', 'broadcasterNationalId', 'giftId', 'giftName', 'amount', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'streamId', 'streamTitle', 'supporterCitizenId', 'supporterName', 'supporterNationalId', 'broadcasterOwnerId', 'broadcasterName', 'broadcasterNationalId', 'giftId', 'giftName', 'amount', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.streamId) &&
+        isNonEmptyStr(data.streamTitle, 120) &&
+        isNonEmptyStr(data.supporterCitizenId, 64) &&
+        isNonEmptyStr(data.supporterName, 120) &&
+        isNonEmptyStr(data.supporterNationalId, 24) &&
+        isNonEmptyStr(data.broadcasterOwnerId, 64) &&
+        isNonEmptyStr(data.broadcasterName, 120) &&
+        isNonEmptyStr(data.broadcasterNationalId, 24) &&
+        data.giftId in ['rose', 'diamond', 'crown', 'lion', 'whale', 'castle'] &&
+        isNonEmptyStr(data.giftName, 64) &&
+        data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidTikbookLiveBan(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'nationalId', 'displayName', 'reason', 'bannedBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'nationalId', 'displayName', 'reason', 'bannedBy', 'createdAt']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.ownerId, 64) &&
+        isNonEmptyStr(data.nationalId, 24) &&
+        isNonEmptyStr(data.displayName, 120) &&
+        isBoundedStr(data.reason, 300) &&
+        isNonEmptyStr(data.bannedBy, 120) &&
         isNonEmptyStr(data.createdAt, 64);
     }
 
@@ -366,6 +500,202 @@ service cloud.firestore {
         isValidId(data.videoId) &&
         data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex <= 30 &&
         isNonEmptyStr(data.data, 700000) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidSocialComment(data) {
+      return data.keys().hasAll(['id', 'targetId', 'authorProfileId', 'content', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'targetId', 'authorProfileId', 'content', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.targetId) &&
+        isValidId(data.authorProfileId) &&
+        isNonEmptyStr(data.content, 400) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidGang(data) {
+      return data.keys().hasAll(['id', 'name', 'color', 'logoUrl', 'secretCode', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'name', 'color', 'logoUrl', 'secretCode', 'createdAt']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.name, 120) &&
+        data.color is string && data.color.matches('^#[0-9a-fA-F]{6}$') &&
+        isBoundedStr(data.logoUrl, 65000) &&
+        isNonEmptyStr(data.secretCode, 64) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidGangRank(data) {
+      return data.keys().hasAll(['id', 'gangId', 'name', 'order', 'permissions', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'gangId', 'name', 'order', 'permissions', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.gangId) &&
+        isNonEmptyStr(data.name, 80) &&
+        data.order is number && data.order >= 0 && data.order <= 1000 &&
+        data.permissions is map &&
+        data.permissions.keys().hasAll(['manageMembersAndRanks', 'publishAnnouncements', 'sendEmergencyAlerts', 'postDarkWeb', 'viewFinance']) &&
+        data.permissions.keys().hasOnly(['manageMembersAndRanks', 'publishAnnouncements', 'sendEmergencyAlerts', 'postDarkWeb', 'viewFinance']) &&
+        data.permissions.manageMembersAndRanks is bool &&
+        data.permissions.publishAnnouncements is bool &&
+        data.permissions.sendEmergencyAlerts is bool &&
+        data.permissions.postDarkWeb is bool &&
+        data.permissions.viewFinance is bool &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidGangMember(data) {
+      return data.keys().hasAll(['id', 'gangId', 'citizenId', 'nationalId', 'rankId', 'joinedAt']) &&
+        data.keys().hasOnly(['id', 'gangId', 'citizenId', 'nationalId', 'rankId', 'joinedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.gangId) &&
+        isValidId(data.citizenId) &&
+        data.nationalId is string && data.nationalId.matches('^[0-9]{6}$') &&
+        isValidId(data.rankId) &&
+        isNonEmptyStr(data.joinedAt, 64);
+    }
+
+    function isValidGangMessage(data) {
+      return data.keys().hasAll(['id', 'gangId', 'senderCitizenId', 'senderName', 'senderNationalId', 'rankName', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'gangId', 'senderCitizenId', 'senderName', 'senderNationalId', 'senderAvatarUrl', 'rankName', 'text', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.gangId) &&
+        isNonEmptyStr(data.senderCitizenId, 64) &&
+        isNonEmptyStr(data.senderName, 120) &&
+        isNonEmptyStr(data.senderNationalId, 24) &&
+        (!('senderAvatarUrl' in data) || isBoundedStr(data.senderAvatarUrl, 65000)) &&
+        isNonEmptyStr(data.rankName, 80) &&
+        isNonEmptyStr(data.text, 1000) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidGangAnnouncement(data) {
+      return data.keys().hasAll(['id', 'gangId', 'authorCitizenId', 'authorName', 'rankName', 'title', 'content', 'isUrgent', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'gangId', 'authorCitizenId', 'authorName', 'rankName', 'title', 'content', 'isUrgent', 'priority', 'isSupervisorBroadcast', 'authorNationalId', 'broadcastBatchId', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.gangId) &&
+        isNonEmptyStr(data.authorCitizenId, 64) &&
+        isNonEmptyStr(data.authorName, 120) &&
+        isNonEmptyStr(data.rankName, 80) &&
+        isNonEmptyStr(data.title, 160) &&
+        isNonEmptyStr(data.content, 1200) &&
+        data.isUrgent is bool &&
+        (!('priority' in data) || data.priority in ['normal', 'important', 'urgent']) &&
+        (!('isSupervisorBroadcast' in data) || data.isSupervisorBroadcast is bool) &&
+        (!('authorNationalId' in data) || isBoundedStr(data.authorNationalId, 24)) &&
+        (!('broadcastBatchId' in data) || isBoundedStr(data.broadcastBatchId, 64)) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidGangSupervisor(data) {
+      return data.keys().hasAll(['id', 'citizenId', 'nationalId', 'citizenName', 'assignedGangIds', 'active', 'assignedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'citizenId', 'nationalId', 'citizenName', 'assignedGangIds', 'active', 'notes', 'assignedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.citizenId) &&
+        data.nationalId is string && data.nationalId.matches('^[0-9]{6}$') &&
+        isNonEmptyStr(data.citizenName, 120) &&
+        data.assignedGangIds is list && data.assignedGangIds.size() <= 100 &&
+        data.active is bool &&
+        (!('notes' in data) || isBoundedStr(data.notes, 400)) &&
+        isNonEmptyStr(data.assignedBy, 120) &&
+        isNonEmptyStr(data.createdAt, 64) &&
+        isNonEmptyStr(data.updatedAt, 64);
+    }
+
+    function isValidGangBroadcastLog(data) {
+      return data.keys().hasAll(['id', 'supervisorId', 'supervisorCitizenId', 'supervisorNationalId', 'supervisorName', 'content', 'priority', 'targetMode', 'targetGangIds', 'targetGangNames', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'supervisorId', 'supervisorCitizenId', 'supervisorNationalId', 'supervisorName', 'title', 'content', 'priority', 'targetMode', 'targetGangIds', 'targetGangNames', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.supervisorId) &&
+        isValidId(data.supervisorCitizenId) &&
+        data.supervisorNationalId is string && data.supervisorNationalId.matches('^[0-9]{6}$') &&
+        isNonEmptyStr(data.supervisorName, 120) &&
+        (!('title' in data) || isBoundedStr(data.title, 160)) &&
+        isNonEmptyStr(data.content, 1200) &&
+        data.priority in ['normal', 'important', 'urgent'] &&
+        data.targetMode in ['all_assigned', 'selected'] &&
+        data.targetGangIds is list && data.targetGangIds.size() >= 1 && data.targetGangIds.size() <= 100 &&
+        data.targetGangNames is list && data.targetGangNames.size() >= 1 && data.targetGangNames.size() <= 100 &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidTurfZone(data) {
+      return data.keys().hasAll(['id', 'gangId', 'name', 'notes', 'shapeType', 'points', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'gangId', 'name', 'notes', 'shapeType', 'points', 'radius', 'createdBy', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.gangId) &&
+        isNonEmptyStr(data.name, 120) &&
+        isBoundedStr(data.notes, 500) &&
+        data.shapeType in ['circle', 'rect', 'polygon'] &&
+        data.points is list && data.points.size() >= 1 && data.points.size() <= 60 &&
+        (!('radius' in data) || (data.radius is number && data.radius >= 0.2 && data.radius <= 100)) &&
+        isNonEmptyStr(data.createdBy, 120) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidDarkWebPost(data) {
+      return data.keys().hasAll(['id', 'gangId', 'authorCitizenId', 'authorGangName', 'authorGangColor', 'identityMode', 'category', 'content', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'gangId', 'authorCitizenId', 'authorGangName', 'authorGangColor', 'authorGangLogoUrl', 'identityMode', 'category', 'content', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.gangId) &&
+        isNonEmptyStr(data.authorCitizenId, 64) &&
+        isNonEmptyStr(data.authorGangName, 120) &&
+        isNonEmptyStr(data.authorGangColor, 16) &&
+        (!('authorGangLogoUrl' in data) || isBoundedStr(data.authorGangLogoUrl, 65000)) &&
+        data.identityMode in ['gang', 'anonymous'] &&
+        data.category in ['تهديد', 'صفقة', 'رسالة'] &&
+        isNonEmptyStr(data.content, 1000) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidDarkWebComment(data) {
+      return data.keys().hasAll(['id', 'postId', 'gangId', 'authorCitizenId', 'authorGangName', 'authorGangColor', 'identityMode', 'content', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'postId', 'gangId', 'authorCitizenId', 'authorGangName', 'authorGangColor', 'identityMode', 'content', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.postId) &&
+        isValidId(data.gangId) &&
+        isNonEmptyStr(data.authorCitizenId, 64) &&
+        isNonEmptyStr(data.authorGangName, 120) &&
+        isNonEmptyStr(data.authorGangColor, 16) &&
+        data.identityMode in ['gang', 'anonymous'] &&
+        isNonEmptyStr(data.content, 600) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidDarkWebReaction(data) {
+      return data.keys().hasAll(['id', 'postId', 'userId', 'emoji', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'postId', 'userId', 'emoji', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.postId) &&
+        isNonEmptyStr(data.userId, 64) &&
+        data.emoji in ['🔥', '💀', '👍', '👁️', '💰'] &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidEntityAccount(data) {
+      return data.keys().hasAll(['id', 'name', 'accountNumber', 'type', 'balance', 'managers', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'name', 'accountNumber', 'type', 'linkedAgency', 'linkedGangId', 'balance', 'managers', 'createdAt']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.name, 120) &&
+        isNonEmptyStr(data.accountNumber, 32) &&
+        data.type in ['ministry', 'gang'] &&
+        (!('linkedAgency' in data) || data.linkedAgency in ['police', 'justice', 'health', 'custom']) &&
+        (!('linkedGangId' in data) || isBoundedStr(data.linkedGangId, 64)) &&
+        data.balance is number && data.balance >= 0 && data.balance <= 100000000000 &&
+        data.managers is list && data.managers.size() <= 40 &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidEntityTransaction(data) {
+      return data.keys().hasAll(['id', 'accountId', 'accountName', 'direction', 'amount', 'actorCitizenId', 'actorName', 'actorNationalId', 'reason', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'accountId', 'accountName', 'direction', 'amount', 'actorCitizenId', 'actorName', 'actorNationalId', 'reason', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.accountId) &&
+        isNonEmptyStr(data.accountName, 120) &&
+        data.direction in ['deposit', 'withdraw', 'admin_adjust'] &&
+        data.amount is number && data.amount >= 0 && data.amount <= 10000000000 &&
+        isNonEmptyStr(data.actorCitizenId, 64) &&
+        isNonEmptyStr(data.actorName, 120) &&
+        isNonEmptyStr(data.actorNationalId, 24) &&
+        isBoundedStr(data.reason, 300) &&
         isNonEmptyStr(data.createdAt, 64);
     }
 
@@ -559,7 +889,7 @@ service cloud.firestore {
         incoming().senderId == existing().senderId &&
         incoming().receiverId == existing().receiverId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['text', 'isDeleted', 'deletedAt', 'deletedBy']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['text', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy']);
       allow delete: if isValidId(msgId);
     }
 
@@ -656,6 +986,230 @@ service cloud.firestore {
       allow list: if request.time != null;
       allow create: if isValidId(followId) && isValidSocialFollow(incoming()) && incoming().id == followId;
       allow delete: if isValidId(followId);
+    }
+
+    match /tweetComments/{commentId} {
+      allow get: if isValidId(commentId);
+      allow list: if request.time != null;
+      allow create: if isValidId(commentId) && isValidSocialComment(incoming()) && incoming().id == commentId;
+      allow delete: if isValidId(commentId);
+    }
+
+    match /tikbookComments/{commentId} {
+      allow get: if isValidId(commentId);
+      allow list: if request.time != null;
+      allow create: if isValidId(commentId) && isValidSocialComment(incoming()) && incoming().id == commentId;
+      allow delete: if isValidId(commentId);
+    }
+
+    match /tikbookCommentLikes/{likeId} {
+      allow get: if isValidId(likeId);
+      allow list: if request.time != null;
+      allow create: if isValidId(likeId) && isValidSocialLike(incoming()) && incoming().id == likeId;
+      allow delete: if isValidId(likeId);
+    }
+
+    match /gangs/{gangId} {
+      allow get: if isValidId(gangId);
+      allow list: if request.time != null;
+      allow create: if isValidId(gangId) && isValidGang(incoming()) && incoming().id == gangId;
+      allow update: if isValidId(gangId) && isValidGang(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'logoUrl', 'secretCode']);
+      allow delete: if isValidId(gangId);
+    }
+
+    match /gangRanks/{rankId} {
+      allow get: if isValidId(rankId);
+      allow list: if request.time != null;
+      allow create: if isValidId(rankId) && isValidGangRank(incoming()) && incoming().id == rankId;
+      allow update: if isValidId(rankId) && isValidGangRank(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().gangId == existing().gangId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order', 'permissions']);
+      allow delete: if isValidId(rankId);
+    }
+
+    match /gangMembers/{memberId} {
+      allow get: if isValidId(memberId);
+      allow list: if request.time != null;
+      allow create: if isValidId(memberId) && isValidGangMember(incoming()) && incoming().id == memberId;
+      allow update: if isValidId(memberId) && isValidGangMember(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().gangId == existing().gangId &&
+        incoming().citizenId == existing().citizenId &&
+        incoming().nationalId == existing().nationalId &&
+        incoming().joinedAt == existing().joinedAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['rankId']);
+      allow delete: if isValidId(memberId);
+    }
+
+    match /gangMessages/{msgId} {
+      allow get: if isValidId(msgId);
+      allow list: if request.time != null;
+      allow create: if isValidId(msgId) && isValidGangMessage(incoming()) && incoming().id == msgId;
+      allow delete: if isValidId(msgId);
+    }
+
+    match /gangAnnouncements/{annId} {
+      allow get: if isValidId(annId);
+      allow list: if request.time != null;
+      allow create: if isValidId(annId) && isValidGangAnnouncement(incoming()) && incoming().id == annId;
+      allow delete: if isValidId(annId);
+    }
+
+    match /gangSupervisors/{supervisorId} {
+      allow get: if isValidId(supervisorId);
+      allow list: if request.time != null;
+      allow create: if isValidId(supervisorId) && isValidGangSupervisor(incoming()) && incoming().id == supervisorId;
+      allow update: if isValidId(supervisorId) && isValidGangSupervisor(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().citizenId == existing().citizenId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nationalId', 'citizenName', 'assignedGangIds', 'active', 'notes', 'assignedBy', 'updatedAt']);
+      allow delete: if isValidId(supervisorId);
+    }
+
+    match /gangBroadcastLogs/{logId} {
+      allow get: if isValidId(logId);
+      allow list: if request.time != null;
+      allow create: if isValidId(logId) && isValidGangBroadcastLog(incoming()) && incoming().id == logId;
+      allow delete: if isValidId(logId);
+    }
+
+    match /turfZones/{zoneId} {
+      allow get: if isValidId(zoneId);
+      allow list: if request.time != null;
+      allow create: if isValidId(zoneId) && isValidTurfZone(incoming()) && incoming().id == zoneId;
+      allow update: if isValidId(zoneId) && isValidTurfZone(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['gangId', 'name', 'notes', 'shapeType', 'points', 'radius']);
+      allow delete: if isValidId(zoneId);
+    }
+
+    match /darkWebPosts/{postId} {
+      allow get: if isValidId(postId);
+      allow list: if request.time != null;
+      allow create: if isValidId(postId) && isValidDarkWebPost(incoming()) && incoming().id == postId;
+      allow delete: if isValidId(postId);
+    }
+
+    match /darkWebComments/{commentId} {
+      allow get: if isValidId(commentId);
+      allow list: if request.time != null;
+      allow create: if isValidId(commentId) && isValidDarkWebComment(incoming()) && incoming().id == commentId;
+      allow delete: if isValidId(commentId);
+    }
+
+    match /darkWebReactions/{reactionId} {
+      allow get: if isValidId(reactionId);
+      allow list: if request.time != null;
+      allow create: if isValidId(reactionId) && isValidDarkWebReaction(incoming()) && incoming().id == reactionId;
+      allow delete: if isValidId(reactionId);
+    }
+
+    match /entityAccounts/{accountId} {
+      allow get: if isValidId(accountId);
+      allow list: if request.time != null;
+      allow create: if isValidId(accountId) && isValidEntityAccount(incoming()) && incoming().id == accountId;
+      allow update: if isValidId(accountId) && isValidEntityAccount(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().accountNumber == existing().accountNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'linkedAgency', 'linkedGangId', 'balance', 'managers']);
+      allow delete: if isValidId(accountId);
+    }
+
+    match /entityTransactions/{txId} {
+      allow get: if isValidId(txId);
+      allow list: if request.time != null;
+      allow create: if isValidId(txId) && isValidEntityTransaction(incoming()) && incoming().id == txId;
+      allow delete: if isValidId(txId);
+    }
+
+    match /chatGroups/{groupId} {
+      allow get: if isValidId(groupId);
+      allow list: if request.time != null;
+      allow create: if isValidId(groupId) && isValidChatGroup(incoming()) && incoming().id == groupId;
+      allow update: if isValidId(groupId) && isValidChatGroup(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdByCitizenId == existing().createdByCitizenId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'memberIds', 'updatedAt']);
+      allow delete: if isValidId(groupId);
+    }
+
+    match /chatGroupMessages/{msgId} {
+      allow get: if isValidId(msgId);
+      allow list: if request.time != null;
+      allow create: if isValidId(msgId) && isValidChatGroupMessage(incoming()) && incoming().id == msgId;
+      allow update: if isValidId(msgId) && isValidChatGroupMessage(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().groupId == existing().groupId &&
+        incoming().senderId == existing().senderId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['text', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy']);
+      allow delete: if isValidId(msgId);
+    }
+
+    match /chatPresence/{citizenId} {
+      allow get: if isValidId(citizenId);
+      allow list: if request.time != null;
+      allow create: if isValidId(citizenId) && isValidCitizenPresence(incoming()) && incoming().id == citizenId;
+      allow update: if isValidId(citizenId) && isValidCitizenPresence(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().citizenId == existing().citizenId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'lastSeenAt', 'typingTargetId', 'typingTargetType', 'typingUpdatedAt', 'updatedAt']);
+      allow delete: if isValidId(citizenId);
+    }
+
+    match /tikbookLiveStreams/{streamId} {
+      allow get: if isValidId(streamId);
+      allow list: if request.time != null;
+      allow create: if isValidId(streamId) && isValidTikbookLiveStream(incoming()) && incoming().id == streamId;
+      allow update: if isValidId(streamId) && isValidTikbookLiveStream(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().broadcasterProfileId == existing().broadcasterProfileId &&
+        incoming().broadcasterOwnerId == existing().broadcasterOwnerId &&
+        incoming().startedAt == existing().startedAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedReason', 'endedAt', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue']);
+      allow delete: if isValidId(streamId);
+    }
+
+    match /tikbookLiveMessages/{msgId} {
+      allow get: if isValidId(msgId);
+      allow list: if request.time != null;
+      allow create: if isValidId(msgId) && isValidTikbookLiveMessage(incoming()) && incoming().id == msgId;
+      allow delete: if isValidId(msgId);
+    }
+
+    match /tikbookLiveSpeechLogs/{logId} {
+      allow get: if isValidId(logId);
+      allow list: if request.time != null;
+      allow create: if isValidId(logId) && isValidTikbookLiveSpeechLog(incoming()) && incoming().id == logId;
+      allow delete: if isValidId(logId);
+    }
+
+    match /tikbookLiveGiftRecords/{recordId} {
+      allow get: if isValidId(recordId);
+      allow list: if request.time != null;
+      allow create: if isValidId(recordId) && isValidTikbookLiveGiftRecord(incoming()) && incoming().id == recordId;
+      allow delete: if isValidId(recordId);
+    }
+
+    match /tikbookLiveBans/{banId} {
+      allow get: if isValidId(banId);
+      allow list: if request.time != null;
+      allow create: if isValidId(banId) && isValidTikbookLiveBan(incoming()) && incoming().id == banId;
+      allow update: if isValidId(banId) && isValidTikbookLiveBan(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nationalId', 'displayName', 'reason', 'bannedBy', 'createdAt']);
+      allow delete: if isValidId(banId);
     }
   }
 }
