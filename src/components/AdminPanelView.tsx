@@ -28,12 +28,25 @@ import {
   Clapperboard,
   ShieldCheck,
   Briefcase,
+  Skull,
+  Radio,
+  Ban,
+  MessageSquareText,
+  Gift,
+  StopCircle,
 } from 'lucide-react';
 import {
   Citizen,
   CitizenStatus,
   DEFAULT_JOB_TITLE,
   Department,
+  EntityAccount,
+  EntityTransaction,
+  Gang,
+  GangBroadcastLog,
+  GangMember,
+  GangRank,
+  GangSupervisor,
   HealthRank,
   JobDefinition,
   JudgePermissions,
@@ -44,6 +57,11 @@ import {
   Province,
   SocialProfile,
   SystemSettings,
+  TikbookLiveBan,
+  TikbookLiveGiftRecord,
+  TikbookLiveSpeechLog,
+  TikbookLiveStream,
+  TurfZone,
   UserAccount,
 } from '../types/mdt';
 import {
@@ -57,6 +75,9 @@ import { AvatarBadge } from './phone/AvatarBadge';
 import { CityEmblem } from './CityEmblem';
 import { CityLogo } from './CityLogo';
 import { ImageCropperModal } from './ImageCropperModal';
+import { AdminGangsManager } from './AdminGangsManager';
+import { AdminGangSupervisorsManager } from './AdminGangSupervisorsManager';
+import { AdminEntityAccountsManager } from './AdminEntityAccountsManager';
 
 interface AdminPanelViewProps {
   settings: SystemSettings;
@@ -174,6 +195,52 @@ interface AdminPanelViewProps {
     profileId: string,
     verified: boolean
   ) => void;
+  // Gangs & Turf Map
+  actorName: string;
+  gangs: Gang[];
+  gangRanks: GangRank[];
+  gangMembers: GangMember[];
+  turfZones: TurfZone[];
+  onSaveGang: (gang: Gang, isNew: boolean) => Promise<void> | void;
+  onDeleteGang: (gangId: string) => Promise<void> | void;
+  onSaveGangRank: (rank: GangRank, isNew: boolean) => Promise<void> | void;
+  onDeleteGangRank: (rankId: string) => Promise<void> | void;
+  onAddGangMember: (gangId: string, citizen: Citizen, rankId: string) => Promise<string | null> | string | null;
+  onUpdateGangMemberRank: (memberId: string, rankId: string) => Promise<void> | void;
+  onRemoveGangMember: (memberId: string) => Promise<void> | void;
+  onSaveTurfZone: (zone: TurfZone, isNew: boolean) => Promise<void> | void;
+  onDeleteTurfZone: (zoneId: string) => Promise<void> | void;
+  // Gang Supervisors
+  gangSupervisors: GangSupervisor[];
+  gangBroadcastLogs: GangBroadcastLog[];
+  onSaveGangSupervisor: (supervisor: GangSupervisor, isNew: boolean) => Promise<void> | void;
+  onDeleteGangSupervisor: (supervisorId: string) => Promise<void> | void;
+  // Unified Entity Financial Accounts
+  entityAccounts: EntityAccount[];
+  entityTransactions: EntityTransaction[];
+  onSaveEntityAccount: (account: EntityAccount, isNew: boolean) => Promise<void> | void;
+  onDeleteEntityAccount: (accountId: string) => Promise<void> | void;
+  onAdminAdjustEntityAccount: (
+    accountId: string,
+    mode: 'deposit' | 'withdraw' | 'set',
+    amount: number,
+    reason: string
+  ) => Promise<string | null> | string | null;
+  // TikBook Live Moderation
+  tikbookLiveStreams: TikbookLiveStream[];
+  tikbookLiveSpeechLogs: TikbookLiveSpeechLog[];
+  tikbookLiveGiftRecords: TikbookLiveGiftRecord[];
+  tikbookLiveBans: TikbookLiveBan[];
+  onAdminStopLiveStream: (streamId: string) => void;
+  onToggleTikbookLiveBan: (
+    payload: {
+      ownerId: string;
+      displayName: string;
+      nationalId: string;
+      reason: string;
+    },
+    banActive: boolean
+  ) => void;
 }
 
 type AdminSubTab =
@@ -186,7 +253,11 @@ type AdminSubTab =
   | 'accounts'
   | 'depts_citizens'
   | 'bank_admin'
+  | 'entity_accounts'
+  | 'gangs_turf'
+  | 'gang_supervisors'
   | 'social_verify'
+  | 'tikbook_live'
   | 'logs';
 
 const PERMISSION_LABELS: { key: keyof JudgePermissions; label: string }[] = [
@@ -245,6 +316,35 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   taghreedaProfiles,
   tikbookProfiles,
   onAdminVerifySocialProfile,
+  actorName,
+  gangs,
+  gangRanks,
+  gangMembers,
+  turfZones,
+  onSaveGang,
+  onDeleteGang,
+  onSaveGangRank,
+  onDeleteGangRank,
+  onAddGangMember,
+  onUpdateGangMemberRank,
+  onRemoveGangMember,
+  onSaveTurfZone,
+  onDeleteTurfZone,
+  gangSupervisors,
+  gangBroadcastLogs,
+  onSaveGangSupervisor,
+  onDeleteGangSupervisor,
+  entityAccounts,
+  entityTransactions,
+  onSaveEntityAccount,
+  onDeleteEntityAccount,
+  onAdminAdjustEntityAccount,
+  tikbookLiveStreams,
+  tikbookLiveSpeechLogs,
+  tikbookLiveGiftRecords,
+  tikbookLiveBans,
+  onAdminStopLiveStream,
+  onToggleTikbookLiveBan,
 }) => {
   const [subTab, setSubTab] = useState<AdminSubTab>('settings');
   const [showResetConfirm, setShowResetConfirm] = useState(false);
@@ -348,6 +448,12 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [editBalReason, setEditBalReason] = useState('تعديل إداري من البنك المركزي');
   const [resetPassCitizen, setResetPassCitizen] = useState<Citizen | null>(null);
   const [resetPassVal, setResetPassVal] = useState('');
+
+  // TikBook Live Admin Moderation state
+  const [liveSpeechSearch, setLiveSpeechSearch] = useState('');
+  const [banProfileId, setBanProfileId] = useState('');
+  const [banReasonInput, setBanReasonInput] = useState('مخالفة ضوابط البث العام في التيك بوك');
+  const [confirmStopStreamId, setConfirmStopStreamId] = useState<string | null>(null);
 
   const sortedPoliceRanks = [...policeRanks].sort((a, b) => a.order - b.order);
   const sortedHealthRanks = [...healthRanks].sort((a, b) => a.order - b.order);
@@ -476,7 +582,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     { id: 'accounts', label: 'إدارة الحسابات', icon: <Users className="w-4 h-4" /> },
     { id: 'depts_citizens', label: 'الأقسام والمواطنون', icon: <Building2 className="w-4 h-4" /> },
     { id: 'bank_admin', label: 'البنك والرواتب والهواتف', icon: <Landmark className="w-4 h-4" /> },
+    { id: 'entity_accounts', label: 'الحسابات المالية', icon: <Landmark className="w-4 h-4" /> },
+    { id: 'gangs_turf', label: 'إدارة العصابات والخريطة', icon: <Skull className="w-4 h-4" /> },
+    { id: 'gang_supervisors', label: 'مسؤولو العصابات', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'social_verify', label: 'توثيق تغريدة وتيك بوك', icon: <BadgeCheck className="w-4 h-4" /> },
+    { id: 'tikbook_live', label: 'بثوث التيك بوك والرقابة', icon: <Radio className="w-4 h-4" /> },
     { id: 'logs', label: 'سجل العمليات', icon: <History className="w-4 h-4" /> },
   ];
 
@@ -2386,6 +2496,353 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           })()}
         </div>
       )}
+
+      {/* Unified Entity Financial Accounts */}
+      {subTab === 'entity_accounts' && (
+        <AdminEntityAccountsManager
+          entityAccounts={entityAccounts}
+          entityTransactions={entityTransactions}
+          gangs={gangs}
+          citizens={citizens}
+          onSaveEntityAccount={onSaveEntityAccount}
+          onDeleteEntityAccount={onDeleteEntityAccount}
+          onAdminAdjustEntityAccount={onAdminAdjustEntityAccount}
+        />
+      )}
+
+      {/* Gangs & Interactive Turf Map */}
+      {subTab === 'gangs_turf' && (
+        <AdminGangsManager
+          gangs={gangs}
+          gangRanks={gangRanks}
+          gangMembers={gangMembers}
+          turfZones={turfZones}
+          citizens={citizens}
+          actorName={actorName}
+          onSaveGang={onSaveGang}
+          onDeleteGang={onDeleteGang}
+          onSaveGangRank={onSaveGangRank}
+          onDeleteGangRank={onDeleteGangRank}
+          onAddGangMember={onAddGangMember}
+          onUpdateGangMemberRank={onUpdateGangMemberRank}
+          onRemoveGangMember={onRemoveGangMember}
+          onSaveTurfZone={onSaveTurfZone}
+          onDeleteTurfZone={onDeleteTurfZone}
+        />
+      )}
+
+      {/* Gang Supervisors */}
+      {subTab === 'gang_supervisors' && (
+        <AdminGangSupervisorsManager
+          gangs={gangs}
+          citizens={citizens}
+          gangSupervisors={gangSupervisors}
+          gangBroadcastLogs={gangBroadcastLogs}
+          actorName={actorName}
+          onSaveSupervisor={onSaveGangSupervisor}
+          onDeleteSupervisor={onDeleteGangSupervisor}
+        />
+      )}
+
+      {/* TikBook Live Moderation & Speech Logs */}
+      {subTab === 'tikbook_live' && (() => {
+        const activeStreams = [...tikbookLiveStreams]
+          .filter((s) => s.status === 'live')
+          .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+        const qSpeech = liveSpeechSearch.trim().toLowerCase();
+        const filteredSpeechLogs = [...tikbookLiveSpeechLogs]
+          .filter((log) => {
+            if (!qSpeech) return true;
+            return (
+              log.broadcasterName.toLowerCase().includes(qSpeech) ||
+              log.broadcasterNationalId.toLowerCase().includes(qSpeech) ||
+              log.streamTitle.toLowerCase().includes(qSpeech) ||
+              log.text.toLowerCase().includes(qSpeech)
+            );
+          })
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        const sortedGiftLogs = [...tikbookLiveGiftRecords].sort((a, b) =>
+          b.createdAt.localeCompare(a.createdAt)
+        );
+        const totalLiveGifts = sortedGiftLogs.reduce((s, r) => s + (r.amount ?? 0), 0);
+
+        return (
+          <div className="space-y-5">
+            {/* 1. Active Live Streams */}
+            <div className="rounded-xl bg-[#111827] border border-slate-800 overflow-hidden">
+              <div className="px-4 sm:px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Radio className="w-4 h-4 text-rose-400" />
+                  <h2 className="text-sm sm:text-base font-bold text-white">
+                    البثوث المباشرة النشطة الآن ({activeStreams.length})
+                  </h2>
+                </div>
+                <span className="text-xs font-mono-tabular text-amber-300 font-bold">
+                  إجمالي هدايا البثوث: {formatCurrency(totalLiveGifts)}
+                </span>
+              </div>
+
+              {activeStreams.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">
+                  لا توجد بثوث مباشرة نشطة حالياً في التيك بوك.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-800/80">
+                  {activeStreams.map((st) => (
+                    <div
+                      key={st.id}
+                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600/20 border border-rose-500/35 text-rose-300 text-[10px] font-bold">
+                            LIVE
+                          </span>
+                          <span className="text-sm font-bold text-white">{st.title}</span>
+                          <span className="text-xs text-slate-400">
+                            ({st.broadcasterName} — #{st.broadcasterNationalId})
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-300">
+                          آخر فقاعة كلام:{' '}
+                          <span className="text-amber-200">
+                            {st.currentSpeech || 'لم يتحدث بعد'}
+                          </span>
+                        </p>
+                        <p className="text-[11px] font-mono-tabular text-slate-400">
+                          الإعجابات: {st.likesCount} · الهدايا: {st.giftsCount} (
+                          {formatCurrency(st.totalGiftsValue)}) · بدأ: {formatDateTime(st.startedAt)}
+                        </p>
+                      </div>
+
+                      <div className="shrink-0">
+                        {confirmStopStreamId === st.id ? (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onAdminStopLiveStream(st.id);
+                                setConfirmStopStreamId(null);
+                              }}
+                              className="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-bold text-white"
+                            >
+                              تأكيد الإيقاف
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmStopStreamId(null)}
+                              className="px-3 py-2 rounded-lg bg-slate-800 text-xs text-slate-300"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmStopStreamId(st.id)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-600/20 hover:bg-red-600/35 border border-red-500/40 text-xs font-bold text-red-300"
+                          >
+                            <StopCircle className="w-4 h-4" />
+                            <span>إيقاف البث فوراً</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 2. Broadcaster Bans + Speech Logs */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Ban Management */}
+              <div className="rounded-xl bg-[#111827] border border-slate-800 p-4 sm:p-5 space-y-4">
+                <div className="flex items-center gap-2">
+                  <Ban className="w-4 h-4 text-red-400" />
+                  <h3 className="text-sm font-bold text-white">
+                    حظر وفك حظر البث المباشر ({tikbookLiveBans.length})
+                  </h3>
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const profile = tikbookProfiles.find((p) => p.id === banProfileId);
+                    if (!profile) return;
+                    onToggleTikbookLiveBan(
+                      {
+                        ownerId: profile.ownerId,
+                        displayName: profile.displayName,
+                        nationalId: profile.nationalId,
+                        reason: banReasonInput.trim() || 'مخالفة ضوابط البث العام',
+                      },
+                      true
+                    );
+                    setBanProfileId('');
+                  }}
+                  className="space-y-2.5 p-3 rounded-xl bg-[#0B0F19] border border-slate-800"
+                >
+                  <select
+                    required
+                    value={banProfileId}
+                    onChange={(e) => setBanProfileId(e.target.value)}
+                    className="w-full min-h-[40px] px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-xs text-white"
+                  >
+                    <option value="">— اختر قناة تيك بوك لحظرها من البث —</option>
+                    {tikbookProfiles.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.displayName} (@{p.username} — #{p.nationalId})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    maxLength={140}
+                    value={banReasonInput}
+                    onChange={(e) => setBanReasonInput(e.target.value)}
+                    placeholder="سبب الحظر..."
+                    className="w-full min-h-[40px] px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-xs text-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!banProfileId}
+                    className="w-full min-h-[38px] rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-45 text-xs font-bold text-white"
+                  >
+                    تفعيل الحظر من البث
+                  </button>
+                </form>
+
+                <div className="divide-y divide-slate-800/80 max-h-64 overflow-y-auto">
+                  {tikbookLiveBans.length === 0 ? (
+                    <p className="py-6 text-center text-xs text-slate-500">
+                      لا يوجد مذيعون محظورون من البث المباشر حالياً.
+                    </p>
+                  ) : (
+                    tikbookLiveBans.map((ban) => (
+                      <div
+                        key={ban.id}
+                        className="py-2.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-white truncate">
+                            {ban.displayName}{' '}
+                            <span className="font-mono-tabular text-slate-400">
+                              (#{ban.nationalId})
+                            </span>
+                          </p>
+                          <p className="text-[11px] text-red-300 truncate">{ban.reason}</p>
+                          <p className="text-[10px] text-slate-500">
+                            بواسطة {ban.bannedBy} · {formatDateTime(ban.createdAt)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onToggleTikbookLiveBan(
+                              {
+                                ownerId: ban.ownerId,
+                                displayName: ban.displayName,
+                                nationalId: ban.nationalId,
+                                reason: ban.reason,
+                              },
+                              false
+                            )
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-[11px] font-bold text-emerald-300 shrink-0"
+                        >
+                          فك الحظر
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* Broadcaster Speech Logs */}
+              <div className="rounded-xl bg-[#111827] border border-slate-800 p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <MessageSquareText className="w-4 h-4 text-sky-400" />
+                    <h3 className="text-sm font-bold text-white">
+                      سجل كلام المذيعين ({filteredSpeechLogs.length})
+                    </h3>
+                  </div>
+                </div>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={liveSpeechSearch}
+                    onChange={(e) => setLiveSpeechSearch(e.target.value)}
+                    placeholder="بحث في كلام المذيعين أو الاسم أو عنوان البث..."
+                    className="w-full min-h-[38px] pr-9 pl-3 py-1.5 rounded-lg bg-[#0B0F19] border border-slate-800 text-xs text-white"
+                  />
+                </div>
+                <div className="divide-y divide-slate-800/80 max-h-80 overflow-y-auto">
+                  {filteredSpeechLogs.length === 0 ? (
+                    <p className="py-8 text-center text-xs text-slate-500">
+                      لا توجد سجلات كلام مطابقة.
+                    </p>
+                  ) : (
+                    filteredSpeechLogs.map((log) => (
+                      <div key={log.id} className="py-2.5 space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-sky-300 truncate">
+                            {log.broadcasterName} (#{log.broadcasterNationalId})
+                          </span>
+                          <span className="text-[10px] font-mono-tabular text-slate-500 shrink-0">
+                            {formatDateTime(log.createdAt)}
+                          </span>
+                        </div>
+                        <p className="text-slate-100 leading-relaxed break-words">{log.text}</p>
+                        <p className="text-[10px] text-slate-500 truncate">البث: {log.streamTitle}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Gift Records Summary */}
+            <div className="rounded-xl bg-[#111827] border border-slate-800 overflow-hidden">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-800 flex items-center gap-2">
+                <Gift className="w-4 h-4 text-amber-400" />
+                <h3 className="text-sm font-bold text-white">
+                  أحدث هدايا الدعم في البثوث ({sortedGiftLogs.length})
+                </h3>
+              </div>
+              <div className="divide-y divide-slate-800/80 max-h-72 overflow-y-auto">
+                {sortedGiftLogs.length === 0 ? (
+                  <p className="p-6 text-center text-xs text-slate-500">
+                    لم تُرسل أي هدايا في البثوث بعد.
+                  </p>
+                ) : (
+                  sortedGiftLogs.slice(0, 40).map((rec) => (
+                    <div
+                      key={rec.id}
+                      className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-bold text-white">{rec.supporterName}</span>
+                        <span className="text-slate-400 mx-1.5">أرسل</span>
+                        <span className="font-bold text-amber-300">
+                          {rec.giftName} ({formatCurrency(rec.amount)})
+                        </span>
+                        <span className="text-slate-400 mx-1.5">إلى</span>
+                        <span className="font-bold text-emerald-300">{rec.broadcasterName}</span>
+                      </div>
+                      <span className="text-[11px] font-mono-tabular text-slate-500 shrink-0">
+                        {formatDateTime(rec.createdAt)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 6. Operation Logs */}
       {subTab === 'logs' && (

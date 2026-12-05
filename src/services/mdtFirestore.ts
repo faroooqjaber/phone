@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -24,15 +25,31 @@ import { generateCitizenPassword } from '../utils/mdtHelpers';
 import { decodeBase64ChunksToBlobUrl } from '../utils/phoneThemes';
 import {
   BankTransaction,
+  ChatGroup,
+  ChatGroupMessage,
   ChatMessage,
   Citizen,
   CitizenAsset,
+  CitizenPresence,
   CitizenStatus,
   CriminalRecord,
+  DarkWebComment,
+  DarkWebPost,
+  DarkWebReaction,
   DEFAULT_JOB_TITLE,
   DEFAULT_PROVINCES,
   Department,
   EmergencyReport,
+  EntityAccount,
+  EntityTransaction,
+  Gang,
+  GangAnnouncement,
+  GangAnnouncementPriority,
+  GangBroadcastLog,
+  GangMember,
+  GangMessage,
+  GangRank,
+  GangSupervisor,
   HealthOfficer,
   HealthRank,
   HealthReport,
@@ -46,11 +63,18 @@ import {
   PoliceOfficer,
   PoliceRank,
   RecordStatus,
+  SocialComment,
   SocialFollow,
   SocialLike,
   SocialProfile,
   SystemSettings,
+  TikbookLiveBan,
+  TikbookLiveGiftRecord,
+  TikbookLiveMessage,
+  TikbookLiveSpeechLog,
+  TikbookLiveStream,
   TikbookVideo,
+  TurfZone,
   Tweet,
   UserAccount,
   Warrant,
@@ -89,7 +113,12 @@ function clampStr(val: string | undefined, maxLen: number): string {
 }
 
 const VALID_CITIZEN_AGENCIES = new Set(['police', 'justice', 'health']);
-const VALID_INSTALLABLE_APPS = new Set<InstallableAppId>(['taghreeda', 'tikbook', 'mdt']);
+const VALID_INSTALLABLE_APPS = new Set<InstallableAppId>([
+  'taghreeda',
+  'tikbook',
+  'mdt',
+  'gang_tablet',
+]);
 
 function sanitizeCitizenCreateAgencies(
   agencies?: ('police' | 'justice' | 'health')[]
@@ -239,7 +268,7 @@ function sanitizeCitizen(c: Citizen): Record<string, unknown> {
     nationalId: clampStr(c.nationalId, 6),
     generalStatus: c.generalStatus,
     password: clampStr(c.password?.trim() || generateCitizenPassword(), 120),
-    balance: Math.max(0, Math.min(10000000000, Number(c.balance ?? 15000) || 0)),
+    balance: Math.max(0, Math.min(10000000000, Number(c.balance ?? 1000) || 0)),
     mdtInstalled: Boolean(c.mdtInstalled) || installedApps.includes('mdt'),
     installedApps,
     createdAt: clampStr(c.createdAt, 64),
@@ -267,7 +296,7 @@ function normalizeCitizenDoc(raw: Partial<Citizen>): Citizen {
     generalStatus: raw.generalStatus ?? 'سليم',
     createdAt: raw.createdAt ?? new Date().toISOString(),
     password: raw.password ?? '',
-    balance: typeof raw.balance === 'number' ? raw.balance : 15000,
+    balance: typeof raw.balance === 'number' ? raw.balance : 1000,
     mdtInstalled: Boolean(raw.mdtInstalled) || installedApps.includes('mdt'),
     avatarUrl: raw.avatarUrl,
     wallpaperId: raw.wallpaperId,
@@ -393,6 +422,24 @@ function sanitizeBankTx(tx: BankTransaction): Record<string, unknown> {
   };
 }
 
+function sanitizeMessageReactions(
+  reactions?: Record<string, string>
+): Record<string, string> | undefined {
+  if (!reactions || typeof reactions !== 'object') return undefined;
+  const clean: Record<string, string> = {};
+  let count = 0;
+  for (const [uid, emoji] of Object.entries(reactions)) {
+    if (count >= 50) break;
+    const cleanUid = clampStr(uid, 64).trim();
+    const cleanEmoji = clampStr(emoji, 16).trim();
+    if (cleanUid && cleanEmoji) {
+      clean[cleanUid] = cleanEmoji;
+      count += 1;
+    }
+  }
+  return clean;
+}
+
 function sanitizeChatMessage(m: ChatMessage): Record<string, unknown> {
   const base: Record<string, unknown> = {
     id: clampStr(m.id, 64),
@@ -406,10 +453,160 @@ function sanitizeChatMessage(m: ChatMessage): Record<string, unknown> {
     text: clampStr(m.text, 1000),
     createdAt: clampStr(m.createdAt, 64),
   };
+  if (m.replyToId) base.replyToId = clampStr(m.replyToId, 64);
+  if (m.replyToSenderName) base.replyToSenderName = clampStr(m.replyToSenderName, 120);
+  if (m.replyToText) base.replyToText = clampStr(m.replyToText, 300);
+  if (m.isEdited !== undefined) base.isEdited = Boolean(m.isEdited);
+  if (m.editedAt !== undefined) base.editedAt = clampStr(m.editedAt, 64);
+  const cleanReactions = sanitizeMessageReactions(m.reactions);
+  if (cleanReactions !== undefined) base.reactions = cleanReactions;
   if (m.isDeleted !== undefined) base.isDeleted = Boolean(m.isDeleted);
   if (m.deletedAt !== undefined) base.deletedAt = clampStr(m.deletedAt, 64);
   if (m.deletedBy !== undefined) base.deletedBy = clampStr(m.deletedBy, 120);
   return base;
+}
+
+function sanitizeChatGroup(g: ChatGroup): Record<string, unknown> {
+  const uniqueMembers: string[] = [];
+  for (const id of Array.isArray(g.memberIds) ? g.memberIds : []) {
+    const clean = clampStr(id, 64).trim();
+    if (clean && !uniqueMembers.includes(clean)) {
+      uniqueMembers.push(clean);
+    }
+    if (uniqueMembers.length >= 5) break;
+  }
+  return {
+    id: clampStr(g.id, 64),
+    name: clampStr((g.name ?? '').trim() || 'مجموعة', 80),
+    memberIds: uniqueMembers,
+    createdByCitizenId: clampStr(g.createdByCitizenId, 64),
+    createdAt: clampStr(g.createdAt, 64),
+    updatedAt: clampStr(g.updatedAt, 64),
+  };
+}
+
+function sanitizeChatGroupMessage(m: ChatGroupMessage): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    id: clampStr(m.id, 64),
+    groupId: clampStr(m.groupId, 64),
+    senderId: clampStr(m.senderId, 64),
+    senderName: clampStr(m.senderName, 120),
+    senderNationalId: clampStr(m.senderNationalId, 24),
+    text: clampStr(m.text, 1000),
+    createdAt: clampStr(m.createdAt, 64),
+  };
+  if (m.replyToId) base.replyToId = clampStr(m.replyToId, 64);
+  if (m.replyToSenderName) base.replyToSenderName = clampStr(m.replyToSenderName, 120);
+  if (m.replyToText) base.replyToText = clampStr(m.replyToText, 300);
+  if (m.isEdited !== undefined) base.isEdited = Boolean(m.isEdited);
+  if (m.editedAt !== undefined) base.editedAt = clampStr(m.editedAt, 64);
+  const cleanReactions = sanitizeMessageReactions(m.reactions);
+  if (cleanReactions !== undefined) base.reactions = cleanReactions;
+  if (m.isDeleted !== undefined) base.isDeleted = Boolean(m.isDeleted);
+  if (m.deletedAt !== undefined) base.deletedAt = clampStr(m.deletedAt, 64);
+  if (m.deletedBy !== undefined) base.deletedBy = clampStr(m.deletedBy, 120);
+  return base;
+}
+
+function sanitizeCitizenPresence(p: CitizenPresence): Record<string, unknown> {
+  return {
+    id: clampStr(p.id || p.citizenId, 64),
+    citizenId: clampStr(p.citizenId, 64),
+    isOnline: Boolean(p.isOnline),
+    lastSeenAt: clampStr(p.lastSeenAt, 64),
+    typingTargetId: clampStr(p.typingTargetId ?? '', 64),
+    typingTargetType:
+      p.typingTargetType === 'direct' || p.typingTargetType === 'group' ? p.typingTargetType : '',
+    typingUpdatedAt: clampStr(p.typingUpdatedAt ?? '', 64),
+    updatedAt: clampStr(p.updatedAt, 64),
+  };
+}
+
+function sanitizeTikbookLiveStream(s: TikbookLiveStream): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    id: clampStr(s.id, 64),
+    broadcasterProfileId: clampStr(s.broadcasterProfileId, 64),
+    broadcasterOwnerId: clampStr(s.broadcasterOwnerId, 64),
+    broadcasterOwnerType: s.broadcasterOwnerType === 'admin' ? 'admin' : 'citizen',
+    broadcasterName: clampStr(s.broadcasterName, 120),
+    broadcasterUsername: clampStr(s.broadcasterUsername, 32),
+    broadcasterNationalId: clampStr(s.broadcasterNationalId || '000000', 24),
+    title: clampStr(s.title.trim() || 'بث مباشر', 120),
+    characterId: s.characterId,
+    backdropId: s.backdropId,
+    status: s.status === 'ended' ? 'ended' : 'live',
+    currentSpeech: clampStr(s.currentSpeech ?? '', 200),
+    currentSpeechAt: clampStr(s.currentSpeechAt ?? '', 64),
+    likesCount: Math.max(0, Math.min(100000000, Number(s.likesCount) || 0)),
+    giftsCount: Math.max(0, Math.min(1000000, Number(s.giftsCount) || 0)),
+    totalGiftsValue: Math.max(0, Math.min(10000000000, Number(s.totalGiftsValue) || 0)),
+    startedAt: clampStr(s.startedAt, 64),
+  };
+  if (s.endedReason) base.endedReason = s.endedReason;
+  if (s.endedAt) base.endedAt = clampStr(s.endedAt, 64);
+  return base;
+}
+
+function sanitizeTikbookLiveMessage(m: TikbookLiveMessage): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    id: clampStr(m.id, 64),
+    streamId: clampStr(m.streamId, 64),
+    senderOwnerId: clampStr(m.senderOwnerId, 64),
+    senderName: clampStr(m.senderName, 120),
+    senderNationalId: clampStr(m.senderNationalId || '000000', 24),
+    kind: m.kind,
+    text: clampStr(m.text.trim(), 300),
+    createdAt: clampStr(m.createdAt, 64),
+  };
+  if (m.giftId) base.giftId = m.giftId;
+  if (m.giftName) base.giftName = clampStr(m.giftName, 64);
+  if (m.giftAmount !== undefined) {
+    base.giftAmount = Math.max(0, Math.min(1000000, Number(m.giftAmount) || 0));
+  }
+  return base;
+}
+
+function sanitizeTikbookLiveSpeechLog(l: TikbookLiveSpeechLog): Record<string, unknown> {
+  return {
+    id: clampStr(l.id, 64),
+    streamId: clampStr(l.streamId, 64),
+    streamTitle: clampStr(l.streamTitle, 120),
+    broadcasterOwnerId: clampStr(l.broadcasterOwnerId, 64),
+    broadcasterName: clampStr(l.broadcasterName, 120),
+    broadcasterNationalId: clampStr(l.broadcasterNationalId || '000000', 24),
+    text: clampStr(l.text.trim(), 200),
+    createdAt: clampStr(l.createdAt, 64),
+  };
+}
+
+function sanitizeTikbookLiveGiftRecord(r: TikbookLiveGiftRecord): Record<string, unknown> {
+  return {
+    id: clampStr(r.id, 64),
+    streamId: clampStr(r.streamId, 64),
+    streamTitle: clampStr(r.streamTitle, 120),
+    supporterCitizenId: clampStr(r.supporterCitizenId, 64),
+    supporterName: clampStr(r.supporterName, 120),
+    supporterNationalId: clampStr(r.supporterNationalId, 24),
+    broadcasterOwnerId: clampStr(r.broadcasterOwnerId, 64),
+    broadcasterName: clampStr(r.broadcasterName, 120),
+    broadcasterNationalId: clampStr(r.broadcasterNationalId || '000000', 24),
+    giftId: r.giftId,
+    giftName: clampStr(r.giftName, 64),
+    amount: Math.max(1, Math.min(1000000, Number(r.amount) || 1)),
+    createdAt: clampStr(r.createdAt, 64),
+  };
+}
+
+function sanitizeTikbookLiveBan(b: TikbookLiveBan): Record<string, unknown> {
+  return {
+    id: clampStr(b.id || b.ownerId, 64),
+    ownerId: clampStr(b.ownerId, 64),
+    nationalId: clampStr(b.nationalId || '000000', 24),
+    displayName: clampStr(b.displayName, 120),
+    reason: clampStr((b.reason ?? '').trim(), 300),
+    bannedBy: clampStr(b.bannedBy, 120),
+    createdAt: clampStr(b.createdAt, 64),
+  };
 }
 
 function sanitizeEmergencyReport(r: EmergencyReport): Record<string, unknown> {
@@ -508,6 +705,272 @@ function sanitizeTikbookVideo(v: TikbookVideo): Record<string, unknown> {
     base.audioLabel = clampStr(v.audioLabel.trim(), 120);
   }
   return base;
+}
+
+function sanitizeSocialComment(c: SocialComment): Record<string, unknown> {
+  return {
+    id: clampStr(c.id, 64),
+    targetId: clampStr(c.targetId, 64),
+    authorProfileId: clampStr(c.authorProfileId, 64),
+    content: clampStr(c.content.trim(), 400),
+    createdAt: clampStr(c.createdAt, 64),
+  };
+}
+
+function normalizeHexColor(val: string | undefined, fallback = '#16a34a'): string {
+  const raw = (val ?? '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : fallback;
+}
+
+function sanitizeGang(g: Gang): Record<string, unknown> {
+  return {
+    id: clampStr(g.id, 64),
+    name: clampStr(g.name.trim(), 120),
+    color: normalizeHexColor(g.color),
+    logoUrl: clampStr(g.logoUrl ?? '', 64500),
+    secretCode: clampStr(g.secretCode.trim(), 64),
+    createdAt: clampStr(g.createdAt, 64),
+  };
+}
+
+function sanitizeGangRank(r: GangRank): Record<string, unknown> {
+  return {
+    id: clampStr(r.id, 64),
+    gangId: clampStr(r.gangId, 64),
+    name: clampStr(r.name.trim(), 80),
+    order: Math.max(0, Math.min(1000, Number(r.order) || 0)),
+    permissions: {
+      manageMembersAndRanks: Boolean(r.permissions?.manageMembersAndRanks),
+      publishAnnouncements: Boolean(r.permissions?.publishAnnouncements),
+      sendEmergencyAlerts: Boolean(r.permissions?.sendEmergencyAlerts),
+      postDarkWeb: Boolean(r.permissions?.postDarkWeb),
+      viewFinance: Boolean(r.permissions?.viewFinance),
+    },
+    createdAt: clampStr(r.createdAt, 64),
+  };
+}
+
+function sanitizeGangMember(m: GangMember): Record<string, unknown> {
+  return {
+    id: clampStr(m.id, 64),
+    gangId: clampStr(m.gangId, 64),
+    citizenId: clampStr(m.citizenId, 64),
+    nationalId: clampStr(m.nationalId, 6),
+    rankId: clampStr(m.rankId, 64),
+    joinedAt: clampStr(m.joinedAt, 64),
+  };
+}
+
+function sanitizeGangMessage(m: GangMessage): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    id: clampStr(m.id, 64),
+    gangId: clampStr(m.gangId, 64),
+    senderCitizenId: clampStr(m.senderCitizenId, 64),
+    senderName: clampStr(m.senderName, 120),
+    senderNationalId: clampStr(m.senderNationalId, 24),
+    rankName: clampStr(m.rankName || 'عضو', 80),
+    text: clampStr(m.text.trim(), 1000),
+    createdAt: clampStr(m.createdAt, 64),
+  };
+  if (m.senderAvatarUrl !== undefined && m.senderAvatarUrl.trim()) {
+    base.senderAvatarUrl = clampStr(m.senderAvatarUrl.trim(), 64500);
+  }
+  return base;
+}
+
+function normalizeAnnouncementPriority(p?: string): GangAnnouncementPriority {
+  if (p === 'urgent' || p === 'important' || p === 'normal') return p;
+  return 'normal';
+}
+
+function sanitizeGangAnnouncement(a: GangAnnouncement): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    id: clampStr(a.id, 64),
+    gangId: clampStr(a.gangId, 64),
+    authorCitizenId: clampStr(a.authorCitizenId, 64),
+    authorName: clampStr(a.authorName, 120),
+    rankName: clampStr(a.rankName || 'عضو', 80),
+    title: clampStr(a.title.trim(), 160),
+    content: clampStr(a.content.trim(), 1200),
+    isUrgent: Boolean(a.isUrgent),
+    createdAt: clampStr(a.createdAt, 64),
+  };
+  if (a.priority !== undefined) {
+    base.priority = normalizeAnnouncementPriority(a.priority);
+  }
+  if (a.isSupervisorBroadcast !== undefined) {
+    base.isSupervisorBroadcast = Boolean(a.isSupervisorBroadcast);
+  }
+  if (a.authorNationalId !== undefined && a.authorNationalId.trim()) {
+    base.authorNationalId = clampStr(a.authorNationalId.trim(), 24);
+  }
+  if (a.broadcastBatchId !== undefined && a.broadcastBatchId.trim()) {
+    base.broadcastBatchId = clampStr(a.broadcastBatchId.trim(), 64);
+  }
+  return base;
+}
+
+function sanitizeGangSupervisor(s: GangSupervisor): Record<string, unknown> {
+  const uniqueGangIds: string[] = [];
+  if (Array.isArray(s.assignedGangIds)) {
+    for (const gid of s.assignedGangIds) {
+      const clean = clampStr(gid, 64).trim();
+      if (clean && !uniqueGangIds.includes(clean)) {
+        uniqueGangIds.push(clean);
+      }
+    }
+  }
+  const base: Record<string, unknown> = {
+    id: clampStr(s.id, 64),
+    citizenId: clampStr(s.citizenId, 64),
+    nationalId: clampStr(s.nationalId, 6),
+    citizenName: clampStr(s.citizenName, 120),
+    assignedGangIds: uniqueGangIds.slice(0, 100),
+    active: Boolean(s.active),
+    assignedBy: clampStr(s.assignedBy || 'الأدمن', 120),
+    createdAt: clampStr(s.createdAt, 64),
+    updatedAt: clampStr(s.updatedAt, 64),
+  };
+  if (s.notes !== undefined && s.notes.trim()) {
+    base.notes = clampStr(s.notes.trim(), 400);
+  }
+  return base;
+}
+
+function sanitizeGangBroadcastLog(l: GangBroadcastLog): Record<string, unknown> {
+  const cleanIds = (Array.isArray(l.targetGangIds) ? l.targetGangIds : [])
+    .map((id) => clampStr(id, 64).trim())
+    .filter(Boolean)
+    .slice(0, 100);
+  const cleanNames = (Array.isArray(l.targetGangNames) ? l.targetGangNames : [])
+    .map((n) => clampStr(n, 120).trim())
+    .filter(Boolean)
+    .slice(0, 100);
+  const base: Record<string, unknown> = {
+    id: clampStr(l.id, 64),
+    supervisorId: clampStr(l.supervisorId, 64),
+    supervisorCitizenId: clampStr(l.supervisorCitizenId, 64),
+    supervisorNationalId: clampStr(l.supervisorNationalId, 6),
+    supervisorName: clampStr(l.supervisorName, 120),
+    content: clampStr(l.content.trim(), 1200),
+    priority: normalizeAnnouncementPriority(l.priority),
+    targetMode: l.targetMode === 'selected' ? 'selected' : 'all_assigned',
+    targetGangIds: cleanIds.length > 0 ? cleanIds : ['unknown'],
+    targetGangNames: cleanNames.length > 0 ? cleanNames : ['عصابة'],
+    createdAt: clampStr(l.createdAt, 64),
+  };
+  if (l.title !== undefined && l.title.trim()) {
+    base.title = clampStr(l.title.trim(), 160);
+  }
+  return base;
+}
+
+function sanitizeTurfZone(z: TurfZone): Record<string, unknown> {
+  const cleanPoints = (Array.isArray(z.points) ? z.points : [])
+    .slice(0, 60)
+    .map((pt) => ({
+      x: Math.round(Math.max(0, Math.min(100, Number(pt.x) || 0)) * 100) / 100,
+      y: Math.round(Math.max(0, Math.min(100, Number(pt.y) || 0)) * 100) / 100,
+    }));
+  const base: Record<string, unknown> = {
+    id: clampStr(z.id, 64),
+    gangId: clampStr(z.gangId, 64),
+    name: clampStr(z.name.trim(), 120),
+    notes: clampStr((z.notes ?? '').trim(), 500),
+    shapeType: z.shapeType,
+    points: cleanPoints.length > 0 ? cleanPoints : [{ x: 50, y: 50 }],
+    createdBy: clampStr(z.createdBy || 'الأدمن', 120),
+    createdAt: clampStr(z.createdAt, 64),
+  };
+  if (z.shapeType === 'circle') {
+    const rad = Math.round(Math.max(0.5, Math.min(100, Number(z.radius) || 5)) * 100) / 100;
+    base.radius = rad;
+  }
+  return base;
+}
+
+function sanitizeDarkWebPost(p: DarkWebPost): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    id: clampStr(p.id, 64),
+    gangId: clampStr(p.gangId, 64),
+    authorCitizenId: clampStr(p.authorCitizenId, 64),
+    authorGangName: clampStr(p.authorGangName, 120),
+    authorGangColor: normalizeHexColor(p.authorGangColor, '#9333ea'),
+    identityMode: p.identityMode === 'anonymous' ? 'anonymous' : 'gang',
+    category: p.category,
+    content: clampStr(p.content.trim(), 1000),
+    createdAt: clampStr(p.createdAt, 64),
+  };
+  if (p.authorGangLogoUrl !== undefined && p.authorGangLogoUrl.trim()) {
+    base.authorGangLogoUrl = clampStr(p.authorGangLogoUrl.trim(), 64500);
+  }
+  return base;
+}
+
+function sanitizeDarkWebComment(c: DarkWebComment): Record<string, unknown> {
+  return {
+    id: clampStr(c.id, 64),
+    postId: clampStr(c.postId, 64),
+    gangId: clampStr(c.gangId, 64),
+    authorCitizenId: clampStr(c.authorCitizenId, 64),
+    authorGangName: clampStr(c.authorGangName, 120),
+    authorGangColor: normalizeHexColor(c.authorGangColor, '#9333ea'),
+    identityMode: c.identityMode === 'anonymous' ? 'anonymous' : 'gang',
+    content: clampStr(c.content.trim(), 600),
+    createdAt: clampStr(c.createdAt, 64),
+  };
+}
+
+function sanitizeDarkWebReaction(r: DarkWebReaction): Record<string, unknown> {
+  return {
+    id: clampStr(r.id, 128),
+    postId: clampStr(r.postId, 64),
+    userId: clampStr(r.userId, 64),
+    emoji: r.emoji,
+    createdAt: clampStr(r.createdAt, 64),
+  };
+}
+
+function sanitizeEntityAccount(a: EntityAccount): Record<string, unknown> {
+  const cleanManagers = (Array.isArray(a.managers) ? a.managers : [])
+    .slice(0, 40)
+    .map((m) => ({
+      citizenId: clampStr(m.citizenId, 64),
+      nationalId: clampStr(m.nationalId, 6),
+      canDeposit: Boolean(m.canDeposit),
+      canWithdraw: Boolean(m.canWithdraw),
+    }));
+  const base: Record<string, unknown> = {
+    id: clampStr(a.id, 64),
+    name: clampStr(a.name.trim(), 120),
+    accountNumber: clampStr(a.accountNumber.trim(), 32),
+    type: a.type === 'gang' ? 'gang' : 'ministry',
+    balance: Math.max(0, Math.min(100000000000, Number(a.balance) || 0)),
+    managers: cleanManagers,
+    createdAt: clampStr(a.createdAt, 64),
+  };
+  if (a.type === 'ministry' && a.linkedAgency) {
+    base.linkedAgency = a.linkedAgency;
+  }
+  if (a.type === 'gang' && a.linkedGangId && a.linkedGangId.trim()) {
+    base.linkedGangId = clampStr(a.linkedGangId.trim(), 64);
+  }
+  return base;
+}
+
+function sanitizeEntityTransaction(tx: EntityTransaction): Record<string, unknown> {
+  return {
+    id: clampStr(tx.id, 64),
+    accountId: clampStr(tx.accountId, 64),
+    accountName: clampStr(tx.accountName, 120),
+    direction: tx.direction,
+    amount: Math.max(0, Math.min(10000000000, Number(tx.amount) || 0)),
+    actorCitizenId: clampStr(tx.actorCitizenId, 64),
+    actorName: clampStr(tx.actorName, 120),
+    actorNationalId: clampStr(tx.actorNationalId, 24),
+    reason: clampStr(tx.reason ?? '', 300),
+    createdAt: clampStr(tx.createdAt, 64),
+  };
 }
 
 async function commitBatchOps(ops: BatchOp[]): Promise<void> {
@@ -709,16 +1172,40 @@ export function subscribeToMdtDatabase(
     logs: OperationLog[];
     bankTransactions: BankTransaction[];
     messages: ChatMessage[];
+    chatGroups: ChatGroup[];
+    chatGroupMessages: ChatGroupMessage[];
+    chatPresence: CitizenPresence[];
     emergencyReports: EmergencyReport[];
     healthReports: HealthReport[];
     taghreedaProfiles: SocialProfile[];
     tweets: Tweet[];
     tweetLikes: SocialLike[];
+    tweetComments: SocialComment[];
     taghreedaFollows: SocialFollow[];
     tikbookProfiles: SocialProfile[];
     tikbookVideos: TikbookVideo[];
     tikbookLikes: SocialLike[];
+    tikbookComments: SocialComment[];
+    tikbookCommentLikes: SocialLike[];
     tikbookFollows: SocialFollow[];
+    tikbookLiveStreams: TikbookLiveStream[];
+    tikbookLiveMessages: TikbookLiveMessage[];
+    tikbookLiveSpeechLogs: TikbookLiveSpeechLog[];
+    tikbookLiveGiftRecords: TikbookLiveGiftRecord[];
+    tikbookLiveBans: TikbookLiveBan[];
+    gangs: Gang[];
+    gangRanks: GangRank[];
+    gangMembers: GangMember[];
+    gangMessages: GangMessage[];
+    gangAnnouncements: GangAnnouncement[];
+    gangSupervisors: GangSupervisor[];
+    gangBroadcastLogs: GangBroadcastLog[];
+    turfZones: TurfZone[];
+    darkWebPosts: DarkWebPost[];
+    darkWebComments: DarkWebComment[];
+    darkWebReactions: DarkWebReaction[];
+    entityAccounts: EntityAccount[];
+    entityTransactions: EntityTransaction[];
   } = {
     settings: { ...INITIAL_SEED_DATA.settings },
     provinceDocs: DEFAULT_PROVINCES.map((name, idx) => ({ id: `prov-${idx + 1}`, name, order: idx })),
@@ -738,20 +1225,44 @@ export function subscribeToMdtDatabase(
     logs: [],
     bankTransactions: [],
     messages: [],
+    chatGroups: [],
+    chatGroupMessages: [],
+    chatPresence: [],
     emergencyReports: [],
     healthReports: [],
     taghreedaProfiles: [],
     tweets: [],
     tweetLikes: [],
+    tweetComments: [],
     taghreedaFollows: [],
     tikbookProfiles: [],
     tikbookVideos: [],
     tikbookLikes: [],
+    tikbookComments: [],
+    tikbookCommentLikes: [],
     tikbookFollows: [],
+    tikbookLiveStreams: [],
+    tikbookLiveMessages: [],
+    tikbookLiveSpeechLogs: [],
+    tikbookLiveGiftRecords: [],
+    tikbookLiveBans: [],
+    gangs: [],
+    gangRanks: [],
+    gangMembers: [],
+    gangMessages: [],
+    gangAnnouncements: [],
+    gangSupervisors: [],
+    gangBroadcastLogs: [],
+    turfZones: [],
+    darkWebPosts: [],
+    darkWebComments: [],
+    darkWebReactions: [],
+    entityAccounts: [],
+    entityTransactions: [],
   };
 
   const readyKeys = new Set<string>();
-  const TOTAL_STREAMS = 28;
+  const TOTAL_STREAMS = 52;
   let notifiedReady = false;
 
   const emit = (key: string) => {
@@ -779,16 +1290,40 @@ export function subscribeToMdtDatabase(
         logs: state.logs,
         bankTransactions: state.bankTransactions,
         messages: state.messages,
+        chatGroups: state.chatGroups,
+        chatGroupMessages: state.chatGroupMessages,
+        chatPresence: state.chatPresence,
         emergencyReports: state.emergencyReports,
         healthReports: state.healthReports,
         taghreedaProfiles: state.taghreedaProfiles,
         tweets: state.tweets,
         tweetLikes: state.tweetLikes,
+        tweetComments: state.tweetComments,
         taghreedaFollows: state.taghreedaFollows,
         tikbookProfiles: state.tikbookProfiles,
         tikbookVideos: state.tikbookVideos,
         tikbookLikes: state.tikbookLikes,
+        tikbookComments: state.tikbookComments,
+        tikbookCommentLikes: state.tikbookCommentLikes,
         tikbookFollows: state.tikbookFollows,
+        tikbookLiveStreams: state.tikbookLiveStreams,
+        tikbookLiveMessages: state.tikbookLiveMessages,
+        tikbookLiveSpeechLogs: state.tikbookLiveSpeechLogs,
+        tikbookLiveGiftRecords: state.tikbookLiveGiftRecords,
+        tikbookLiveBans: state.tikbookLiveBans,
+        gangs: state.gangs,
+        gangRanks: state.gangRanks,
+        gangMembers: state.gangMembers,
+        gangMessages: state.gangMessages,
+        gangAnnouncements: state.gangAnnouncements,
+        gangSupervisors: state.gangSupervisors,
+        gangBroadcastLogs: state.gangBroadcastLogs,
+        turfZones: state.turfZones,
+        darkWebPosts: state.darkWebPosts,
+        darkWebComments: state.darkWebComments,
+        darkWebReactions: state.darkWebReactions,
+        entityAccounts: state.entityAccounts,
+        entityTransactions: state.entityTransactions,
       },
       provinceDocs: state.provinceDocs,
     });
@@ -1041,6 +1576,32 @@ export function subscribeToMdtDatabase(
 
   unsubs.push(
     onSnapshot(
+      collection(db, 'chatGroups'),
+      (snap) => {
+        state.chatGroups = snap.docs
+          .map((d) => d.data() as ChatGroup)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        emit('chatGroups');
+      },
+      onSnapError('chatGroups')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'chatGroupMessages'),
+      (snap) => {
+        state.chatGroupMessages = snap.docs
+          .map((d) => d.data() as ChatGroupMessage)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        emit('chatGroupMessages');
+      },
+      onSnapError('chatGroupMessages')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
       collection(db, 'emergencyReports'),
       (snap) => {
         state.emergencyReports = snap.docs
@@ -1161,6 +1722,286 @@ export function subscribeToMdtDatabase(
     )
   );
 
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'tweetComments'),
+      (snap) => {
+        state.tweetComments = snap.docs
+          .map((d) => d.data() as SocialComment)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        emit('tweetComments');
+      },
+      onSnapError('tweetComments')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'tikbookComments'),
+      (snap) => {
+        state.tikbookComments = snap.docs
+          .map((d) => d.data() as SocialComment)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        emit('tikbookComments');
+      },
+      onSnapError('tikbookComments')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'tikbookCommentLikes'),
+      (snap) => {
+        state.tikbookCommentLikes = snap.docs.map((d) => d.data() as SocialLike);
+        emit('tikbookCommentLikes');
+      },
+      onSnapError('tikbookCommentLikes')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'gangs'),
+      (snap) => {
+        state.gangs = snap.docs
+          .map((d) => d.data() as Gang)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        emit('gangs');
+      },
+      onSnapError('gangs')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'gangRanks'),
+      (snap) => {
+        state.gangRanks = snap.docs
+          .map((d) => d.data() as GangRank)
+          .sort((a, b) => a.order - b.order || a.createdAt.localeCompare(b.createdAt));
+        emit('gangRanks');
+      },
+      onSnapError('gangRanks')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'gangMembers'),
+      (snap) => {
+        state.gangMembers = snap.docs
+          .map((d) => d.data() as GangMember)
+          .sort((a, b) => a.joinedAt.localeCompare(b.joinedAt));
+        emit('gangMembers');
+      },
+      onSnapError('gangMembers')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'gangMessages'),
+      (snap) => {
+        state.gangMessages = snap.docs
+          .map((d) => d.data() as GangMessage)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        emit('gangMessages');
+      },
+      onSnapError('gangMessages')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'gangAnnouncements'),
+      (snap) => {
+        state.gangAnnouncements = snap.docs
+          .map((d) => d.data() as GangAnnouncement)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('gangAnnouncements');
+      },
+      onSnapError('gangAnnouncements')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'gangSupervisors'),
+      (snap) => {
+        state.gangSupervisors = snap.docs
+          .map((d) => d.data() as GangSupervisor)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        emit('gangSupervisors');
+      },
+      onSnapError('gangSupervisors')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'gangBroadcastLogs'),
+      (snap) => {
+        state.gangBroadcastLogs = snap.docs
+          .map((d) => d.data() as GangBroadcastLog)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('gangBroadcastLogs');
+      },
+      onSnapError('gangBroadcastLogs')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'turfZones'),
+      (snap) => {
+        state.turfZones = snap.docs
+          .map((d) => d.data() as TurfZone)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('turfZones');
+      },
+      onSnapError('turfZones')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'darkWebPosts'),
+      (snap) => {
+        state.darkWebPosts = snap.docs
+          .map((d) => d.data() as DarkWebPost)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('darkWebPosts');
+      },
+      onSnapError('darkWebPosts')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'darkWebComments'),
+      (snap) => {
+        state.darkWebComments = snap.docs
+          .map((d) => d.data() as DarkWebComment)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        emit('darkWebComments');
+      },
+      onSnapError('darkWebComments')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'darkWebReactions'),
+      (snap) => {
+        state.darkWebReactions = snap.docs.map((d) => d.data() as DarkWebReaction);
+        emit('darkWebReactions');
+      },
+      onSnapError('darkWebReactions')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'entityAccounts'),
+      (snap) => {
+        state.entityAccounts = snap.docs
+          .map((d) => d.data() as EntityAccount)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        emit('entityAccounts');
+      },
+      onSnapError('entityAccounts')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'entityTransactions'),
+      (snap) => {
+        state.entityTransactions = snap.docs
+          .map((d) => d.data() as EntityTransaction)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('entityTransactions');
+      },
+      onSnapError('entityTransactions')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'chatPresence'),
+      (snap) => {
+        state.chatPresence = snap.docs.map((d) => d.data() as CitizenPresence);
+        emit('chatPresence');
+      },
+      onSnapError('chatPresence')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'tikbookLiveStreams'),
+      (snap) => {
+        state.tikbookLiveStreams = snap.docs
+          .map((d) => d.data() as TikbookLiveStream)
+          .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+        emit('tikbookLiveStreams');
+      },
+      onSnapError('tikbookLiveStreams')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'tikbookLiveMessages'),
+      (snap) => {
+        state.tikbookLiveMessages = snap.docs
+          .map((d) => d.data() as TikbookLiveMessage)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        emit('tikbookLiveMessages');
+      },
+      onSnapError('tikbookLiveMessages')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'tikbookLiveSpeechLogs'),
+      (snap) => {
+        state.tikbookLiveSpeechLogs = snap.docs
+          .map((d) => d.data() as TikbookLiveSpeechLog)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('tikbookLiveSpeechLogs');
+      },
+      onSnapError('tikbookLiveSpeechLogs')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'tikbookLiveGiftRecords'),
+      (snap) => {
+        state.tikbookLiveGiftRecords = snap.docs
+          .map((d) => d.data() as TikbookLiveGiftRecord)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('tikbookLiveGiftRecords');
+      },
+      onSnapError('tikbookLiveGiftRecords')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'tikbookLiveBans'),
+      (snap) => {
+        state.tikbookLiveBans = snap.docs
+          .map((d) => d.data() as TikbookLiveBan)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('tikbookLiveBans');
+      },
+      onSnapError('tikbookLiveBans')
+    )
+  );
+
   return () => {
     unsubs.forEach((u) => u());
   };
@@ -1269,7 +2110,12 @@ export async function fsDeleteCitizenCascade(
   healthOfficerIds: string[],
   healthReportIds: string[],
   affectedAccounts: UserAccount[],
-  log: OperationLog
+  log: OperationLog,
+  gangMemberIds: string[] = [],
+  chatGroupUpdates: { groupId: string; nextMemberIds: string[] }[] = [],
+  deletedChatGroupIds: string[] = [],
+  deletedChatGroupMessageIds: string[] = [],
+  gangSupervisorId?: string
 ): Promise<void> {
   const ops: BatchOp[] = [{ type: 'delete', col: 'citizens', id: citizenId }];
   recordIds.forEach((id) => ops.push({ type: 'delete', col: 'records', id }));
@@ -1278,6 +2124,24 @@ export async function fsDeleteCitizenCascade(
   officerIds.forEach((id) => ops.push({ type: 'delete', col: 'policeRoster', id }));
   healthOfficerIds.forEach((id) => ops.push({ type: 'delete', col: 'healthRoster', id }));
   healthReportIds.forEach((id) => ops.push({ type: 'delete', col: 'healthReports', id }));
+  gangMemberIds.forEach((id) => ops.push({ type: 'delete', col: 'gangMembers', id }));
+  if (gangSupervisorId) {
+    ops.push({ type: 'delete', col: 'gangSupervisors', id: gangSupervisorId });
+  }
+  chatGroupUpdates.forEach(({ groupId, nextMemberIds }) => {
+    if (nextMemberIds.length > 0) {
+      ops.push({
+        type: 'update',
+        col: 'chatGroups',
+        id: groupId,
+        data: { memberIds: nextMemberIds.slice(0, 5), updatedAt: new Date().toISOString() },
+      });
+    }
+  });
+  deletedChatGroupIds.forEach((id) => ops.push({ type: 'delete', col: 'chatGroups', id }));
+  deletedChatGroupMessageIds.forEach((id) =>
+    ops.push({ type: 'delete', col: 'chatGroupMessages', id })
+  );
   affectedAccounts.forEach((acc) => {
     const cleaned = sanitizeAccount({ ...acc, citizenId: undefined });
     ops.push({ type: 'set', col: 'accounts', id: acc.id, data: cleaned });
@@ -1369,6 +2233,120 @@ export async function fsDeleteChatMessage(msgId: string, deletedByName: string):
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `messages/${msgId}`);
+  }
+}
+
+export async function fsEditChatMessage(msgId: string, nextText: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'messages', msgId), {
+      text: clampStr(nextText.trim(), 1000),
+      isEdited: true,
+      editedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `messages/${msgId}`);
+  }
+}
+
+export async function fsToggleChatReaction(
+  msgId: string,
+  nextReactions: Record<string, string>
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'messages', msgId), {
+      reactions: sanitizeMessageReactions(nextReactions) ?? {},
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `messages/${msgId}`);
+  }
+}
+
+export async function fsCreateChatGroup(group: ChatGroup): Promise<void> {
+  try {
+    await setDoc(doc(db, 'chatGroups', group.id), sanitizeChatGroup(group));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `chatGroups/${group.id}`);
+  }
+}
+
+export async function fsLeaveChatGroup(
+  groupId: string,
+  remainingMemberIds: string[],
+  groupMsgIdsToDelete: string[] = []
+): Promise<void> {
+  if (remainingMemberIds.length === 0) {
+    const ops: BatchOp[] = [{ type: 'delete', col: 'chatGroups', id: groupId }];
+    groupMsgIdsToDelete.forEach((id) =>
+      ops.push({ type: 'delete', col: 'chatGroupMessages', id })
+    );
+    await commitBatchOps(ops);
+    return;
+  }
+  try {
+    await updateDoc(doc(db, 'chatGroups', groupId), {
+      memberIds: remainingMemberIds.slice(0, 5),
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `chatGroups/${groupId}`);
+  }
+}
+
+export async function fsSendGroupMessage(msg: ChatGroupMessage): Promise<void> {
+  await commitBatchOps([
+    { type: 'set', col: 'chatGroupMessages', id: msg.id, data: sanitizeChatGroupMessage(msg) },
+    {
+      type: 'update',
+      col: 'chatGroups',
+      id: msg.groupId,
+      data: { updatedAt: clampStr(msg.createdAt, 64) },
+    },
+  ]);
+}
+
+export async function fsDeleteGroupMessage(msgId: string, deletedByName: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'chatGroupMessages', msgId), {
+      text: 'قام بحذف رسالته',
+      isDeleted: true,
+      deletedAt: new Date().toISOString(),
+      deletedBy: clampStr(deletedByName, 120),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `chatGroupMessages/${msgId}`);
+  }
+}
+
+export async function fsEditGroupMessage(msgId: string, nextText: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'chatGroupMessages', msgId), {
+      text: clampStr(nextText.trim(), 1000),
+      isEdited: true,
+      editedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `chatGroupMessages/${msgId}`);
+  }
+}
+
+export async function fsToggleGroupReaction(
+  msgId: string,
+  nextReactions: Record<string, string>
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'chatGroupMessages', msgId), {
+      reactions: sanitizeMessageReactions(nextReactions) ?? {},
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `chatGroupMessages/${msgId}`);
+  }
+}
+
+export async function fsUpdateChatPresence(presence: CitizenPresence): Promise<void> {
+  try {
+    await setDoc(doc(db, 'chatPresence', presence.citizenId), sanitizeCitizenPresence(presence));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `chatPresence/${presence.citizenId}`);
   }
 }
 
@@ -2072,16 +3050,40 @@ export async function fsReplaceEntireDatabase(
     logIds: string[];
     bankTransactionIds: string[];
     messageIds: string[];
+    chatGroupIds?: string[];
+    chatGroupMessageIds?: string[];
     emergencyReportIds: string[];
     healthReportIds: string[];
     taghreedaProfileIds?: string[];
     tweetIds?: string[];
     tweetLikeIds?: string[];
+    tweetCommentIds?: string[];
     taghreedaFollowIds?: string[];
     tikbookProfileIds?: string[];
     tikbookVideoIds?: string[];
     tikbookLikeIds?: string[];
+    tikbookCommentIds?: string[];
+    tikbookCommentLikeIds?: string[];
     tikbookFollowIds?: string[];
+    gangIds?: string[];
+    gangRankIds?: string[];
+    gangMemberIds?: string[];
+    gangMessageIds?: string[];
+    gangAnnouncementIds?: string[];
+    gangSupervisorIds?: string[];
+    gangBroadcastLogIds?: string[];
+    turfZoneIds?: string[];
+    darkWebPostIds?: string[];
+    darkWebCommentIds?: string[];
+    darkWebReactionIds?: string[];
+    entityAccountIds?: string[];
+    entityTransactionIds?: string[];
+    chatPresenceIds?: string[];
+    tikbookLiveStreamIds?: string[];
+    tikbookLiveMessageIds?: string[];
+    tikbookLiveSpeechLogIds?: string[];
+    tikbookLiveGiftRecordIds?: string[];
+    tikbookLiveBanIds?: string[];
     adminAccountId: string;
   }
 ): Promise<void> {
@@ -2123,6 +3125,15 @@ export async function fsReplaceEntireDatabase(
   existingState.messageIds.forEach((id) =>
     deleteOps.push({ type: 'delete', col: 'messages', id })
   );
+  (existingState.chatGroupIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'chatGroups', id })
+  );
+  (existingState.chatGroupMessageIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'chatGroupMessages', id })
+  );
+  (existingState.chatPresenceIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'chatPresence', id })
+  );
   existingState.emergencyReportIds.forEach((id) =>
     deleteOps.push({ type: 'delete', col: 'emergencyReports', id })
   );
@@ -2138,6 +3149,9 @@ export async function fsReplaceEntireDatabase(
   (existingState.tweetLikeIds ?? []).forEach((id) =>
     deleteOps.push({ type: 'delete', col: 'tweetLikes', id })
   );
+  (existingState.tweetCommentIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'tweetComments', id })
+  );
   (existingState.taghreedaFollowIds ?? []).forEach((id) =>
     deleteOps.push({ type: 'delete', col: 'taghreedaFollows', id })
   );
@@ -2150,8 +3164,68 @@ export async function fsReplaceEntireDatabase(
   (existingState.tikbookLikeIds ?? []).forEach((id) =>
     deleteOps.push({ type: 'delete', col: 'tikbookLikes', id })
   );
+  (existingState.tikbookCommentIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'tikbookComments', id })
+  );
+  (existingState.tikbookCommentLikeIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'tikbookCommentLikes', id })
+  );
   (existingState.tikbookFollowIds ?? []).forEach((id) =>
     deleteOps.push({ type: 'delete', col: 'tikbookFollows', id })
+  );
+  (existingState.tikbookLiveStreamIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'tikbookLiveStreams', id })
+  );
+  (existingState.tikbookLiveMessageIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'tikbookLiveMessages', id })
+  );
+  (existingState.tikbookLiveSpeechLogIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'tikbookLiveSpeechLogs', id })
+  );
+  (existingState.tikbookLiveGiftRecordIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'tikbookLiveGiftRecords', id })
+  );
+  (existingState.tikbookLiveBanIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'tikbookLiveBans', id })
+  );
+  (existingState.gangIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'gangs', id })
+  );
+  (existingState.gangRankIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'gangRanks', id })
+  );
+  (existingState.gangMemberIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'gangMembers', id })
+  );
+  (existingState.gangMessageIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'gangMessages', id })
+  );
+  (existingState.gangAnnouncementIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'gangAnnouncements', id })
+  );
+  (existingState.gangSupervisorIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'gangSupervisors', id })
+  );
+  (existingState.gangBroadcastLogIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'gangBroadcastLogs', id })
+  );
+  (existingState.turfZoneIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'turfZones', id })
+  );
+  (existingState.darkWebPostIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'darkWebPosts', id })
+  );
+  (existingState.darkWebCommentIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'darkWebComments', id })
+  );
+  (existingState.darkWebReactionIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'darkWebReactions', id })
+  );
+  (existingState.entityAccountIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'entityAccounts', id })
+  );
+  (existingState.entityTransactionIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'entityTransactions', id })
   );
 
   if (deleteOps.length > 0) {
@@ -2245,6 +3319,20 @@ export async function fsReplaceEntireDatabase(
   targetDb.messages.forEach((m) =>
     createOps.push({ type: 'set', col: 'messages', id: m.id, data: sanitizeChatMessage(m) })
   );
+  (targetDb.chatGroups ?? []).forEach((g) =>
+    createOps.push({ type: 'set', col: 'chatGroups', id: g.id, data: sanitizeChatGroup(g) })
+  );
+  (targetDb.chatGroupMessages ?? []).forEach((m) =>
+    createOps.push({
+      type: 'set',
+      col: 'chatGroupMessages',
+      id: m.id,
+      data: sanitizeChatGroupMessage(m),
+    })
+  );
+  (targetDb.chatPresence ?? []).forEach((p) =>
+    createOps.push({ type: 'set', col: 'chatPresence', id: p.id, data: sanitizeCitizenPresence(p) })
+  );
   targetDb.emergencyReports.forEach((r) =>
     createOps.push({ type: 'set', col: 'emergencyReports', id: r.id, data: sanitizeEmergencyReport(r) })
   );
@@ -2260,6 +3348,9 @@ export async function fsReplaceEntireDatabase(
   (targetDb.tweetLikes ?? []).forEach((l) =>
     createOps.push({ type: 'set', col: 'tweetLikes', id: l.id, data: sanitizeSocialLike(l) })
   );
+  (targetDb.tweetComments ?? []).forEach((c) =>
+    createOps.push({ type: 'set', col: 'tweetComments', id: c.id, data: sanitizeSocialComment(c) })
+  );
   (targetDb.taghreedaFollows ?? []).forEach((f) =>
     createOps.push({ type: 'set', col: 'taghreedaFollows', id: f.id, data: sanitizeSocialFollow(f) })
   );
@@ -2272,8 +3363,113 @@ export async function fsReplaceEntireDatabase(
   (targetDb.tikbookLikes ?? []).forEach((l) =>
     createOps.push({ type: 'set', col: 'tikbookLikes', id: l.id, data: sanitizeSocialLike(l) })
   );
+  (targetDb.tikbookComments ?? []).forEach((c) =>
+    createOps.push({ type: 'set', col: 'tikbookComments', id: c.id, data: sanitizeSocialComment(c) })
+  );
+  (targetDb.tikbookCommentLikes ?? []).forEach((l) =>
+    createOps.push({ type: 'set', col: 'tikbookCommentLikes', id: l.id, data: sanitizeSocialLike(l) })
+  );
   (targetDb.tikbookFollows ?? []).forEach((f) =>
     createOps.push({ type: 'set', col: 'tikbookFollows', id: f.id, data: sanitizeSocialFollow(f) })
+  );
+  (targetDb.tikbookLiveStreams ?? []).forEach((s) =>
+    createOps.push({
+      type: 'set',
+      col: 'tikbookLiveStreams',
+      id: s.id,
+      data: sanitizeTikbookLiveStream(s),
+    })
+  );
+  (targetDb.tikbookLiveMessages ?? []).forEach((m) =>
+    createOps.push({
+      type: 'set',
+      col: 'tikbookLiveMessages',
+      id: m.id,
+      data: sanitizeTikbookLiveMessage(m),
+    })
+  );
+  (targetDb.tikbookLiveSpeechLogs ?? []).forEach((l) =>
+    createOps.push({
+      type: 'set',
+      col: 'tikbookLiveSpeechLogs',
+      id: l.id,
+      data: sanitizeTikbookLiveSpeechLog(l),
+    })
+  );
+  (targetDb.tikbookLiveGiftRecords ?? []).forEach((r) =>
+    createOps.push({
+      type: 'set',
+      col: 'tikbookLiveGiftRecords',
+      id: r.id,
+      data: sanitizeTikbookLiveGiftRecord(r),
+    })
+  );
+  (targetDb.tikbookLiveBans ?? []).forEach((b) =>
+    createOps.push({
+      type: 'set',
+      col: 'tikbookLiveBans',
+      id: b.id,
+      data: sanitizeTikbookLiveBan(b),
+    })
+  );
+  (targetDb.gangs ?? []).forEach((g) =>
+    createOps.push({ type: 'set', col: 'gangs', id: g.id, data: sanitizeGang(g) })
+  );
+  (targetDb.gangRanks ?? []).forEach((r) =>
+    createOps.push({ type: 'set', col: 'gangRanks', id: r.id, data: sanitizeGangRank(r) })
+  );
+  (targetDb.gangMembers ?? []).forEach((m) =>
+    createOps.push({ type: 'set', col: 'gangMembers', id: m.id, data: sanitizeGangMember(m) })
+  );
+  (targetDb.gangMessages ?? []).forEach((m) =>
+    createOps.push({ type: 'set', col: 'gangMessages', id: m.id, data: sanitizeGangMessage(m) })
+  );
+  (targetDb.gangAnnouncements ?? []).forEach((a) =>
+    createOps.push({
+      type: 'set',
+      col: 'gangAnnouncements',
+      id: a.id,
+      data: sanitizeGangAnnouncement(a),
+    })
+  );
+  (targetDb.gangSupervisors ?? []).forEach((s) =>
+    createOps.push({
+      type: 'set',
+      col: 'gangSupervisors',
+      id: s.id,
+      data: sanitizeGangSupervisor(s),
+    })
+  );
+  (targetDb.gangBroadcastLogs ?? []).forEach((l) =>
+    createOps.push({
+      type: 'set',
+      col: 'gangBroadcastLogs',
+      id: l.id,
+      data: sanitizeGangBroadcastLog(l),
+    })
+  );
+  (targetDb.turfZones ?? []).forEach((z) =>
+    createOps.push({ type: 'set', col: 'turfZones', id: z.id, data: sanitizeTurfZone(z) })
+  );
+  (targetDb.darkWebPosts ?? []).forEach((p) =>
+    createOps.push({ type: 'set', col: 'darkWebPosts', id: p.id, data: sanitizeDarkWebPost(p) })
+  );
+  (targetDb.darkWebComments ?? []).forEach((c) =>
+    createOps.push({ type: 'set', col: 'darkWebComments', id: c.id, data: sanitizeDarkWebComment(c) })
+  );
+  (targetDb.darkWebReactions ?? []).forEach((r) =>
+    createOps.push({ type: 'set', col: 'darkWebReactions', id: r.id, data: sanitizeDarkWebReaction(r) })
+  );
+  (targetDb.entityAccounts ?? []).forEach((a) =>
+    createOps.push({ type: 'set', col: 'entityAccounts', id: a.id, data: sanitizeEntityAccount(a) })
+  );
+  (targetDb.entityTransactions ?? []).forEach((tx) =>
+    createOps.push({
+      type: 'set',
+      col: 'entityTransactions',
+      id: tx.id,
+      data: sanitizeEntityTransaction(tx),
+    })
   );
 
   await commitBatchOps(createOps);
@@ -2323,9 +3519,14 @@ export async function fsCreateTweet(tweet: Tweet): Promise<void> {
   }
 }
 
-export async function fsDeleteTweet(tweetId: string, likeIds: string[]): Promise<void> {
+export async function fsDeleteTweet(
+  tweetId: string,
+  likeIds: string[],
+  commentIds: string[] = []
+): Promise<void> {
   const ops: BatchOp[] = [{ type: 'delete', col: 'tweets', id: tweetId }];
   likeIds.forEach((lid) => ops.push({ type: 'delete', col: 'tweetLikes', id: lid }));
+  commentIds.forEach((cid) => ops.push({ type: 'delete', col: 'tweetComments', id: cid }));
   await commitBatchOps(ops);
 }
 
@@ -2441,10 +3642,16 @@ export async function fsCreateTikbookVideoWithChunks(
 export async function fsDeleteTikbookVideo(
   videoId: string,
   likeIds: string[],
-  videoUrl?: string
+  videoUrl?: string,
+  commentIds: string[] = [],
+  commentLikeIds: string[] = []
 ): Promise<void> {
   const ops: BatchOp[] = [{ type: 'delete', col: 'tikbookVideos', id: videoId }];
   likeIds.forEach((lid) => ops.push({ type: 'delete', col: 'tikbookLikes', id: lid }));
+  commentIds.forEach((cid) => ops.push({ type: 'delete', col: 'tikbookComments', id: cid }));
+  commentLikeIds.forEach((clid) =>
+    ops.push({ type: 'delete', col: 'tikbookCommentLikes', id: clid })
+  );
 
   if (videoUrl) {
     const cachedBlob = resolvedChunkedVideoCache.get(videoUrl);
@@ -2473,7 +3680,7 @@ export async function fsDeleteTikbookVideo(
 }
 
 export async function fsToggleSocialLike(
-  col: 'tweetLikes' | 'tikbookLikes',
+  col: 'tweetLikes' | 'tikbookLikes' | 'tikbookCommentLikes',
   likeDoc: SocialLike,
   exists: boolean
 ): Promise<void> {
@@ -2502,4 +3709,594 @@ export async function fsToggleSocialFollow(
   } catch (error) {
     handleFirestoreError(error, exists ? OperationType.DELETE : OperationType.CREATE, `${col}/${followDoc.id}`);
   }
+}
+
+export async function fsCreateSocialComment(
+  col: 'tweetComments' | 'tikbookComments',
+  comment: SocialComment
+): Promise<void> {
+  try {
+    await setDoc(doc(db, col, comment.id), sanitizeSocialComment(comment));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `${col}/${comment.id}`);
+  }
+}
+
+export async function fsDeleteSocialComment(
+  col: 'tweetComments' | 'tikbookComments',
+  commentId: string,
+  commentLikeIds: string[] = []
+): Promise<void> {
+  if (col === 'tikbookComments' && commentLikeIds.length > 0) {
+    const ops: BatchOp[] = [{ type: 'delete', col: 'tikbookComments', id: commentId }];
+    commentLikeIds.forEach((lid) =>
+      ops.push({ type: 'delete', col: 'tikbookCommentLikes', id: lid })
+    );
+    await commitBatchOps(ops);
+    return;
+  }
+  try {
+    await deleteDoc(doc(db, col, commentId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${col}/${commentId}`);
+  }
+}
+
+// ==================== GANG TABLET, TURF MAP & DARKNET ====================
+
+export async function fsSaveGang(
+  gang: Gang,
+  isNew: boolean,
+  starterRanks: GangRank[] = [],
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [];
+  if (isNew) {
+    ops.push({ type: 'set', col: 'gangs', id: gang.id, data: sanitizeGang(gang) });
+    starterRanks.forEach((r) =>
+      ops.push({ type: 'set', col: 'gangRanks', id: r.id, data: sanitizeGangRank(r) })
+    );
+  } else {
+    ops.push({
+      type: 'update',
+      col: 'gangs',
+      id: gang.id,
+      data: {
+        name: clampStr(gang.name.trim(), 120),
+        color: normalizeHexColor(gang.color),
+        logoUrl: clampStr(gang.logoUrl ?? '', 64500),
+        secretCode: clampStr(gang.secretCode.trim(), 64),
+      },
+    });
+  }
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsDeleteGangCascade(
+  gangId: string,
+  related: {
+    rankIds: string[];
+    memberIds: string[];
+    messageIds: string[];
+    announcementIds: string[];
+    zoneIds: string[];
+    linkedEntityAccountIds?: string[];
+    supervisorUpdates?: { id: string; assignedGangIds: string[]; updatedAt: string }[];
+  },
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [{ type: 'delete', col: 'gangs', id: gangId }];
+  related.rankIds.forEach((id) => ops.push({ type: 'delete', col: 'gangRanks', id }));
+  related.memberIds.forEach((id) => ops.push({ type: 'delete', col: 'gangMembers', id }));
+  related.messageIds.forEach((id) => ops.push({ type: 'delete', col: 'gangMessages', id }));
+  related.announcementIds.forEach((id) =>
+    ops.push({ type: 'delete', col: 'gangAnnouncements', id })
+  );
+  related.zoneIds.forEach((id) => ops.push({ type: 'delete', col: 'turfZones', id }));
+  (related.linkedEntityAccountIds ?? []).forEach((id) =>
+    ops.push({ type: 'update', col: 'entityAccounts', id, data: { linkedGangId: '' } })
+  );
+  (related.supervisorUpdates ?? []).forEach((sup) =>
+    ops.push({
+      type: 'update',
+      col: 'gangSupervisors',
+      id: sup.id,
+      data: { assignedGangIds: sup.assignedGangIds, updatedAt: sup.updatedAt },
+    })
+  );
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsSaveGangRank(
+  rank: GangRank,
+  isNew: boolean,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [
+    isNew
+      ? { type: 'set', col: 'gangRanks', id: rank.id, data: sanitizeGangRank(rank) }
+      : {
+          type: 'update',
+          col: 'gangRanks',
+          id: rank.id,
+          data: {
+            name: clampStr(rank.name.trim(), 80),
+            order: Math.max(0, Math.min(1000, Number(rank.order) || 0)),
+            permissions: sanitizeGangRank(rank).permissions,
+          },
+        },
+  ];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsDeleteGangRank(rankId: string, log?: OperationLog): Promise<void> {
+  const ops: BatchOp[] = [{ type: 'delete', col: 'gangRanks', id: rankId }];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsSaveGangMember(member: GangMember, log?: OperationLog): Promise<void> {
+  const ops: BatchOp[] = [
+    { type: 'set', col: 'gangMembers', id: member.id, data: sanitizeGangMember(member) },
+  ];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsUpdateGangMemberRank(
+  memberId: string,
+  rankId: string,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [
+    { type: 'update', col: 'gangMembers', id: memberId, data: { rankId: clampStr(rankId, 64) } },
+  ];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsDeleteGangMember(memberId: string, log?: OperationLog): Promise<void> {
+  const ops: BatchOp[] = [{ type: 'delete', col: 'gangMembers', id: memberId }];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsCreateGangMessage(msg: GangMessage): Promise<void> {
+  try {
+    await setDoc(doc(db, 'gangMessages', msg.id), sanitizeGangMessage(msg));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `gangMessages/${msg.id}`);
+  }
+}
+
+export async function fsDeleteGangMessage(msgId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'gangMessages', msgId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `gangMessages/${msgId}`);
+  }
+}
+
+export async function fsCreateGangAnnouncement(ann: GangAnnouncement): Promise<void> {
+  try {
+    await setDoc(doc(db, 'gangAnnouncements', ann.id), sanitizeGangAnnouncement(ann));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `gangAnnouncements/${ann.id}`);
+  }
+}
+
+export async function fsDeleteGangAnnouncement(annId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'gangAnnouncements', annId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `gangAnnouncements/${annId}`);
+  }
+}
+
+export async function fsSaveGangSupervisor(
+  supervisor: GangSupervisor,
+  isNew: boolean,
+  log?: OperationLog
+): Promise<void> {
+  const sanitized = sanitizeGangSupervisor(supervisor);
+  const ops: BatchOp[] = [
+    isNew
+      ? { type: 'set', col: 'gangSupervisors', id: supervisor.id, data: sanitized }
+      : {
+          type: 'update',
+          col: 'gangSupervisors',
+          id: supervisor.id,
+          data: {
+            nationalId: sanitized.nationalId,
+            citizenName: sanitized.citizenName,
+            assignedGangIds: sanitized.assignedGangIds,
+            active: sanitized.active,
+            notes: sanitized.notes ?? '',
+            assignedBy: sanitized.assignedBy,
+            updatedAt: sanitized.updatedAt,
+          },
+        },
+  ];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsDeleteGangSupervisor(
+  supervisorId: string,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [{ type: 'delete', col: 'gangSupervisors', id: supervisorId }];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsSendGangBroadcast(
+  announcements: GangAnnouncement[],
+  broadcastLog: GangBroadcastLog
+): Promise<void> {
+  const ops: BatchOp[] = announcements.map((ann) => ({
+    type: 'set',
+    col: 'gangAnnouncements',
+    id: ann.id,
+    data: sanitizeGangAnnouncement(ann),
+  }));
+  ops.push({
+    type: 'set',
+    col: 'gangBroadcastLogs',
+    id: broadcastLog.id,
+    data: sanitizeGangBroadcastLog(broadcastLog),
+  });
+  await commitBatchOps(ops);
+}
+
+export async function fsSaveTurfZone(
+  zone: TurfZone,
+  isNew: boolean,
+  log?: OperationLog
+): Promise<void> {
+  const sanitized = sanitizeTurfZone(zone);
+  const ops: BatchOp[] = [];
+  if (isNew) {
+    ops.push({ type: 'set', col: 'turfZones', id: zone.id, data: sanitized });
+  } else {
+    const updatePayload: Record<string, unknown> = {
+      gangId: sanitized.gangId,
+      name: sanitized.name,
+      notes: sanitized.notes,
+      shapeType: sanitized.shapeType,
+      points: sanitized.points,
+    };
+    if (sanitized.radius !== undefined) {
+      updatePayload.radius = sanitized.radius;
+    }
+    ops.push({ type: 'update', col: 'turfZones', id: zone.id, data: updatePayload });
+  }
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsDeleteTurfZone(zoneId: string, log?: OperationLog): Promise<void> {
+  const ops: BatchOp[] = [{ type: 'delete', col: 'turfZones', id: zoneId }];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsCreateDarkWebPost(post: DarkWebPost): Promise<void> {
+  try {
+    await setDoc(doc(db, 'darkWebPosts', post.id), sanitizeDarkWebPost(post));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `darkWebPosts/${post.id}`);
+  }
+}
+
+export async function fsDeleteDarkWebPost(
+  postId: string,
+  commentIds: string[] = [],
+  reactionIds: string[] = []
+): Promise<void> {
+  const ops: BatchOp[] = [{ type: 'delete', col: 'darkWebPosts', id: postId }];
+  commentIds.forEach((cid) => ops.push({ type: 'delete', col: 'darkWebComments', id: cid }));
+  reactionIds.forEach((rid) => ops.push({ type: 'delete', col: 'darkWebReactions', id: rid }));
+  await commitBatchOps(ops);
+}
+
+export async function fsCreateDarkWebComment(comment: DarkWebComment): Promise<void> {
+  try {
+    await setDoc(doc(db, 'darkWebComments', comment.id), sanitizeDarkWebComment(comment));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `darkWebComments/${comment.id}`);
+  }
+}
+
+export async function fsDeleteDarkWebComment(commentId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'darkWebComments', commentId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `darkWebComments/${commentId}`);
+  }
+}
+
+export async function fsToggleDarkWebReaction(
+  reactionDoc: DarkWebReaction,
+  exists: boolean
+): Promise<void> {
+  try {
+    if (exists) {
+      await deleteDoc(doc(db, 'darkWebReactions', reactionDoc.id));
+    } else {
+      await setDoc(
+        doc(db, 'darkWebReactions', reactionDoc.id),
+        sanitizeDarkWebReaction(reactionDoc)
+      );
+    }
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      exists ? OperationType.DELETE : OperationType.CREATE,
+      `darkWebReactions/${reactionDoc.id}`
+    );
+  }
+}
+
+// ==================== ENTITY & GANG FINANCIAL ACCOUNTS ====================
+
+export async function fsSaveEntityAccount(
+  account: EntityAccount,
+  isNew: boolean,
+  log?: OperationLog
+): Promise<void> {
+  const sanitized = sanitizeEntityAccount(account);
+  const ops: BatchOp[] = [];
+  if (isNew) {
+    ops.push({ type: 'set', col: 'entityAccounts', id: account.id, data: sanitized });
+  } else {
+    const updatePayload: Record<string, unknown> = {
+      name: sanitized.name,
+      type: sanitized.type,
+      balance: sanitized.balance,
+      managers: sanitized.managers,
+    };
+    if (sanitized.linkedAgency !== undefined) {
+      updatePayload.linkedAgency = sanitized.linkedAgency;
+    }
+    if (sanitized.linkedGangId !== undefined) {
+      updatePayload.linkedGangId = sanitized.linkedGangId;
+    } else {
+      updatePayload.linkedGangId = '';
+    }
+    ops.push({ type: 'update', col: 'entityAccounts', id: account.id, data: updatePayload });
+  }
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsDeleteEntityAccount(
+  accountId: string,
+  txIds: string[] = [],
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [{ type: 'delete', col: 'entityAccounts', id: accountId }];
+  txIds.forEach((id) => ops.push({ type: 'delete', col: 'entityTransactions', id }));
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsAdminAdjustEntityAccount(
+  accountId: string,
+  nextBalance: number,
+  tx: EntityTransaction,
+  log: OperationLog
+): Promise<void> {
+  await commitBatchOps([
+    {
+      type: 'update',
+      col: 'entityAccounts',
+      id: accountId,
+      data: { balance: Math.max(0, Math.min(100000000000, Number(nextBalance) || 0)) },
+    },
+    { type: 'set', col: 'entityTransactions', id: tx.id, data: sanitizeEntityTransaction(tx) },
+    { type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) },
+  ]);
+}
+
+export async function fsCitizenEntityAccountTransfer(params: {
+  citizenId: string;
+  citizenNextBalance: number;
+  entityAccountId: string;
+  entityNextBalance: number;
+  entityTx: EntityTransaction;
+  bankTx: BankTransaction;
+}): Promise<void> {
+  await commitBatchOps([
+    {
+      type: 'update',
+      col: 'citizens',
+      id: params.citizenId,
+      data: { balance: Math.max(0, Math.min(10000000000, Number(params.citizenNextBalance) || 0)) },
+    },
+    {
+      type: 'update',
+      col: 'entityAccounts',
+      id: params.entityAccountId,
+      data: { balance: Math.max(0, Math.min(100000000000, Number(params.entityNextBalance) || 0)) },
+    },
+    {
+      type: 'set',
+      col: 'entityTransactions',
+      id: params.entityTx.id,
+      data: sanitizeEntityTransaction(params.entityTx),
+    },
+    {
+      type: 'set',
+      col: 'bankTransactions',
+      id: params.bankTx.id,
+      data: sanitizeBankTx(params.bankTx),
+    },
+  ]);
+}
+
+// ==================== TIKBOOK LIVE STREAMS & SUPPORT LEDGER ====================
+
+export async function fsStartTikbookLiveStream(stream: TikbookLiveStream): Promise<void> {
+  try {
+    await setDoc(doc(db, 'tikbookLiveStreams', stream.id), sanitizeTikbookLiveStream(stream));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `tikbookLiveStreams/${stream.id}`);
+  }
+}
+
+export async function fsEndTikbookLiveStream(
+  streamId: string,
+  reason: 'owner_ended' | 'admin_stopped',
+  endedAt: string,
+  systemMsg?: TikbookLiveMessage,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: streamId,
+      data: {
+        status: 'ended',
+        endedReason: reason,
+        endedAt: clampStr(endedAt, 64),
+      },
+    },
+  ];
+  if (systemMsg) {
+    ops.push({
+      type: 'set',
+      col: 'tikbookLiveMessages',
+      id: systemMsg.id,
+      data: sanitizeTikbookLiveMessage(systemMsg),
+    });
+  }
+  if (log) {
+    ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsSendTikbookLiveSpeech(
+  streamId: string,
+  speechText: string,
+  speechLog: TikbookLiveSpeechLog
+): Promise<void> {
+  await commitBatchOps([
+    {
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: streamId,
+      data: {
+        currentSpeech: clampStr(speechText.trim(), 200),
+        currentSpeechAt: clampStr(speechLog.createdAt, 64),
+      },
+    },
+    {
+      type: 'set',
+      col: 'tikbookLiveSpeechLogs',
+      id: speechLog.id,
+      data: sanitizeTikbookLiveSpeechLog(speechLog),
+    },
+  ]);
+}
+
+export async function fsSendTikbookLiveChatMessage(msg: TikbookLiveMessage): Promise<void> {
+  try {
+    await setDoc(doc(db, 'tikbookLiveMessages', msg.id), sanitizeTikbookLiveMessage(msg));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `tikbookLiveMessages/${msg.id}`);
+  }
+}
+
+export async function fsIncrementTikbookLiveLikes(
+  streamId: string,
+  delta: number
+): Promise<void> {
+  const safeDelta = Math.max(1, Math.min(200, Math.round(delta)));
+  try {
+    await updateDoc(doc(db, 'tikbookLiveStreams', streamId), {
+      likesCount: increment(safeDelta),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `tikbookLiveStreams/${streamId}`);
+  }
+}
+
+export async function fsSendTikbookLiveGift(params: {
+  streamId: string;
+  supporterCitizenId: string;
+  broadcasterCitizenId: string | null;
+  giftAmount: number;
+  liveMessage: TikbookLiveMessage;
+  giftRecord: TikbookLiveGiftRecord;
+  bankTx: BankTransaction | null;
+}): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'citizens',
+      id: params.supporterCitizenId,
+      data: { balance: increment(-Math.abs(params.giftAmount)) },
+    },
+    {
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: params.streamId,
+      data: {
+        giftsCount: increment(1),
+        totalGiftsValue: increment(Math.abs(params.giftAmount)),
+      },
+    },
+    {
+      type: 'set',
+      col: 'tikbookLiveMessages',
+      id: params.liveMessage.id,
+      data: sanitizeTikbookLiveMessage(params.liveMessage),
+    },
+    {
+      type: 'set',
+      col: 'tikbookLiveGiftRecords',
+      id: params.giftRecord.id,
+      data: sanitizeTikbookLiveGiftRecord(params.giftRecord),
+    },
+  ];
+  if (
+    params.broadcasterCitizenId &&
+    params.broadcasterCitizenId !== params.supporterCitizenId
+  ) {
+    ops.push({
+      type: 'update',
+      col: 'citizens',
+      id: params.broadcasterCitizenId,
+      data: { balance: increment(Math.abs(params.giftAmount)) },
+    });
+  }
+  if (params.bankTx) {
+    ops.push({
+      type: 'set',
+      col: 'bankTransactions',
+      id: params.bankTx.id,
+      data: sanitizeBankTx(params.bankTx),
+    });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsSetTikbookLiveBan(
+  ban: TikbookLiveBan,
+  isBanned: boolean,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [
+    isBanned
+      ? { type: 'set', col: 'tikbookLiveBans', id: ban.id, data: sanitizeTikbookLiveBan(ban) }
+      : { type: 'delete', col: 'tikbookLiveBans', id: ban.id },
+  ];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
 }

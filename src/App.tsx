@@ -15,21 +15,40 @@ import {
   HeartPulse,
   PhoneCall,
   Smartphone,
+  Gift,
 } from 'lucide-react';
 import {
   AgencyType,
   AssetType,
   BankTransaction,
+  ChatGroup,
+  ChatGroupMessage,
   ChatMessage,
   Citizen,
   CitizenAsset,
+  CitizenPresence,
   CitizenStatus,
   CriminalRecord,
+  DarkWebCategory,
+  DarkWebComment,
+  DarkWebIdentityMode,
+  DarkWebPost,
+  DarkWebReaction,
   DEFAULT_JOB_TITLE,
   DEFAULT_PROVINCES,
   EmergencyReport,
   EmergencyReportAgency,
   EmergencyReportStatus,
+  EntityAccount,
+  EntityTransaction,
+  Gang,
+  GangAnnouncement,
+  GangAnnouncementPriority,
+  GangBroadcastLog,
+  GangMember,
+  GangMessage,
+  GangRank,
+  GangSupervisor,
   HealthOfficer,
   HealthReport,
   InstallableAppId,
@@ -47,10 +66,20 @@ import {
   Province,
   RecordStatus,
   RecordType,
+  SocialComment,
   SocialProfile,
   SystemSettings,
+  TikbookLiveBackdropId,
+  TikbookLiveBan,
+  TikbookLiveCharacterId,
+  TikbookLiveGiftId,
+  TikbookLiveGiftRecord,
+  TikbookLiveMessage,
+  TikbookLiveSpeechLog,
+  TikbookLiveStream,
   TikbookVideo,
   ToastMessage,
+  TurfZone,
   Tweet,
   UserAccount,
   Warrant,
@@ -84,15 +113,23 @@ import {
   fsAddAsset,
   fsAddProvince,
   fsAdminAdjustBalance,
+  fsAdminAdjustEntityAccount,
   fsAdminBatchSalary,
   fsAppendLog,
   fsBankTransfer,
   fsChangeAdminPassword,
+  fsCitizenEntityAccountTransfer,
+  fsCreateChatGroup,
   fsCreateCitizen,
+  fsCreateDarkWebComment,
+  fsCreateDarkWebPost,
   fsCreateEmergencyReport,
+  fsCreateGangAnnouncement,
+  fsCreateGangMessage,
   fsCreateHealthReport,
   fsCreateJob,
   fsCreateRecordWithStatus,
+  fsCreateSocialComment,
   fsCreateTikbookVideo,
   fsCreateTikbookVideoWithChunks,
   fsCreateTweet,
@@ -101,7 +138,17 @@ import {
   fsDeleteAsset,
   fsDeleteChatMessage,
   fsDeleteCitizenCascade,
+  fsDeleteDarkWebComment,
+  fsDeleteDarkWebPost,
   fsDeleteDepartment,
+  fsDeleteEntityAccount,
+  fsDeleteGangAnnouncement,
+  fsDeleteGangCascade,
+  fsDeleteGangMember,
+  fsDeleteGangMessage,
+  fsDeleteGangSupervisor,
+  fsDeleteGroupMessage,
+  fsDeleteGangRank,
   fsDeleteHealthDepartment,
   fsDeleteHealthRank,
   fsDeleteHealthReport,
@@ -110,7 +157,9 @@ import {
   fsDeletePoliceRank,
   fsDeleteProvince,
   fsDeleteRecord,
+  fsDeleteSocialComment,
   fsDeleteTikbookVideo,
+  fsDeleteTurfZone,
   fsDeleteTweet,
   fsFireHealthOfficer,
   fsFireOfficer,
@@ -118,23 +167,34 @@ import {
   fsHireOfficer,
   fsImportCsvBatch,
   fsImportHealthCsvBatch,
+  fsLeaveChatGroup,
   fsReorderHealthRanks,
   fsReorderPoliceRanks,
   fsReplaceEntireDatabase,
   fsSaveAccount,
   fsSaveDepartment,
+  fsSaveEntityAccount,
+  fsSaveGang,
+  fsSaveGangMember,
+  fsSaveGangRank,
+  fsSaveGangSupervisor,
   fsSaveHealthDepartment,
   fsSaveHealthRank,
   fsSaveJudgeRank,
   fsSavePoliceRank,
   fsSaveSocialProfile,
+  fsSaveTurfZone,
+  fsSendGangBroadcast,
+  fsSendGroupMessage,
   fsSendMessage,
   fsSetSocialVerified,
+  fsToggleDarkWebReaction,
   fsToggleSocialFollow,
   fsToggleSocialLike,
   fsUpdateAsset,
   fsUpdateCitizen,
   fsUpdateEmergencyReportStatus,
+  fsUpdateGangMemberRank,
   fsUpdateHealthOfficer,
   fsUpdateJobWithCitizenSync,
   fsUpdateOfficer,
@@ -142,6 +202,18 @@ import {
   fsUpdateRecordStatus,
   fsUpdateSettings,
   fsUpdateWarrantStatus,
+  fsEditChatMessage,
+  fsToggleChatReaction,
+  fsEditGroupMessage,
+  fsToggleGroupReaction,
+  fsUpdateChatPresence,
+  fsStartTikbookLiveStream,
+  fsEndTikbookLiveStream,
+  fsSendTikbookLiveSpeech,
+  fsSendTikbookLiveChatMessage,
+  fsIncrementTikbookLiveLikes,
+  fsSendTikbookLiveGift,
+  fsSetTikbookLiveBan,
   ProvinceDoc,
   subscribeToMdtDatabase,
 } from './services/mdtFirestore';
@@ -157,6 +229,7 @@ import { HealthRosterView } from './components/HealthRosterView';
 import { IncomingReportsView } from './components/IncomingReportsView';
 import { HealthReportsView } from './components/HealthReportsView';
 import { AdminPanelView } from './components/AdminPanelView';
+import { LiveSupportLedgerView } from './components/LiveSupportLedgerView';
 import { CitizenProfileModal } from './components/CitizenProfileModal';
 import { CommandPinModal } from './components/CommandPinModal';
 import { ToastContainer } from './components/ToastContainer';
@@ -171,6 +244,8 @@ import { PhoneCitizenIdApp } from './components/phone/PhoneCitizenIdApp';
 import { PhoneSettingsApp } from './components/phone/PhoneSettingsApp';
 import { PhoneTaghreedaApp } from './components/phone/PhoneTaghreedaApp';
 import { PhoneTikbookApp } from './components/phone/PhoneTikbookApp';
+import { TIKBOOK_LIVE_GIFTS } from './components/phone/TikbookLiveStage';
+import { PhoneGangTabletApp } from './components/phone/PhoneGangTabletApp';
 import { getCitizenStatusStyle } from './utils/statusStyles';
 import { PHONE_WALLPAPERS } from './utils/phoneThemes';
 
@@ -215,6 +290,7 @@ export default function App() {
     }
   });
   const [activePhoneApp, setActivePhoneApp] = useState<PhoneAppId>('home');
+  const [gangTabletSupervisorLaunch, setGangTabletSupervisorLaunch] = useState(false);
   const [initialTikbookVideoId, setInitialTikbookVideoId] = useState<string | null>(null);
   const [lastWallpaperId, setLastWallpaperId] = useState<PhoneWallpaperId>(() => {
     try {
@@ -368,6 +444,65 @@ export default function App() {
       db.accounts.find((a) => a.id === phoneSession.accountId && a.agency === 'admin') ?? null
     );
   }, [db.accounts, phoneSession]);
+
+  const activePhoneGangSupervisor: GangSupervisor | null = useMemo(() => {
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) return null;
+    return (
+      db.gangSupervisors.find(
+        (s) =>
+          s.active &&
+          (s.citizenId === currentPhoneCitizen.id || s.id === `gsup-${currentPhoneCitizen.id}`)
+      ) ?? null
+    );
+  }, [phoneSession?.kind, currentPhoneCitizen, db.gangSupervisors]);
+
+  const assignedSupervisorGangsCount = useMemo(() => {
+    if (!activePhoneGangSupervisor) return 0;
+    return db.gangs.filter((g) => activePhoneGangSupervisor.assignedGangIds.includes(g.id)).length;
+  }, [activePhoneGangSupervisor, db.gangs]);
+
+  const typingThrottleRef = useRef<{ ts: number; key: string }>({ ts: 0, key: '' });
+  const typingClearTimerRef = useRef<number | null>(null);
+  const lastSpeechSentAtRef = useRef<Record<string, number>>({});
+
+  // Real-time online presence heartbeat for active smartphone citizen
+  useEffect(() => {
+    if (!isCloudReady || deviceMode !== 'phone' || phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return;
+    }
+    const citizenId = currentPhoneCitizen.id;
+    const publishPresence = (online: boolean) => {
+      const nowIso = new Date().toISOString();
+      const payload: CitizenPresence = {
+        id: citizenId,
+        citizenId,
+        isOnline: online,
+        lastSeenAt: nowIso,
+        typingTargetId: '',
+        typingTargetType: '',
+        typingUpdatedAt: '',
+        updatedAt: nowIso,
+      };
+      fsUpdateChatPresence(payload).catch(() => {
+        // ignore transient network errors on heartbeat
+      });
+    };
+
+    publishPresence(true);
+    const heartbeat = window.setInterval(() => publishPresence(true), 60000);
+    const handleUnload = () => publishPresence(false);
+    window.addEventListener('beforeunload', handleUnload);
+
+    return () => {
+      window.clearInterval(heartbeat);
+      window.removeEventListener('beforeunload', handleUnload);
+      if (typingClearTimerRef.current !== null) {
+        window.clearTimeout(typingClearTimerRef.current);
+        typingClearTimerRef.current = null;
+      }
+      publishPresence(false);
+    };
+  }, [isCloudReady, deviceMode, phoneSession?.kind, currentPhoneCitizen?.id]);
 
   // If logged-in MDT user is deleted or deactivated remotely, sign out gracefully
   useEffect(() => {
@@ -572,6 +707,7 @@ export default function App() {
       mdt: 'MDT',
       taghreeda: 'تغريدة',
       tikbook: 'التيك بوك',
+      gang_tablet: 'تابلت العصابات',
     };
     addToast('success', `تم تحميل وتثبيت تطبيق ${labelMap[appId]} في هاتفك!`);
   };
@@ -738,7 +874,8 @@ export default function App() {
       phoneSession?.kind === 'admin' || (identity && author?.ownerId === identity.ownerId);
     if (!canDelete) return;
     const likeIds = db.tweetLikes.filter((l) => l.targetId === tweetId).map((l) => l.id);
-    runCloudOp(fsDeleteTweet(tweetId, likeIds), 'تعذر حذف التغريدة.');
+    const commentIds = db.tweetComments.filter((c) => c.targetId === tweetId).map((c) => c.id);
+    runCloudOp(fsDeleteTweet(tweetId, likeIds, commentIds), 'تعذر حذف التغريدة.');
     addToast('warning', 'تم حذف التغريدة.');
   };
 
@@ -760,6 +897,45 @@ export default function App() {
       ),
       'تعذر تحديث الإعجاب.'
     );
+  };
+
+  const handleCreateTweetComment = (
+    tweetId: string,
+    authorProfileId: string,
+    content: string
+  ): string | null => {
+    const identity = getPhoneSocialIdentity();
+    if (!identity) return 'يجب تسجيل الدخول أولاً.';
+    const author = db.taghreedaProfiles.find((p) => p.id === authorProfileId);
+    if (!author || author.ownerId !== identity.ownerId) {
+      return 'حساب التعليق غير صالح.';
+    }
+    const clean = content.trim();
+    if (!clean) return 'اكتب نص التعليق أولاً.';
+    const comment: SocialComment = {
+      id: generateId('twc'),
+      targetId: tweetId,
+      authorProfileId,
+      content: clean.slice(0, 280),
+      createdAt: new Date().toISOString(),
+    };
+    runCloudOp(fsCreateSocialComment('tweetComments', comment), 'تعذر نشر التعليق في السحابة.');
+    return null;
+  };
+
+  const handleDeleteTweetComment = (commentId: string) => {
+    const identity = getPhoneSocialIdentity();
+    const comment = db.tweetComments.find((c) => c.id === commentId);
+    if (!comment) return;
+    const tweet = db.tweets.find((t) => t.id === comment.targetId);
+    const commentAuthor = db.taghreedaProfiles.find((p) => p.id === comment.authorProfileId);
+    const tweetAuthor = tweet ? db.taghreedaProfiles.find((p) => p.id === tweet.authorId) : null;
+    const canDelete =
+      phoneSession?.kind === 'admin' ||
+      (identity && commentAuthor?.ownerId === identity.ownerId) ||
+      (identity && tweetAuthor?.ownerId === identity.ownerId);
+    if (!canDelete) return;
+    runCloudOp(fsDeleteSocialComment('tweetComments', commentId), 'تعذر حذف التعليق.');
   };
 
   const handleToggleTaghreedaFollow = (followerId: string, targetId: string) => {
@@ -867,7 +1043,16 @@ export default function App() {
       phoneSession?.kind === 'admin' || (identity && author?.ownerId === identity.ownerId);
     if (!canDelete) return;
     const likeIds = db.tikbookLikes.filter((l) => l.targetId === videoId).map((l) => l.id);
-    runCloudOp(fsDeleteTikbookVideo(videoId, likeIds, target.videoUrl), 'تعذر حذف المقطع.');
+    const commentIds = db.tikbookComments
+      .filter((c) => c.targetId === videoId)
+      .map((c) => c.id);
+    const commentLikeIds = db.tikbookCommentLikes
+      .filter((l) => commentIds.includes(l.targetId))
+      .map((l) => l.id);
+    runCloudOp(
+      fsDeleteTikbookVideo(videoId, likeIds, target.videoUrl, commentIds, commentLikeIds),
+      'تعذر حذف المقطع.'
+    );
     addToast('warning', 'تم حذف مقطع الفيديو.');
   };
 
@@ -888,6 +1073,74 @@ export default function App() {
         existing
       ),
       'تعذر تحديث الإعجاب.'
+    );
+  };
+
+  const handleCreateTikbookComment = (
+    videoId: string,
+    authorProfileId: string,
+    content: string
+  ): string | null => {
+    const identity = getPhoneSocialIdentity();
+    if (!identity) return 'يجب تسجيل الدخول أولاً.';
+    const author = db.tikbookProfiles.find((p) => p.id === authorProfileId);
+    const isAdminActor =
+      phoneSession?.kind === 'admin' &&
+      authorProfileId === (phoneAdminAccount?.id ?? 'acc-admin');
+    if (!isAdminActor && (!author || author.ownerId !== identity.ownerId)) {
+      return 'حساب التعليق غير صالح.';
+    }
+    const clean = content.trim();
+    if (!clean) return 'اكتب نص التعليق أولاً.';
+    const comment: SocialComment = {
+      id: generateId('tkc'),
+      targetId: videoId,
+      authorProfileId,
+      content: clean.slice(0, 280),
+      createdAt: new Date().toISOString(),
+    };
+    runCloudOp(fsCreateSocialComment('tikbookComments', comment), 'تعذر نشر التعليق في السحابة.');
+    return null;
+  };
+
+  const handleDeleteTikbookComment = (commentId: string) => {
+    const identity = getPhoneSocialIdentity();
+    const comment = db.tikbookComments.find((c) => c.id === commentId);
+    if (!comment) return;
+    const video = db.tikbookVideos.find((v) => v.id === comment.targetId);
+    const commentAuthor = db.tikbookProfiles.find((p) => p.id === comment.authorProfileId);
+    const videoAuthor = video ? db.tikbookProfiles.find((p) => p.id === video.authorId) : null;
+    const canDelete =
+      phoneSession?.kind === 'admin' ||
+      (identity && commentAuthor?.ownerId === identity.ownerId) ||
+      (identity && videoAuthor?.ownerId === identity.ownerId);
+    if (!canDelete) return;
+    const commentLikeIds = db.tikbookCommentLikes
+      .filter((l) => l.targetId === commentId)
+      .map((l) => l.id);
+    runCloudOp(
+      fsDeleteSocialComment('tikbookComments', commentId, commentLikeIds),
+      'تعذر حذف التعليق.'
+    );
+  };
+
+  const handleToggleTikbookCommentLike = (commentId: string, userId: string) => {
+    const likeId = `${commentId}__${userId}`;
+    const existing = db.tikbookCommentLikes.some(
+      (l) => l.targetId === commentId && l.userId === userId
+    );
+    runCloudOp(
+      fsToggleSocialLike(
+        'tikbookCommentLikes',
+        {
+          id: likeId,
+          targetId: commentId,
+          userId,
+          createdAt: new Date().toISOString(),
+        },
+        existing
+      ),
+      'تعذر تحديث الإعجاب بالتعليق.'
     );
   };
 
@@ -954,6 +1207,318 @@ export default function App() {
       `#tikbook:${video.id}::${cleanAuthor}::${cleanCaption}`
     );
     addToast('success', 'تم إرسال مقطع الفيديو إلى المحادثة!');
+  };
+
+  // ==================== TIKBOOK LIVE STREAMS & SUPPORT LEDGER ====================
+
+  const handleStartLiveStream = async (payload: {
+    profile: SocialProfile;
+    title: string;
+    characterId: TikbookLiveCharacterId;
+    backdropId: TikbookLiveBackdropId;
+  }): Promise<{ stream?: TikbookLiveStream; error?: string }> => {
+    const identity = getPhoneSocialIdentity();
+    if (!identity) return { error: 'يجب تسجيل الدخول أولاً.' };
+    if (payload.profile.ownerId !== identity.ownerId) {
+      return { error: 'قناة التيك بوك غير صالحة.' };
+    }
+    const activeBan = db.tikbookLiveBans.find((b) => b.ownerId === identity.ownerId);
+    if (activeBan) {
+      return { error: `تم حظر حسابك من البث المباشر: ${activeBan.reason}` };
+    }
+    const cleanTitle = payload.title.trim();
+    if (!cleanTitle) return { error: 'يرجى كتابة عنوان البث.' };
+
+    const nowIso = new Date().toISOString();
+    const stream: TikbookLiveStream = {
+      id: generateId('live'),
+      broadcasterProfileId: payload.profile.id,
+      broadcasterOwnerId: identity.ownerId,
+      broadcasterOwnerType: identity.ownerType,
+      broadcasterName: payload.profile.displayName,
+      broadcasterUsername: payload.profile.username,
+      broadcasterNationalId: identity.nationalId,
+      title: cleanTitle.slice(0, 120),
+      characterId: payload.characterId,
+      backdropId: payload.backdropId,
+      status: 'live',
+      currentSpeech: '',
+      currentSpeechAt: '',
+      likesCount: 0,
+      giftsCount: 0,
+      totalGiftsValue: 0,
+      startedAt: nowIso,
+    };
+    try {
+      await fsStartTikbookLiveStream(stream);
+      addToast('success', 'تم بدء البث المباشر بنجاح!');
+      return { stream };
+    } catch {
+      return { error: 'تعذر بدء البث المباشر في السحابة.' };
+    }
+  };
+
+  const handleEndLiveStream = (streamId: string) => {
+    const identity = getPhoneSocialIdentity();
+    const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!stream || stream.status === 'ended') return;
+    if (
+      phoneSession?.kind !== 'admin' &&
+      (!identity || stream.broadcasterOwnerId !== identity.ownerId)
+    ) {
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const sysMsg: TikbookLiveMessage = {
+      id: generateId('lmsg'),
+      streamId,
+      senderOwnerId: identity?.ownerId ?? 'system',
+      senderName: stream.broadcasterName,
+      senderNationalId: stream.broadcasterNationalId,
+      kind: 'system',
+      text: 'أنهى المذيع البث المباشر.',
+      createdAt: nowIso,
+    };
+    runCloudOp(
+      fsEndTikbookLiveStream(streamId, 'owner_ended', nowIso, sysMsg),
+      'تعذر إنهاء البث المباشر.'
+    );
+  };
+
+  const handleSendLiveSpeech = async (streamId: string, text: string): Promise<string | null> => {
+    const identity = getPhoneSocialIdentity();
+    if (!identity) return 'يجب تسجيل الدخول أولاً.';
+    const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!stream || stream.status !== 'live') return 'البث غير نشط حالياً.';
+    if (stream.broadcasterOwnerId !== identity.ownerId) {
+      return 'فقط صاحب البث يمكنه التحدث عبر فقاعة المذيع.';
+    }
+    const now = Date.now();
+    const lastSent = lastSpeechSentAtRef.current[streamId] ?? 0;
+    if (now - lastSent < 4000) {
+      const waitSec = Math.ceil((4000 - (now - lastSent)) / 1000);
+      return `يرجى الانتظار ${waitSec} ثوانٍ قبل إرسال حديث جديد.`;
+    }
+    const cleanText = text.trim().slice(0, 140);
+    if (!cleanText) return 'اكتب نص الحديث أولاً.';
+
+    lastSpeechSentAtRef.current[streamId] = now;
+    const speechLog: TikbookLiveSpeechLog = {
+      id: generateId('lslog'),
+      streamId: stream.id,
+      streamTitle: stream.title,
+      broadcasterOwnerId: stream.broadcasterOwnerId,
+      broadcasterName: stream.broadcasterName,
+      broadcasterNationalId: stream.broadcasterNationalId,
+      text: cleanText,
+      createdAt: new Date(now).toISOString(),
+    };
+    try {
+      await fsSendTikbookLiveSpeech(streamId, cleanText, speechLog);
+      return null;
+    } catch {
+      return 'تعذر إرسال حديث المذيع إلى السحابة.';
+    }
+  };
+
+  const handleSendLiveChatMessage = async (
+    streamId: string,
+    text: string
+  ): Promise<string | null> => {
+    const identity = getPhoneSocialIdentity();
+    if (!identity) return 'يجب تسجيل الدخول أولاً.';
+    const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!stream || stream.status !== 'live') return 'البث قد انتهى.';
+    const cleanText = text.trim().slice(0, 160);
+    if (!cleanText) return 'اكتب رسالة أولاً.';
+
+    const senderProfile = db.tikbookProfiles.find((p) => p.ownerId === identity.ownerId);
+    const senderName =
+      senderProfile?.displayName ??
+      (currentPhoneCitizen
+        ? getCitizenFullName(currentPhoneCitizen)
+        : phoneAdminAccount?.fullName ?? 'المشاهد');
+
+    const msg: TikbookLiveMessage = {
+      id: generateId('lmsg'),
+      streamId,
+      senderOwnerId: identity.ownerId,
+      senderName,
+      senderNationalId: identity.nationalId,
+      kind: 'chat',
+      text: cleanText,
+      createdAt: new Date().toISOString(),
+    };
+    try {
+      await fsSendTikbookLiveChatMessage(msg);
+      return null;
+    } catch {
+      return 'تعذر إرسال الرسالة في البث.';
+    }
+  };
+
+  const handleTapLiveLike = (streamId: string, delta: number) => {
+    if (delta <= 0) return;
+    const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!stream || stream.status !== 'live') return;
+    runCloudOp(
+      fsIncrementTikbookLiveLikes(streamId, delta),
+      'تعذر تحديث عداد الإعجابات.'
+    );
+  };
+
+  const handleSendLiveGift = async (
+    streamId: string,
+    giftId: TikbookLiveGiftId
+  ): Promise<string | null> => {
+    if (!currentPhoneCitizen) {
+      return 'إرسال الهدايا متاح من حسابات المواطنين المرتبطة بالبنك الوطني.';
+    }
+    const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!stream || stream.status !== 'live') return 'البث غير نشط حالياً.';
+    if (stream.broadcasterOwnerId === currentPhoneCitizen.id) {
+      return 'لا يمكنك إرسال هدية لنفسك داخل بثك المباشر.';
+    }
+    const gift = TIKBOOK_LIVE_GIFTS.find((g) => g.id === giftId);
+    if (!gift) return 'الهدية المحددة غير صالحة.';
+    const balance = currentPhoneCitizen.balance ?? 0;
+    if (balance < gift.price) {
+      return `رصيدك البنكي (${balance}$) غير كافٍ لإرسال ${gift.name}.`;
+    }
+
+    const supporterName = getCitizenFullName(currentPhoneCitizen);
+    const nowIso = new Date().toISOString();
+    const broadcasterCitizen =
+      stream.broadcasterOwnerType === 'citizen'
+        ? db.citizens.find((c) => c.id === stream.broadcasterOwnerId) ?? null
+        : null;
+
+    const liveMessage: TikbookLiveMessage = {
+      id: generateId('lmsg'),
+      streamId: stream.id,
+      senderOwnerId: currentPhoneCitizen.id,
+      senderName: supporterName,
+      senderNationalId: currentPhoneCitizen.nationalId,
+      kind: 'gift',
+      text: `أرسل هدية ${gift.name} (${gift.price}$)`,
+      giftId: gift.id,
+      giftName: gift.name,
+      giftAmount: gift.price,
+      createdAt: nowIso,
+    };
+
+    const giftRecord: TikbookLiveGiftRecord = {
+      id: generateId('lgift'),
+      streamId: stream.id,
+      streamTitle: stream.title,
+      supporterCitizenId: currentPhoneCitizen.id,
+      supporterName,
+      supporterNationalId: currentPhoneCitizen.nationalId,
+      broadcasterOwnerId: stream.broadcasterOwnerId,
+      broadcasterName: stream.broadcasterName,
+      broadcasterNationalId: stream.broadcasterNationalId,
+      giftId: gift.id,
+      giftName: gift.name,
+      amount: gift.price,
+      createdAt: nowIso,
+    };
+
+    const bankTx: BankTransaction | null = broadcasterCitizen
+      ? {
+          id: generateId('tx'),
+          fromCitizenId: currentPhoneCitizen.id,
+          fromName: supporterName,
+          fromNationalId: currentPhoneCitizen.nationalId,
+          toCitizenId: broadcasterCitizen.id,
+          toName: getCitizenFullName(broadcasterCitizen),
+          toNationalId: broadcasterCitizen.nationalId,
+          amount: gift.price,
+          reason: `هدية بث تيك بوك (${gift.name}) — ${stream.title}`,
+          type: 'transfer',
+          createdAt: nowIso,
+        }
+      : null;
+
+    try {
+      await fsSendTikbookLiveGift({
+        streamId: stream.id,
+        supporterCitizenId: currentPhoneCitizen.id,
+        broadcasterCitizenId: broadcasterCitizen?.id ?? null,
+        giftAmount: gift.price,
+        liveMessage,
+        giftRecord,
+        bankTx,
+      });
+      addToast('success', `تم إرسال ${gift.emoji} ${gift.name} لدعم ${stream.broadcasterName}!`);
+      return null;
+    } catch {
+      return 'تعذر إتمام إرسال الهدية في السحابة.';
+    }
+  };
+
+  const handleAdminStopLiveStream = (streamId: string) => {
+    const isAdminActor = isAdmin || phoneSession?.kind === 'admin';
+    if (!isAdminActor) return;
+    const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!stream || stream.status === 'ended') return;
+    const nowIso = new Date().toISOString();
+    const sysMsg: TikbookLiveMessage = {
+      id: generateId('lmsg'),
+      streamId,
+      senderOwnerId: (phoneAdminAccount ?? currentUser)?.id ?? 'acc-admin',
+      senderName: 'إدارة النظام',
+      senderNationalId: 'ADMIN',
+      kind: 'system',
+      text: 'تم إيقاف البث من قبل الإدارة لمخالفة الضوابط.',
+      createdAt: nowIso,
+    };
+    const log = makeLog(
+      'إيقاف بث تيك بوك إدارياً',
+      `${stream.title} — المذيع: ${stream.broadcasterName} (#${stream.broadcasterNationalId})`,
+      phoneAdminAccount ?? currentUser
+    );
+    runCloudOp(
+      fsEndTikbookLiveStream(streamId, 'admin_stopped', nowIso, sysMsg, log),
+      'تعذر إيقاف البث من السحابة.'
+    );
+    addToast('warning', `تم إيقاف بث "${stream.title}" فورياً.`);
+  };
+
+  const handleToggleTikbookLiveBan = (
+    payload: {
+      ownerId: string;
+      displayName: string;
+      nationalId: string;
+      reason: string;
+    },
+    banActive: boolean
+  ) => {
+    if (!isAdmin && phoneSession?.kind !== 'admin') return;
+    const actor = currentUser ?? phoneAdminAccount;
+    const ban: TikbookLiveBan = {
+      id: payload.ownerId,
+      ownerId: payload.ownerId,
+      nationalId: payload.nationalId,
+      displayName: payload.displayName,
+      reason: payload.reason.trim() || 'مخالفة ضوابط البث العام',
+      bannedBy: actor?.fullName ?? 'المسؤول العام',
+      createdAt: new Date().toISOString(),
+    };
+    const log = makeLog(
+      banActive ? 'حظر مذيع من البث المباشر' : 'فك حظر مذيع عن البث المباشر',
+      `${payload.displayName} (#${payload.nationalId})${banActive ? ` — ${ban.reason}` : ''}`,
+      actor
+    );
+    runCloudOp(
+      fsSetTikbookLiveBan(ban, banActive, log),
+      'تعذر تحديث حالة حظر البث المباشر.'
+    );
+    addToast(
+      banActive ? 'warning' : 'success',
+      banActive
+        ? `تم حظر ${payload.displayName} من البث المباشر.`
+        : `تم فك حظر البث المباشر عن ${payload.displayName}.`
+    );
   };
 
   const handleOpenMdtTablet = () => {
@@ -1127,7 +1692,11 @@ export default function App() {
   };
 
   // Smartphone Messages
-  const handleSendPhoneMessage = (receiverCitizenId: string, text: string) => {
+  const handleSendPhoneMessage = (
+    receiverCitizenId: string,
+    text: string,
+    replyTo?: { id: string; senderName: string; text: string }
+  ) => {
     if (!currentPhoneCitizen) return;
     const receiver = db.citizens.find((c) => c.id === receiverCitizenId);
     if (!receiver) return;
@@ -1141,9 +1710,45 @@ export default function App() {
       receiverName: getCitizenFullName(receiver),
       receiverNationalId: receiver.nationalId,
       text: text.trim(),
+      ...(replyTo
+        ? {
+            replyToId: replyTo.id,
+            replyToSenderName: replyTo.senderName,
+            replyToText: replyTo.text,
+          }
+        : {}),
       createdAt: new Date().toISOString(),
     };
     runCloudOp(fsSendMessage(msg), 'تعذر إرسال الرسالة.');
+  };
+
+  const handleEditPhoneMessage = (messageId: string, nextText: string) => {
+    if (!currentPhoneCitizen) return;
+    const target = db.messages.find((m) => m.id === messageId);
+    const cleanText = nextText.trim();
+    if (!target || target.senderId !== currentPhoneCitizen.id || target.isDeleted || !cleanText) {
+      return;
+    }
+    runCloudOp(
+      fsEditChatMessage(target.id, cleanText),
+      'تعذر تعديل الرسالة في السحابة.'
+    );
+  };
+
+  const handleTogglePhoneReaction = (messageId: string, emoji: string) => {
+    if (!currentPhoneCitizen) return;
+    const target = db.messages.find((m) => m.id === messageId);
+    if (!target || target.isDeleted) return;
+    const currentReactions = { ...(target.reactions ?? {}) };
+    if (currentReactions[currentPhoneCitizen.id] === emoji) {
+      delete currentReactions[currentPhoneCitizen.id];
+    } else {
+      currentReactions[currentPhoneCitizen.id] = emoji;
+    }
+    runCloudOp(
+      fsToggleChatReaction(target.id, currentReactions),
+      'تعذر تحديث التفاعل.'
+    );
   };
 
   const handleDeletePhoneMessage = (messageId: string) => {
@@ -1155,6 +1760,840 @@ export default function App() {
       'تعذر حذف الرسالة في السحابة.'
     );
     addToast('info', 'تم حذف رسالتك.');
+  };
+
+  const handleCreateChatGroup = (name: string, memberIds: string[]): ChatGroup | null => {
+    if (!currentPhoneCitizen) return null;
+    const cleanName = name.trim();
+    if (!cleanName) return null;
+    const uniqueMembers = Array.from(
+      new Set([currentPhoneCitizen.id, ...memberIds.filter((id) => db.citizens.some((c) => c.id === id))])
+    ).slice(0, 5);
+    if (uniqueMembers.length < 2) {
+      addToast('error', 'يجب اختيار عضو واحد على الأقل لإنشاء المجموعة.');
+      return null;
+    }
+    const now = new Date().toISOString();
+    const newGroup: ChatGroup = {
+      id: generateId('cgrp'),
+      name: cleanName,
+      memberIds: uniqueMembers,
+      createdByCitizenId: currentPhoneCitizen.id,
+      createdAt: now,
+      updatedAt: now,
+    };
+    runCloudOp(fsCreateChatGroup(newGroup), 'تعذر إنشاء المجموعة في السحابة.');
+    addToast('success', `تم إنشاء مجموعة «${cleanName}» بنجاح.`);
+    return newGroup;
+  };
+
+  const handleLeaveChatGroup = (groupId: string) => {
+    if (!currentPhoneCitizen) return;
+    const targetGroup = db.chatGroups.find((g) => g.id === groupId);
+    if (!targetGroup || !targetGroup.memberIds.includes(currentPhoneCitizen.id)) return;
+    const remainingMemberIds = targetGroup.memberIds.filter((id) => id !== currentPhoneCitizen.id);
+    const groupMsgIdsToDelete =
+      remainingMemberIds.length === 0
+        ? db.chatGroupMessages.filter((m) => m.groupId === groupId).map((m) => m.id)
+        : [];
+    runCloudOp(
+      fsLeaveChatGroup(groupId, remainingMemberIds, groupMsgIdsToDelete),
+      'تعذر مغادرة المجموعة في السحابة.'
+    );
+    addToast('info', `تمت مغادرة مجموعة «${targetGroup.name}».`);
+  };
+
+  const handleSendGroupMessage = (
+    groupId: string,
+    text: string,
+    replyTo?: { id: string; senderName: string; text: string }
+  ) => {
+    if (!currentPhoneCitizen) return;
+    const targetGroup = db.chatGroups.find((g) => g.id === groupId);
+    if (!targetGroup || !targetGroup.memberIds.includes(currentPhoneCitizen.id)) return;
+    const cleanText = text.trim();
+    if (!cleanText) return;
+    const msg: ChatGroupMessage = {
+      id: generateId('gmsg'),
+      groupId,
+      senderId: currentPhoneCitizen.id,
+      senderName: getCitizenFullName(currentPhoneCitizen),
+      senderNationalId: currentPhoneCitizen.nationalId,
+      text: cleanText,
+      ...(replyTo
+        ? {
+            replyToId: replyTo.id,
+            replyToSenderName: replyTo.senderName,
+            replyToText: replyTo.text,
+          }
+        : {}),
+      createdAt: new Date().toISOString(),
+    };
+    runCloudOp(fsSendGroupMessage(msg), 'تعذر إرسال الرسالة للمجموعة.');
+  };
+
+  const handleEditGroupMessage = (messageId: string, nextText: string) => {
+    if (!currentPhoneCitizen) return;
+    const target = db.chatGroupMessages.find((m) => m.id === messageId);
+    const cleanText = nextText.trim();
+    if (!target || target.senderId !== currentPhoneCitizen.id || target.isDeleted || !cleanText) {
+      return;
+    }
+    runCloudOp(
+      fsEditGroupMessage(target.id, cleanText),
+      'تعذر تعديل رسالة المجموعة في السحابة.'
+    );
+  };
+
+  const handleToggleGroupReaction = (messageId: string, emoji: string) => {
+    if (!currentPhoneCitizen) return;
+    const target = db.chatGroupMessages.find((m) => m.id === messageId);
+    if (!target || target.isDeleted) return;
+    const currentReactions = { ...(target.reactions ?? {}) };
+    if (currentReactions[currentPhoneCitizen.id] === emoji) {
+      delete currentReactions[currentPhoneCitizen.id];
+    } else {
+      currentReactions[currentPhoneCitizen.id] = emoji;
+    }
+    runCloudOp(
+      fsToggleGroupReaction(target.id, currentReactions),
+      'تعذر تحديث التفاعل.'
+    );
+  };
+
+  const handleDeleteGroupMessage = (messageId: string) => {
+    if (!currentPhoneCitizen) return;
+    const target = db.chatGroupMessages.find((m) => m.id === messageId);
+    if (!target || target.senderId !== currentPhoneCitizen.id || target.isDeleted) return;
+    runCloudOp(
+      fsDeleteGroupMessage(target.id, getCitizenFullName(currentPhoneCitizen)),
+      'تعذر حذف رسالة المجموعة في السحابة.'
+    );
+    addToast('info', 'تم حذف رسالتك من المجموعة.');
+  };
+
+  const handleTypingActivity = (targetId: string, targetType: 'direct' | 'group' | '') => {
+    if (!currentPhoneCitizen) return;
+    const citizenId = currentPhoneCitizen.id;
+    const nowMs = Date.now();
+    const key = `${targetType}:${targetId}`;
+    const isClearing = !targetType || !targetId;
+
+    if (!isClearing && typingThrottleRef.current.key === key && nowMs - typingThrottleRef.current.ts < 2500) {
+      // Refresh local clear timeout without spamming Firestore
+      if (typingClearTimerRef.current !== null) {
+        window.clearTimeout(typingClearTimerRef.current);
+      }
+      typingClearTimerRef.current = window.setTimeout(() => {
+        const iso = new Date().toISOString();
+        fsUpdateChatPresence({
+          id: citizenId,
+          citizenId,
+          isOnline: true,
+          lastSeenAt: iso,
+          typingTargetId: '',
+          typingTargetType: '',
+          typingUpdatedAt: '',
+          updatedAt: iso,
+        }).catch(() => {});
+      }, 3200);
+      return;
+    }
+
+    typingThrottleRef.current = { ts: nowMs, key };
+    const nowIso = new Date(nowMs).toISOString();
+    fsUpdateChatPresence({
+      id: citizenId,
+      citizenId,
+      isOnline: true,
+      lastSeenAt: nowIso,
+      typingTargetId: isClearing ? '' : targetId,
+      typingTargetType: isClearing ? '' : targetType,
+      typingUpdatedAt: isClearing ? '' : nowIso,
+      updatedAt: nowIso,
+    }).catch(() => {});
+
+    if (typingClearTimerRef.current !== null) {
+      window.clearTimeout(typingClearTimerRef.current);
+      typingClearTimerRef.current = null;
+    }
+    if (!isClearing) {
+      typingClearTimerRef.current = window.setTimeout(() => {
+        const iso = new Date().toISOString();
+        fsUpdateChatPresence({
+          id: citizenId,
+          citizenId,
+          isOnline: true,
+          lastSeenAt: iso,
+          typingTargetId: '',
+          typingTargetType: '',
+          typingUpdatedAt: '',
+          updatedAt: iso,
+        }).catch(() => {});
+      }, 3200);
+    }
+  };
+
+  // ==================== GANG TABLET, TURF MAP & DARKNET ====================
+
+  const handleSaveGang = (gang: Gang, isNew: boolean) => {
+    const now = new Date().toISOString();
+    const starterRanks: GangRank[] = isNew
+      ? [
+          {
+            id: generateId('grk'),
+            gangId: gang.id,
+            name: 'زعيم',
+            order: 1,
+            permissions: {
+              manageMembersAndRanks: true,
+              publishAnnouncements: true,
+              sendEmergencyAlerts: true,
+              postDarkWeb: true,
+              viewFinance: true,
+            },
+            createdAt: now,
+          },
+          {
+            id: generateId('grk'),
+            gangId: gang.id,
+            name: 'نائب',
+            order: 2,
+            permissions: {
+              manageMembersAndRanks: true,
+              publishAnnouncements: true,
+              sendEmergencyAlerts: false,
+              postDarkWeb: true,
+              viewFinance: true,
+            },
+            createdAt: now,
+          },
+          {
+            id: generateId('grk'),
+            gangId: gang.id,
+            name: 'منفذ',
+            order: 3,
+            permissions: {
+              manageMembersAndRanks: false,
+              publishAnnouncements: true,
+              sendEmergencyAlerts: false,
+              postDarkWeb: true,
+              viewFinance: false,
+            },
+            createdAt: now,
+          },
+          {
+            id: generateId('grk'),
+            gangId: gang.id,
+            name: 'عضو',
+            order: 4,
+            permissions: {
+              manageMembersAndRanks: false,
+              publishAnnouncements: false,
+              sendEmergencyAlerts: false,
+              postDarkWeb: false,
+              viewFinance: false,
+            },
+            createdAt: now,
+          },
+        ]
+      : [];
+    const log = makeLog(
+      isNew ? 'إنشاء عصابة جديدة' : 'تحديث بيانات عصابة',
+      `${gang.name}`
+    );
+    runCloudOp(
+      fsSaveGang(gang, isNew, starterRanks, log),
+      'تعذر حفظ بيانات العصابة في السحابة.'
+    );
+    addToast('success', isNew ? `تم إنشاء عصابة "${gang.name}" بنجاح.` : `تم تحديث "${gang.name}".`);
+  };
+
+  const handleDeleteGang = (gangId: string) => {
+    const target = db.gangs.find((g) => g.id === gangId);
+    if (!target) return;
+    const nowIso = new Date().toISOString();
+    const related = {
+      rankIds: db.gangRanks.filter((r) => r.gangId === gangId).map((r) => r.id),
+      memberIds: db.gangMembers.filter((m) => m.gangId === gangId).map((m) => m.id),
+      messageIds: db.gangMessages.filter((m) => m.gangId === gangId).map((m) => m.id),
+      announcementIds: db.gangAnnouncements.filter((a) => a.gangId === gangId).map((a) => a.id),
+      zoneIds: db.turfZones.filter((z) => z.gangId === gangId).map((z) => z.id),
+      linkedEntityAccountIds: db.entityAccounts
+        .filter((ea) => ea.linkedGangId === gangId)
+        .map((ea) => ea.id),
+      supervisorUpdates: db.gangSupervisors
+        .filter((s) => s.assignedGangIds.includes(gangId))
+        .map((s) => ({
+          id: s.id,
+          assignedGangIds: s.assignedGangIds.filter((id) => id !== gangId),
+          updatedAt: nowIso,
+        })),
+    };
+    const log = makeLog('حذف عصابة', `تم حذف عصابة ${target.name} وكافة بياناتها.`);
+    runCloudOp(
+      fsDeleteGangCascade(gangId, related, log),
+      'تعذر حذف العصابة من السحابة.'
+    );
+    addToast('warning', `تم حذف عصابة "${target.name}".`);
+  };
+
+  const handleSaveGangRank = (rank: GangRank, isNew: boolean) => {
+    const log = makeLog(
+      isNew ? 'إضافة رتبة عصابة' : 'تحديث رتبة عصابة',
+      `${rank.name}`
+    );
+    runCloudOp(fsSaveGangRank(rank, isNew, log), 'تعذر حفظ رتبة العصابة في السحابة.');
+    addToast('success', isNew ? `تمت إضافة رتبة: ${rank.name}` : `تم تحديث رتبة: ${rank.name}`);
+  };
+
+  const handleDeleteGangRank = (rankId: string) => {
+    const target = db.gangRanks.find((r) => r.id === rankId);
+    if (db.gangMembers.some((m) => m.rankId === rankId)) {
+      addToast('error', 'لا يمكن حذف رتبة يشغلها أعضاء حاليون. قم بتغيير رتبهم أولاً.');
+      return;
+    }
+    const log = makeLog('حذف رتبة عصابة', target?.name ?? rankId);
+    runCloudOp(fsDeleteGangRank(rankId, log), 'تعذر حذف الرتبة.');
+    addToast('warning', 'تم حذف الرتبة.');
+  };
+
+  const handleAddGangMember = (
+    gangId: string,
+    citizen: Citizen,
+    rankId: string
+  ): string | null => {
+    if (db.gangMembers.some((m) => m.gangId === gangId && m.citizenId === citizen.id)) {
+      return 'هذا المواطن عضو بالفعل في هذه العصابة.';
+    }
+    const gang = db.gangs.find((g) => g.id === gangId);
+    const newMember: GangMember = {
+      id: generateId('gm'),
+      gangId,
+      citizenId: citizen.id,
+      nationalId: citizen.nationalId,
+      rankId,
+      joinedAt: new Date().toISOString(),
+    };
+    const log = makeLog(
+      'ضم عضو لعصابة',
+      `${getCitizenFullName(citizen)} (${citizen.nationalId}) ← ${gang?.name ?? gangId}`
+    );
+    runCloudOp(fsSaveGangMember(newMember, log), 'تعذر إضافة العضو للعصابة في السحابة.');
+    addToast('success', `تمت إضافة ${getCitizenFullName(citizen)} إلى العصابة.`);
+    return null;
+  };
+
+  const handleUpdateGangMemberRank = (memberId: string, rankId: string) => {
+    const member = db.gangMembers.find((m) => m.id === memberId);
+    const rank = db.gangRanks.find((r) => r.id === rankId);
+    const cit = member ? db.citizens.find((c) => c.id === member.citizenId) : null;
+    const log = makeLog(
+      'تغيير رتبة عضو عصابة',
+      `${getCitizenFullName(cit)} ← ${rank?.name ?? rankId}`
+    );
+    runCloudOp(fsUpdateGangMemberRank(memberId, rankId, log), 'تعذر تحديث رتبة العضو.');
+    addToast('success', 'تم تحديث رتبة العضو.');
+  };
+
+  const handleRemoveGangMember = (memberId: string) => {
+    const member = db.gangMembers.find((m) => m.id === memberId);
+    const cit = member ? db.citizens.find((c) => c.id === member.citizenId) : null;
+    const log = makeLog('طرد عضو من عصابة', getCitizenFullName(cit));
+    runCloudOp(fsDeleteGangMember(memberId, log), 'تعذر إزالة العضو من العصابة.');
+    addToast('warning', 'تمت إزالة العضو من العصابة.');
+  };
+
+  const handleSendGangMessage = (gangId: string, text: string, rankName: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    const isAdminActor = phoneSession?.kind === 'admin';
+    const senderCitizenId = isAdminActor
+      ? phoneAdminAccount?.id ?? 'acc-admin'
+      : currentPhoneCitizen?.id ?? '';
+    if (!senderCitizenId) return;
+    const msg: GangMessage = {
+      id: generateId('gmsg'),
+      gangId,
+      senderCitizenId,
+      senderName: isAdminActor
+        ? phoneAdminAccount?.fullName ?? 'المسؤول العام'
+        : getCitizenFullName(currentPhoneCitizen),
+      senderNationalId: isAdminActor ? 'ADMIN' : currentPhoneCitizen?.nationalId ?? '000000',
+      senderAvatarUrl: isAdminActor
+        ? db.settings.adminAvatarUrl ?? ''
+        : currentPhoneCitizen?.avatarUrl ?? '',
+      rankName: rankName || 'عضو',
+      text: clean.slice(0, 800),
+      createdAt: new Date().toISOString(),
+    };
+    runCloudOp(fsCreateGangMessage(msg), 'تعذر إرسال رسالة العصابة.');
+  };
+
+  const handleDeleteGangMessage = (msgId: string) => {
+    runCloudOp(fsDeleteGangMessage(msgId), 'تعذر حذف الرسالة.');
+  };
+
+  const handleCreateGangAnnouncement = (
+    gangId: string,
+    title: string,
+    content: string,
+    isUrgent: boolean,
+    rankName: string,
+    extra?: {
+      priority?: GangAnnouncementPriority;
+      isSupervisorBroadcast?: boolean;
+      authorNationalId?: string;
+    }
+  ) => {
+    const cleanTitle = title.trim();
+    const cleanContent = content.trim();
+    if (!cleanTitle || !cleanContent) return;
+    const isAdminActor = phoneSession?.kind === 'admin';
+    const authorCitizenId = isAdminActor
+      ? phoneAdminAccount?.id ?? 'acc-admin'
+      : currentPhoneCitizen?.id ?? '';
+    if (!authorCitizenId) return;
+    const resolvedPriority: GangAnnouncementPriority =
+      extra?.priority ?? (isUrgent ? 'urgent' : 'normal');
+    const ann: GangAnnouncement = {
+      id: generateId('gann'),
+      gangId,
+      authorCitizenId,
+      authorName: isAdminActor
+        ? phoneAdminAccount?.fullName ?? 'المسؤول العام'
+        : getCitizenFullName(currentPhoneCitizen),
+      rankName: rankName || 'قيادي',
+      title: cleanTitle.slice(0, 140),
+      content: cleanContent.slice(0, 1200),
+      isUrgent: Boolean(isUrgent || resolvedPriority === 'urgent'),
+      priority: resolvedPriority,
+      ...(extra?.isSupervisorBroadcast ? { isSupervisorBroadcast: true } : {}),
+      ...(extra?.authorNationalId
+        ? { authorNationalId: extra.authorNationalId }
+        : currentPhoneCitizen?.nationalId
+          ? { authorNationalId: currentPhoneCitizen.nationalId }
+          : {}),
+      createdAt: new Date().toISOString(),
+    };
+    runCloudOp(fsCreateGangAnnouncement(ann), 'تعذر نشر التعميم.');
+    addToast(
+      ann.isUrgent ? 'warning' : 'success',
+      ann.isUrgent ? 'تم إرسال تنبيه طوارئ للعصابة!' : 'تم نشر التعميم.'
+    );
+  };
+
+  const handleDeleteGangAnnouncement = (annId: string) => {
+    runCloudOp(fsDeleteGangAnnouncement(annId), 'تعذر حذف التعميم.');
+    addToast('info', 'تم حذف التعميم.');
+  };
+
+  const handleSaveGangSupervisor = (supervisor: GangSupervisor, isNew: boolean) => {
+    const log = makeLog(
+      isNew ? 'تعيين مسؤول عصابات' : 'تحديث صلاحية مسؤول عصابات',
+      `${supervisor.citizenName} (${supervisor.nationalId}) — ${supervisor.assignedGangIds.length} عصابات (${supervisor.active ? 'نشط' : 'معطّل'})`
+    );
+    runCloudOp(
+      fsSaveGangSupervisor(supervisor, isNew, log),
+      'تعذر حفظ بيانات مسؤول العصابات في السحابة.'
+    );
+    addToast(
+      'success',
+      isNew
+        ? `تم تعيين ${supervisor.citizenName} كمسؤول عصابات بنجاح.`
+        : `تم تحديث صلاحيات مسؤول العصابات ${supervisor.citizenName}.`
+    );
+  };
+
+  const handleDeleteGangSupervisor = (supervisorId: string) => {
+    const target = db.gangSupervisors.find((s) => s.id === supervisorId);
+    const log = makeLog(
+      'إزالة مسؤول عصابات',
+      target ? `${target.citizenName} (${target.nationalId})` : supervisorId
+    );
+    runCloudOp(
+      fsDeleteGangSupervisor(supervisorId, log),
+      'تعذر إزالة صلاحية مسؤول العصابات.'
+    );
+    addToast('warning', 'تمت إزالة صلاحية مسؤول العصابات.');
+  };
+
+  const handleSendGangBroadcast = (params: {
+    supervisor: GangSupervisor;
+    targetGangIds: string[];
+    targetMode: 'all_assigned' | 'selected';
+    title: string;
+    content: string;
+    priority: GangAnnouncementPriority;
+  }) => {
+    const latestSup = db.gangSupervisors.find(
+      (s) => s.id === params.supervisor.id && s.active
+    );
+    if (!latestSup) {
+      addToast('error', 'تم تعطيل أو سحب صلاحية مسؤول العصابات.');
+      return;
+    }
+    const allowedTargetIds = Array.from(
+      new Set(params.targetGangIds.filter((gid) => latestSup.assignedGangIds.includes(gid)))
+    );
+    const targetGangs = db.gangs.filter((g) => allowedTargetIds.includes(g.id));
+    if (targetGangs.length === 0) {
+      addToast('error', 'لا توجد عصابات مستهدفة صالحة ضمن نطاق صلاحيتك.');
+      return;
+    }
+    const cleanTitle = params.title.trim() || 'تعميم من مسؤول العصابات';
+    const cleanContent = params.content.trim();
+    if (!cleanContent) return;
+
+    const batchId = generateId('gbc');
+    const nowIso = new Date().toISOString();
+    const authorName =
+      currentPhoneCitizen && currentPhoneCitizen.id === latestSup.citizenId
+        ? getCitizenFullName(currentPhoneCitizen)
+        : latestSup.citizenName;
+    const authorNationalId =
+      currentPhoneCitizen && currentPhoneCitizen.id === latestSup.citizenId
+        ? currentPhoneCitizen.nationalId
+        : latestSup.nationalId;
+
+    const announcements: GangAnnouncement[] = targetGangs.map((gang) => ({
+      id: generateId('gann'),
+      gangId: gang.id,
+      authorCitizenId: latestSup.citizenId,
+      authorName,
+      authorNationalId,
+      rankName: 'مسؤول العصابات',
+      title: cleanTitle.slice(0, 140),
+      content: cleanContent.slice(0, 1200),
+      isUrgent: params.priority === 'urgent',
+      priority: params.priority,
+      isSupervisorBroadcast: true,
+      broadcastBatchId: batchId,
+      createdAt: nowIso,
+    }));
+
+    const broadcastLog: GangBroadcastLog = {
+      id: batchId,
+      supervisorId: latestSup.id,
+      supervisorCitizenId: latestSup.citizenId,
+      supervisorName: authorName,
+      supervisorNationalId: authorNationalId,
+      title: cleanTitle.slice(0, 140),
+      content: cleanContent.slice(0, 1200),
+      priority: params.priority,
+      targetMode: params.targetMode,
+      targetGangIds: targetGangs.map((g) => g.id),
+      targetGangNames: targetGangs.map((g) => g.name),
+      createdAt: nowIso,
+    };
+
+    runCloudOp(
+      fsSendGangBroadcast(announcements, broadcastLog),
+      'تعذر إرسال التعميم الجماعي في السحابة.'
+    );
+    addToast(
+      params.priority === 'urgent' ? 'warning' : 'success',
+      `تم إرسال التعميم الجماعي إلى ${targetGangs.length} عصابة بنجاح.`
+    );
+  };
+
+  const handleSaveTurfZone = (zone: TurfZone, isNew: boolean) => {
+    const log = makeLog(isNew ? 'إضافة منطقة سيطرة' : 'تعديل منطقة سيطرة', zone.name);
+    runCloudOp(fsSaveTurfZone(zone, isNew, log), 'تعذر حفظ منطقة السيطرة في السحابة.');
+    addToast('success', isNew ? `تم تعيين منطقة "${zone.name}" على الخريطة.` : `تم تحديث "${zone.name}".`);
+  };
+
+  const handleDeleteTurfZone = (zoneId: string) => {
+    const target = db.turfZones.find((z) => z.id === zoneId);
+    const log = makeLog('حذف منطقة سيطرة', target?.name ?? zoneId);
+    runCloudOp(fsDeleteTurfZone(zoneId, log), 'تعذر حذف منطقة السيطرة.');
+    addToast('warning', 'تم حذف منطقة السيطرة.');
+  };
+
+  const handleCreateDarkWebPost = (params: {
+    gang: Gang;
+    identityMode: DarkWebIdentityMode;
+    category: DarkWebCategory;
+    content: string;
+  }) => {
+    const clean = params.content.trim();
+    if (!clean) return;
+    const isAdminActor = phoneSession?.kind === 'admin';
+    const authorCitizenId = isAdminActor
+      ? phoneAdminAccount?.id ?? 'acc-admin'
+      : currentPhoneCitizen?.id ?? '';
+    if (!authorCitizenId) return;
+    const post: DarkWebPost = {
+      id: generateId('dwp'),
+      gangId: params.gang.id,
+      authorCitizenId,
+      authorGangName: params.gang.name,
+      authorGangColor: params.gang.color,
+      authorGangLogoUrl: params.gang.logoUrl ?? '',
+      identityMode: params.identityMode,
+      category: params.category,
+      content: clean.slice(0, 1200),
+      createdAt: new Date().toISOString(),
+    };
+    runCloudOp(fsCreateDarkWebPost(post), 'تعذر نشر المنشور في الدارك ويب.');
+    addToast('success', 'تم النشر في شبكة الدارك ويب.');
+  };
+
+  const handleDeleteDarkWebPost = (postId: string) => {
+    const commentIds = db.darkWebComments.filter((c) => c.postId === postId).map((c) => c.id);
+    const reactionIds = db.darkWebReactions.filter((r) => r.postId === postId).map((r) => r.id);
+    runCloudOp(fsDeleteDarkWebPost(postId, commentIds, reactionIds), 'تعذر حذف المنشور.');
+    addToast('warning', 'تم حذف المنشور من الدارك ويب.');
+  };
+
+  const handleCreateDarkWebComment = (params: {
+    postId: string;
+    gang: Gang;
+    identityMode: DarkWebIdentityMode;
+    content: string;
+  }) => {
+    const clean = params.content.trim();
+    if (!clean) return;
+    const isAdminActor = phoneSession?.kind === 'admin';
+    const authorCitizenId = isAdminActor
+      ? phoneAdminAccount?.id ?? 'acc-admin'
+      : currentPhoneCitizen?.id ?? '';
+    if (!authorCitizenId) return;
+    const comment: DarkWebComment = {
+      id: generateId('dwc'),
+      postId: params.postId,
+      gangId: params.gang.id,
+      authorCitizenId,
+      authorGangName: params.gang.name,
+      authorGangColor: params.gang.color,
+      identityMode: params.identityMode,
+      content: clean.slice(0, 400),
+      createdAt: new Date().toISOString(),
+    };
+    runCloudOp(fsCreateDarkWebComment(comment), 'تعذر إرسال التعليق في الدارك ويب.');
+  };
+
+  const handleDeleteDarkWebComment = (commentId: string) => {
+    runCloudOp(fsDeleteDarkWebComment(commentId), 'تعذر حذف التعليق.');
+  };
+
+  const handleToggleDarkWebReaction = (postId: string, emoji: string, userId: string) => {
+    const EMOJI_KEY: Record<string, string> = {
+      '🔥': 'fire',
+      '💀': 'skull',
+      '👍': 'like',
+      '👁️': 'eye',
+      '💰': 'money',
+    };
+    const key = EMOJI_KEY[emoji] ?? 'react';
+    const docId = `${postId}__${userId}__${key}`;
+    const existingDoc = db.darkWebReactions.find(
+      (r) => r.id === docId || (r.postId === postId && r.userId === userId && r.emoji === emoji)
+    );
+    runCloudOp(
+      fsToggleDarkWebReaction(
+        {
+          id: existingDoc?.id ?? docId,
+          postId,
+          userId,
+          emoji,
+          createdAt: new Date().toISOString(),
+        },
+        Boolean(existingDoc)
+      ),
+      'تعذر تحديث التفاعل.'
+    );
+  };
+
+  // ==================== ENTITY & GANG FINANCIAL ACCOUNTS ====================
+
+  const handleSaveEntityAccount = (account: EntityAccount, isNew: boolean) => {
+    const log = makeLog(
+      isNew ? 'إنشاء حساب مالي لجهة/عصابة' : 'تحديث حساب مالي',
+      `${account.name} (${account.accountNumber})`
+    );
+    runCloudOp(fsSaveEntityAccount(account, isNew, log), 'تعذر حفظ الحساب المالي في السحابة.');
+    addToast('success', isNew ? `تم إنشاء الحساب المالي "${account.name}".` : `تم تحديث "${account.name}".`);
+  };
+
+  const handleDeleteEntityAccount = (accountId: string) => {
+    const target = db.entityAccounts.find((a) => a.id === accountId);
+    const txIds = db.entityTransactions.filter((t) => t.accountId === accountId).map((t) => t.id);
+    const log = makeLog('حذف حساب مالي', target?.name ?? accountId);
+    runCloudOp(fsDeleteEntityAccount(accountId, txIds, log), 'تعذر حذف الحساب المالي.');
+    addToast('warning', `تم حذف الحساب المالي "${target?.name ?? ''}".`);
+  };
+
+  const handleAdminAdjustEntityAccount = (
+    accountId: string,
+    mode: 'deposit' | 'withdraw' | 'set',
+    amount: number,
+    reason: string
+  ): string | null => {
+    const acc = db.entityAccounts.find((a) => a.id === accountId);
+    if (!acc) return 'الحساب المالي غير موجود.';
+    if (!Number.isFinite(amount) || amount < 0 || (mode !== 'set' && amount <= 0)) {
+      return 'أدخل مبلغاً صحيحاً.';
+    }
+    let nextBalance = acc.balance ?? 0;
+    if (mode === 'deposit') {
+      nextBalance += amount;
+    } else if (mode === 'withdraw') {
+      if (nextBalance < amount) return 'رصيد الحساب المالي غير كافٍ للسحب.';
+      nextBalance -= amount;
+    } else {
+      nextBalance = amount;
+    }
+    const tx: EntityTransaction = {
+      id: generateId('etx'),
+      accountId: acc.id,
+      accountName: acc.name,
+      direction: 'admin_adjust',
+      amount,
+      actorCitizenId: currentUser?.id ?? 'acc-admin',
+      actorName: currentUser?.fullName ?? 'المسؤول العام',
+      actorNationalId: 'ADMIN',
+      reason:
+        reason.trim() ||
+        (mode === 'deposit'
+          ? 'إيداع إداري'
+          : mode === 'withdraw'
+            ? 'سحب إداري'
+            : `ضبط الرصيد إلى $${nextBalance}`),
+      createdAt: new Date().toISOString(),
+    };
+    const log = makeLog(
+      'تعديل رصيد حساب مالي',
+      `${acc.name}: ${tx.reason} (الرصيد الجديد: $${nextBalance})`
+    );
+    runCloudOp(
+      fsAdminAdjustEntityAccount(acc.id, nextBalance, tx, log),
+      'تعذر تعديل رصيد الحساب المالي.'
+    );
+    addToast('success', `تم تحديث رصيد "${acc.name}" بنجاح.`);
+    return null;
+  };
+
+  const handleCitizenEntityDeposit = (
+    entityAccountId: string,
+    amount: number,
+    reason: string
+  ): string | null => {
+    if (!currentPhoneCitizen) return 'العملية متاحة لحسابات المواطنين.';
+    const acc = db.entityAccounts.find((a) => a.id === entityAccountId);
+    if (!acc) return 'الحساب المالي غير موجود.';
+    const myNatId = currentPhoneCitizen.nationalId.trim();
+    const mgr = (acc.managers ?? []).find(
+      (m) =>
+        m.citizenId === currentPhoneCitizen.id ||
+        (m.nationalId && m.nationalId.trim() === myNatId)
+    );
+    if (!mgr || !mgr.canDeposit) return 'ليست لديك صلاحية الإيداع في هذا الحساب.';
+    if (!Number.isFinite(amount) || amount <= 0) return 'أدخل مبلغاً أكبر من صفر.';
+    const myBal = currentPhoneCitizen.balance ?? 0;
+    if (myBal < amount) return `رصيدك الشخصي ($${myBal}) غير كافٍ للإيداع.`;
+
+    const now = new Date().toISOString();
+    const cleanReason = reason.trim() || `إيداع في حساب ${acc.name}`;
+    const entityTx: EntityTransaction = {
+      id: generateId('etx'),
+      accountId: acc.id,
+      accountName: acc.name,
+      direction: 'deposit',
+      amount,
+      actorCitizenId: currentPhoneCitizen.id,
+      actorName: getCitizenFullName(currentPhoneCitizen),
+      actorNationalId: currentPhoneCitizen.nationalId,
+      reason: cleanReason,
+      createdAt: now,
+    };
+    const bankTx: BankTransaction = {
+      id: generateId('tx'),
+      fromCitizenId: currentPhoneCitizen.id,
+      fromName: getCitizenFullName(currentPhoneCitizen),
+      fromNationalId: currentPhoneCitizen.nationalId,
+      toCitizenId: acc.id,
+      toName: acc.name,
+      toNationalId: acc.accountNumber,
+      amount,
+      reason: cleanReason,
+      type: 'transfer',
+      createdAt: now,
+    };
+    runCloudOp(
+      fsCitizenEntityAccountTransfer({
+        citizenId: currentPhoneCitizen.id,
+        citizenNextBalance: myBal - amount,
+        entityAccountId: acc.id,
+        entityNextBalance: (acc.balance ?? 0) + amount,
+        entityTx,
+        bankTx,
+      }),
+      'تعذر إتمام الإيداع في السحابة.'
+    );
+    addToast('success', `تم إيداع $${amount.toLocaleString('en-US')} في حساب ${acc.name}.`);
+    return null;
+  };
+
+  const handleCitizenEntityWithdraw = (
+    entityAccountId: string,
+    amount: number,
+    reason: string
+  ): string | null => {
+    if (!currentPhoneCitizen) return 'العملية متاحة لحسابات المواطنين.';
+    const acc = db.entityAccounts.find((a) => a.id === entityAccountId);
+    if (!acc) return 'الحساب المالي غير موجود.';
+    const myNatId = currentPhoneCitizen.nationalId.trim();
+    const mgr = (acc.managers ?? []).find(
+      (m) =>
+        m.citizenId === currentPhoneCitizen.id ||
+        (m.nationalId && m.nationalId.trim() === myNatId)
+    );
+    if (!mgr || !mgr.canWithdraw) return 'ليست لديك صلاحية السحب من هذا الحساب.';
+    if (!Number.isFinite(amount) || amount <= 0) return 'أدخل مبلغاً أكبر من صفر.';
+    const accBal = acc.balance ?? 0;
+    if (accBal < amount) return `رصيد حساب ${acc.name} ($${accBal}) غير كافٍ للسحب.`;
+
+    const now = new Date().toISOString();
+    const cleanReason = reason.trim() || `سحب من حساب ${acc.name}`;
+    const entityTx: EntityTransaction = {
+      id: generateId('etx'),
+      accountId: acc.id,
+      accountName: acc.name,
+      direction: 'withdraw',
+      amount,
+      actorCitizenId: currentPhoneCitizen.id,
+      actorName: getCitizenFullName(currentPhoneCitizen),
+      actorNationalId: currentPhoneCitizen.nationalId,
+      reason: cleanReason,
+      createdAt: now,
+    };
+    const bankTx: BankTransaction = {
+      id: generateId('tx'),
+      fromCitizenId: acc.id,
+      fromName: acc.name,
+      fromNationalId: acc.accountNumber,
+      toCitizenId: currentPhoneCitizen.id,
+      toName: getCitizenFullName(currentPhoneCitizen),
+      toNationalId: currentPhoneCitizen.nationalId,
+      amount,
+      reason: cleanReason,
+      type: 'transfer',
+      createdAt: now,
+    };
+    runCloudOp(
+      fsCitizenEntityAccountTransfer({
+        citizenId: currentPhoneCitizen.id,
+        citizenNextBalance: (currentPhoneCitizen.balance ?? 0) + amount,
+        entityAccountId: acc.id,
+        entityNextBalance: accBal - amount,
+        entityTx,
+        bankTx,
+      }),
+      'تعذر إتمام السحب في السحابة.'
+    );
+    addToast('success', `تم سحب $${amount.toLocaleString('en-US')} إلى حسابك الشخصي.`);
+    return null;
   };
 
   // 911 Emergency Reports (Citizen Phone -> Police or Health ONLY)
@@ -1345,7 +2784,7 @@ export default function App() {
       generalStatus: 'سليم',
       createdAt: new Date().toISOString(),
       password: personalPassword,
-      balance: 5000,
+      balance: 1000,
       mdtInstalled: false,
       installedApps: [],
       wallpaperId: 'obsidian-blue',
@@ -1410,7 +2849,28 @@ export default function App() {
     const healthReportIds = db.healthReports
       .filter((hr) => hr.citizenId === citizenId)
       .map((hr) => hr.id);
+    const gangMemberIds = db.gangMembers
+      .filter((gm) => gm.citizenId === citizenId)
+      .map((gm) => gm.id);
+    const chatGroupUpdates: { groupId: string; nextMemberIds: string[] }[] = [];
+    const deletedChatGroupIds: string[] = [];
+    db.chatGroups
+      .filter((g) => g.memberIds.includes(citizenId))
+      .forEach((g) => {
+        const nextMemberIds = g.memberIds.filter((id) => id !== citizenId);
+        if (nextMemberIds.length > 0) {
+          chatGroupUpdates.push({ groupId: g.id, nextMemberIds });
+        } else {
+          deletedChatGroupIds.push(g.id);
+        }
+      });
+    const deletedChatGroupMessageIds = db.chatGroupMessages
+      .filter((m) => deletedChatGroupIds.includes(m.groupId))
+      .map((m) => m.id);
     const affectedAccounts = db.accounts.filter((a) => a.citizenId === citizenId);
+    const gangSupervisorId = db.gangSupervisors.find(
+      (s) => s.citizenId === citizenId || s.id === `gsup-${citizenId}`
+    )?.id;
     const log = makeLog(
       'حذف ملف مواطن',
       `تم حذف المواطن ${getCitizenFullName(target)} (${target.nationalId}) وكافة سجلاته.`
@@ -1425,7 +2885,12 @@ export default function App() {
         healthOfficerIds,
         healthReportIds,
         affectedAccounts,
-        log
+        log,
+        gangMemberIds,
+        chatGroupUpdates,
+        deletedChatGroupIds,
+        deletedChatGroupMessageIds,
+        gangSupervisorId
       ),
       'تعذر حذف ملف المواطن من قاعدة البيانات السحابية.'
     );
@@ -1935,7 +3400,7 @@ export default function App() {
           generalStatus: 'سليم',
           createdAt: new Date().toISOString(),
           password: generateCitizenPassword(),
-          balance: 5000,
+          balance: 1000,
           mdtInstalled: false,
           installedApps: [],
           wallpaperId: 'obsidian-blue',
@@ -2325,7 +3790,7 @@ export default function App() {
           generalStatus: 'سليم',
           createdAt: new Date().toISOString(),
           password: generateCitizenPassword(),
-          balance: 5000,
+          balance: 1000,
           mdtInstalled: false,
           installedApps: [],
           wallpaperId: 'obsidian-blue',
@@ -2459,16 +3924,40 @@ export default function App() {
       logIds: db.logs.map((l) => l.id),
       bankTransactionIds: db.bankTransactions.map((t) => t.id),
       messageIds: db.messages.map((m) => m.id),
+      chatGroupIds: db.chatGroups.map((g) => g.id),
+      chatGroupMessageIds: db.chatGroupMessages.map((m) => m.id),
+      chatPresenceIds: db.chatPresence.map((p) => p.id),
       emergencyReportIds: db.emergencyReports.map((r) => r.id),
       healthReportIds: db.healthReports.map((hr) => hr.id),
       taghreedaProfileIds: db.taghreedaProfiles.map((p) => p.id),
       tweetIds: db.tweets.map((t) => t.id),
       tweetLikeIds: db.tweetLikes.map((l) => l.id),
+      tweetCommentIds: db.tweetComments.map((c) => c.id),
       taghreedaFollowIds: db.taghreedaFollows.map((f) => f.id),
       tikbookProfileIds: db.tikbookProfiles.map((p) => p.id),
       tikbookVideoIds: db.tikbookVideos.map((v) => v.id),
       tikbookLikeIds: db.tikbookLikes.map((l) => l.id),
+      tikbookCommentIds: db.tikbookComments.map((c) => c.id),
+      tikbookCommentLikeIds: db.tikbookCommentLikes.map((l) => l.id),
       tikbookFollowIds: db.tikbookFollows.map((f) => f.id),
+      tikbookLiveStreamIds: db.tikbookLiveStreams.map((s) => s.id),
+      tikbookLiveMessageIds: db.tikbookLiveMessages.map((m) => m.id),
+      tikbookLiveSpeechLogIds: db.tikbookLiveSpeechLogs.map((l) => l.id),
+      tikbookLiveGiftRecordIds: db.tikbookLiveGiftRecords.map((r) => r.id),
+      tikbookLiveBanIds: db.tikbookLiveBans.map((b) => b.id),
+      gangIds: db.gangs.map((g) => g.id),
+      gangRankIds: db.gangRanks.map((r) => r.id),
+      gangMemberIds: db.gangMembers.map((m) => m.id),
+      gangMessageIds: db.gangMessages.map((m) => m.id),
+      gangAnnouncementIds: db.gangAnnouncements.map((a) => a.id),
+      gangSupervisorIds: db.gangSupervisors.map((s) => s.id),
+      gangBroadcastLogIds: db.gangBroadcastLogs.map((l) => l.id),
+      turfZoneIds: db.turfZones.map((z) => z.id),
+      darkWebPostIds: db.darkWebPosts.map((p) => p.id),
+      darkWebCommentIds: db.darkWebComments.map((c) => c.id),
+      darkWebReactionIds: db.darkWebReactions.map((r) => r.id),
+      entityAccountIds: db.entityAccounts.map((a) => a.id),
+      entityTransactionIds: db.entityTransactions.map((tx) => tx.id),
       adminAccountId: adminAcc?.id ?? 'acc-admin',
     };
   };
@@ -2512,16 +4001,40 @@ export default function App() {
         logs: parsed.logs ?? [],
         bankTransactions: Array.isArray(parsed.bankTransactions) ? parsed.bankTransactions : [],
         messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+        chatGroups: Array.isArray(parsed.chatGroups) ? parsed.chatGroups : [],
+        chatGroupMessages: Array.isArray(parsed.chatGroupMessages) ? parsed.chatGroupMessages : [],
+        chatPresence: Array.isArray(parsed.chatPresence) ? parsed.chatPresence : [],
         emergencyReports: Array.isArray(parsed.emergencyReports) ? parsed.emergencyReports : [],
         healthReports: Array.isArray(parsed.healthReports) ? parsed.healthReports : [],
         taghreedaProfiles: Array.isArray(parsed.taghreedaProfiles) ? parsed.taghreedaProfiles : [],
         tweets: Array.isArray(parsed.tweets) ? parsed.tweets : [],
         tweetLikes: Array.isArray(parsed.tweetLikes) ? parsed.tweetLikes : [],
+        tweetComments: Array.isArray(parsed.tweetComments) ? parsed.tweetComments : [],
         taghreedaFollows: Array.isArray(parsed.taghreedaFollows) ? parsed.taghreedaFollows : [],
         tikbookProfiles: Array.isArray(parsed.tikbookProfiles) ? parsed.tikbookProfiles : [],
         tikbookVideos: Array.isArray(parsed.tikbookVideos) ? parsed.tikbookVideos : [],
         tikbookLikes: Array.isArray(parsed.tikbookLikes) ? parsed.tikbookLikes : [],
+        tikbookComments: Array.isArray(parsed.tikbookComments) ? parsed.tikbookComments : [],
+        tikbookCommentLikes: Array.isArray(parsed.tikbookCommentLikes) ? parsed.tikbookCommentLikes : [],
         tikbookFollows: Array.isArray(parsed.tikbookFollows) ? parsed.tikbookFollows : [],
+        tikbookLiveStreams: Array.isArray(parsed.tikbookLiveStreams) ? parsed.tikbookLiveStreams : [],
+        tikbookLiveMessages: Array.isArray(parsed.tikbookLiveMessages) ? parsed.tikbookLiveMessages : [],
+        tikbookLiveSpeechLogs: Array.isArray(parsed.tikbookLiveSpeechLogs) ? parsed.tikbookLiveSpeechLogs : [],
+        tikbookLiveGiftRecords: Array.isArray(parsed.tikbookLiveGiftRecords) ? parsed.tikbookLiveGiftRecords : [],
+        tikbookLiveBans: Array.isArray(parsed.tikbookLiveBans) ? parsed.tikbookLiveBans : [],
+        gangs: Array.isArray(parsed.gangs) ? parsed.gangs : [],
+        gangRanks: Array.isArray(parsed.gangRanks) ? parsed.gangRanks : [],
+        gangMembers: Array.isArray(parsed.gangMembers) ? parsed.gangMembers : [],
+        gangMessages: Array.isArray(parsed.gangMessages) ? parsed.gangMessages : [],
+        gangAnnouncements: Array.isArray(parsed.gangAnnouncements) ? parsed.gangAnnouncements : [],
+        gangSupervisors: Array.isArray(parsed.gangSupervisors) ? parsed.gangSupervisors : [],
+        gangBroadcastLogs: Array.isArray(parsed.gangBroadcastLogs) ? parsed.gangBroadcastLogs : [],
+        turfZones: Array.isArray(parsed.turfZones) ? parsed.turfZones : [],
+        darkWebPosts: Array.isArray(parsed.darkWebPosts) ? parsed.darkWebPosts : [],
+        darkWebComments: Array.isArray(parsed.darkWebComments) ? parsed.darkWebComments : [],
+        darkWebReactions: Array.isArray(parsed.darkWebReactions) ? parsed.darkWebReactions : [],
+        entityAccounts: Array.isArray(parsed.entityAccounts) ? parsed.entityAccounts : [],
+        entityTransactions: Array.isArray(parsed.entityTransactions) ? parsed.entityTransactions : [],
       };
       runCloudOp(
         fsReplaceEntireDatabase(nextDb, buildExistingIdsSnapshot()),
@@ -2981,7 +4494,7 @@ export default function App() {
         ? currentPhoneCitizen?.wallpaperId ?? 'obsidian-blue'
         : lastWallpaperId;
     const installedApps: InstallableAppId[] = isAdminPhone
-      ? ['mdt', 'taghreeda', 'tikbook']
+      ? ['mdt', 'taghreeda', 'tikbook', 'gang_tablet']
       : Array.isArray(currentPhoneCitizen?.installedApps)
         ? currentPhoneCitizen.installedApps
         : currentPhoneCitizen?.mdtInstalled
@@ -2995,6 +4508,62 @@ export default function App() {
             r.reporterCitizenId === currentPhoneCitizen?.id && r.status !== 'مغلق'
         ).length;
 
+    if (phoneSession && activePhoneApp === 'gang_tablet') {
+      return (
+        <div
+          className="min-h-screen bg-[#04060D] flex flex-col items-center justify-center lg:p-4 xl:p-6"
+          dir="rtl"
+        >
+          <div className="w-full max-w-[1360px] flex-1 min-h-screen lg:min-h-[calc(100vh-3rem)] lg:max-h-[920px] lg:rounded-[28px] lg:border-[6px] lg:border-slate-800 bg-[#06080F] shadow-2xl overflow-hidden flex flex-col relative">
+            <PhoneGangTabletApp
+              key={`gang-tablet-${gangTabletSupervisorLaunch ? 'sup' : 'std'}`}
+              currentCitizen={currentPhoneCitizen}
+              isAdminSession={isAdminPhone}
+              adminAccountId={phoneAdminAccount?.id}
+              citizens={db.citizens}
+              gangs={db.gangs}
+              gangRanks={db.gangRanks}
+              gangMembers={db.gangMembers}
+              gangMessages={db.gangMessages}
+              gangAnnouncements={db.gangAnnouncements}
+              gangSupervisors={db.gangSupervisors}
+              gangBroadcastLogs={db.gangBroadcastLogs}
+              initialSupervisorPortal={gangTabletSupervisorLaunch}
+              turfZones={db.turfZones}
+              darkWebPosts={db.darkWebPosts}
+              darkWebComments={db.darkWebComments}
+              darkWebReactions={db.darkWebReactions}
+              entityAccounts={db.entityAccounts}
+              entityTransactions={db.entityTransactions}
+              onBack={() => {
+                setGangTabletSupervisorLaunch(false);
+                setActivePhoneApp('home');
+              }}
+              onSendGangMessage={handleSendGangMessage}
+              onDeleteGangMessage={handleDeleteGangMessage}
+              onCreateAnnouncement={handleCreateGangAnnouncement}
+              onDeleteAnnouncement={handleDeleteGangAnnouncement}
+              onSendGangBroadcast={handleSendGangBroadcast}
+              onCreateDarkWebPost={handleCreateDarkWebPost}
+              onDeleteDarkWebPost={handleDeleteDarkWebPost}
+              onCreateDarkWebComment={handleCreateDarkWebComment}
+              onDeleteDarkWebComment={handleDeleteDarkWebComment}
+              onToggleDarkWebReaction={handleToggleDarkWebReaction}
+              onAddGangMember={handleAddGangMember}
+              onUpdateGangMemberRank={handleUpdateGangMemberRank}
+              onRemoveGangMember={handleRemoveGangMember}
+              onSaveGangRank={handleSaveGangRank}
+              onDeleteGangRank={handleDeleteGangRank}
+            />
+          </div>
+          <ToastContainer
+            toasts={toasts}
+            onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))}
+          />
+        </div>
+      );
+    }
+
     return (
       <>
         <SmartphoneFrame
@@ -3002,6 +4571,7 @@ export default function App() {
           showHomeBar={Boolean(phoneSession)}
           onPressHome={() => {
             setInitialTikbookVideoId(null);
+            setGangTabletSupervisorLaunch(false);
             setActivePhoneApp('home');
           }}
         >
@@ -3024,11 +4594,18 @@ export default function App() {
               installedApps={installedApps}
               mdtInstalled={isMdtInstalledForPhone}
               openReportsCount={openReportsCount}
+              activeGangSupervisor={activePhoneGangSupervisor}
+              assignedSupervisorGangsCount={assignedSupervisorGangsCount}
               onOpenApp={(app) => {
                 if (app !== 'tikbook') setInitialTikbookVideoId(null);
+                if (app === 'gang_tablet') setGangTabletSupervisorLaunch(false);
                 setActivePhoneApp(app);
               }}
               onOpenMdtTablet={handleOpenMdtTablet}
+              onOpenGangSupervisorPortal={() => {
+                setGangTabletSupervisorLaunch(true);
+                setActivePhoneApp('gang_tablet');
+              }}
               onLogout={handlePhoneLogout}
             />
           ) : activePhoneApp === 'bank' ? (
@@ -3037,21 +4614,37 @@ export default function App() {
               isAdminSession={isAdminPhone}
               citizens={db.citizens}
               transactions={db.bankTransactions}
+              entityAccounts={db.entityAccounts}
+              entityTransactions={db.entityTransactions}
               onBack={() => setActivePhoneApp('home')}
               onTransfer={handlePhoneTransfer}
               onAdminAdjustBalance={handleAdminAdjustBalance}
               onAdminDisburseSalary={(amount, reason) =>
                 handleAdminDisburseSalary('all', amount, reason)
               }
+              onEntityDeposit={handleCitizenEntityDeposit}
+              onEntityWithdraw={handleCitizenEntityWithdraw}
             />
           ) : activePhoneApp === 'messages' ? (
             <PhoneMessagesApp
               currentCitizen={currentPhoneCitizen}
               citizens={db.citizens}
               messages={db.messages}
+              chatGroups={db.chatGroups}
+              chatGroupMessages={db.chatGroupMessages}
+              chatPresence={db.chatPresence}
               onBack={() => setActivePhoneApp('home')}
               onSendMessage={handleSendPhoneMessage}
+              onEditMessage={handleEditPhoneMessage}
+              onToggleReaction={handleTogglePhoneReaction}
               onDeleteMessage={handleDeletePhoneMessage}
+              onCreateGroup={handleCreateChatGroup}
+              onLeaveGroup={handleLeaveChatGroup}
+              onSendGroupMessage={handleSendGroupMessage}
+              onEditGroupMessage={handleEditGroupMessage}
+              onToggleGroupReaction={handleToggleGroupReaction}
+              onDeleteGroupMessage={handleDeleteGroupMessage}
+              onTypingActivity={handleTypingActivity}
               onOpenTikbookVideo={(videoId) => {
                 setInitialTikbookVideoId(videoId);
                 setActivePhoneApp('tikbook');
@@ -3095,6 +4688,7 @@ export default function App() {
               profiles={db.taghreedaProfiles}
               tweets={db.tweets}
               likes={db.tweetLikes}
+              comments={db.tweetComments}
               follows={db.taghreedaFollows}
               onBack={() => setActivePhoneApp('home')}
               onSaveProfile={(payload, isNew) =>
@@ -3103,6 +4697,8 @@ export default function App() {
               onCreateTweet={handleCreateTweet}
               onDeleteTweet={handleDeleteTweet}
               onToggleLike={handleToggleTweetLike}
+              onCreateComment={handleCreateTweetComment}
+              onDeleteComment={handleDeleteTweetComment}
               onToggleFollow={handleToggleTaghreedaFollow}
               onAdminToggleVerify={(profileId, verified) =>
                 handleAdminVerifySocialProfile('taghreeda', profileId, verified)
@@ -3117,6 +4713,8 @@ export default function App() {
               profiles={db.tikbookProfiles}
               videos={db.tikbookVideos}
               likes={db.tikbookLikes}
+              comments={db.tikbookComments}
+              commentLikes={db.tikbookCommentLikes}
               follows={db.tikbookFollows}
               initialVideoId={initialTikbookVideoId}
               onBack={() => {
@@ -3129,12 +4727,24 @@ export default function App() {
               onCreateVideo={handleCreateTikbookVideo}
               onDeleteVideo={handleDeleteTikbookVideo}
               onToggleLike={handleToggleTikbookLike}
+              onCreateComment={handleCreateTikbookComment}
+              onDeleteComment={handleDeleteTikbookComment}
+              onToggleCommentLike={handleToggleTikbookCommentLike}
               onToggleFollow={handleToggleTikbookFollow}
               onAdminToggleVerify={(profileId, verified) =>
                 handleAdminVerifySocialProfile('tikbook', profileId, verified)
               }
               onShareToChat={handleShareTikbookToChat}
               onNotify={(type, text) => addToast(type, text)}
+              liveStreams={db.tikbookLiveStreams}
+              liveMessages={db.tikbookLiveMessages}
+              liveBans={db.tikbookLiveBans}
+              onStartLiveStream={handleStartLiveStream}
+              onEndLiveStream={handleEndLiveStream}
+              onSendLiveSpeech={handleSendLiveSpeech}
+              onSendLiveChatMessage={handleSendLiveChatMessage}
+              onTapLiveLike={handleTapLiveLike}
+              onSendLiveGift={handleSendLiveGift}
             />
           ) : (
             <PhoneCitizenIdApp
@@ -3268,6 +4878,12 @@ export default function App() {
       label: 'التقارير الصحية',
       icon: <HeartPulse className="w-4 h-4" />,
       visible: isHealth || isAdmin,
+    },
+    {
+      id: 'live_support_ledger',
+      label: 'سجل دعم البثوث',
+      icon: <Gift className="w-4 h-4" />,
+      visible: isJustice || isAdmin,
     },
     {
       id: 'admin',
@@ -3655,6 +5271,8 @@ export default function App() {
                   healthRoster={db.healthRoster}
                   emergencyReports={db.emergencyReports}
                   healthReports={db.healthReports}
+                  entityAccounts={db.entityAccounts}
+                  entityTransactions={db.entityTransactions}
                   canManageWarrants={canManageWarrants}
                   onOpenCitizen={(id) => setSelectedCitizenId(id)}
                   onUpdateWarrantStatus={handleUpdateWarrantStatus}
@@ -3774,6 +5392,10 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'live_support_ledger' && (isJustice || isAdmin) && (
+                <LiveSupportLedgerView giftRecords={db.tikbookLiveGiftRecords} />
+              )}
+
               {activeTab === 'admin' && isAdmin && (
                 <AdminPanelView
                   settings={db.settings}
@@ -3823,6 +5445,35 @@ export default function App() {
                   taghreedaProfiles={db.taghreedaProfiles}
                   tikbookProfiles={db.tikbookProfiles}
                   onAdminVerifySocialProfile={handleAdminVerifySocialProfile}
+                  actorName={currentUser.fullName}
+                  gangs={db.gangs}
+                  gangRanks={db.gangRanks}
+                  gangMembers={db.gangMembers}
+                  turfZones={db.turfZones}
+                  onSaveGang={handleSaveGang}
+                  onDeleteGang={handleDeleteGang}
+                  onSaveGangRank={handleSaveGangRank}
+                  onDeleteGangRank={handleDeleteGangRank}
+                  onAddGangMember={handleAddGangMember}
+                  onUpdateGangMemberRank={handleUpdateGangMemberRank}
+                  onRemoveGangMember={handleRemoveGangMember}
+                  onSaveTurfZone={handleSaveTurfZone}
+                  onDeleteTurfZone={handleDeleteTurfZone}
+                  gangSupervisors={db.gangSupervisors}
+                  gangBroadcastLogs={db.gangBroadcastLogs}
+                  onSaveGangSupervisor={handleSaveGangSupervisor}
+                  onDeleteGangSupervisor={handleDeleteGangSupervisor}
+                  entityAccounts={db.entityAccounts}
+                  entityTransactions={db.entityTransactions}
+                  onSaveEntityAccount={handleSaveEntityAccount}
+                  onDeleteEntityAccount={handleDeleteEntityAccount}
+                  onAdminAdjustEntityAccount={handleAdminAdjustEntityAccount}
+                  tikbookLiveStreams={db.tikbookLiveStreams}
+                  tikbookLiveSpeechLogs={db.tikbookLiveSpeechLogs}
+                  tikbookLiveGiftRecords={db.tikbookLiveGiftRecords}
+                  tikbookLiveBans={db.tikbookLiveBans}
+                  onAdminStopLiveStream={handleAdminStopLiveStream}
+                  onToggleTikbookLiveBan={handleToggleTikbookLiveBan}
                 />
               )}
             </div>

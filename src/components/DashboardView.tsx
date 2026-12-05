@@ -9,6 +9,7 @@ import {
   ArrowUpLeft,
   Gavel,
   HeartPulse,
+  Landmark,
   PhoneCall,
 } from 'lucide-react';
 import {
@@ -16,6 +17,8 @@ import {
   Citizen,
   CriminalRecord,
   EmergencyReport,
+  EntityAccount,
+  EntityTransaction,
   HealthOfficer,
   HealthReport,
   PoliceOfficer,
@@ -38,6 +41,7 @@ export type MdtNavTab =
   | 'roster'
   | 'health_roster'
   | 'health_reports'
+  | 'live_support_ledger'
   | 'admin';
 
 interface DashboardViewProps {
@@ -50,6 +54,8 @@ interface DashboardViewProps {
   healthRoster: HealthOfficer[];
   emergencyReports: EmergencyReport[];
   healthReports: HealthReport[];
+  entityAccounts?: EntityAccount[];
+  entityTransactions?: EntityTransaction[];
   canManageWarrants: boolean;
   onOpenCitizen: (citizenId: string) => void;
   onUpdateWarrantStatus: (warrantId: string, status: WarrantStatus) => void;
@@ -66,6 +72,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   healthRoster,
   emergencyReports,
   healthReports,
+  entityAccounts = [],
+  entityTransactions = [],
   canManageWarrants,
   onOpenCitizen,
   onUpdateWarrantStatus,
@@ -95,6 +103,70 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     b.createdAt.localeCompare(a.createdAt)
   );
 
+  const ministryAccounts = entityAccounts.filter((acc) => {
+    if (acc.type !== 'ministry') return false;
+    if (currentAgency === 'admin') return true;
+    return acc.linkedAgency === currentAgency;
+  });
+
+  const renderMinistryTreasuryStrip = () => {
+    if (ministryAccounts.length === 0) return null;
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        {ministryAccounts.map((acc) => {
+          const latestTxs = entityTransactions
+            .filter((t) => t.accountId === acc.id)
+            .slice(0, 3);
+          return (
+            <div
+              key={acc.id}
+              className="p-4 sm:p-5 rounded-xl bg-gradient-to-br from-[#0f2438] via-[#111827] to-[#0B0F19] border border-sky-500/35 shadow-lg space-y-2.5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 text-xs font-bold text-sky-300">
+                    <Landmark className="w-4 h-4" />
+                    <span>ميزانية وخزينة الجهة — {acc.name}</span>
+                  </div>
+                  <p className="text-[11px] font-mono-tabular text-slate-400 mt-0.5">
+                    رقم الحساب: {acc.accountNumber}
+                  </p>
+                </div>
+                <div className="text-left">
+                  <p className="text-[11px] text-slate-400">الرصيد المتاح</p>
+                  <p className="text-2xl sm:text-3xl font-black font-mono-tabular text-emerald-400 tracking-tight">
+                    {formatCurrency(acc.balance)}
+                  </p>
+                </div>
+              </div>
+              {latestTxs.length > 0 && (
+                <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
+                  <span className="text-slate-500">أحدث الحركات:</span>
+                  {latestTxs.map((tx) => (
+                    <span
+                      key={tx.id}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0B0F19] border border-slate-800"
+                    >
+                      <span>{tx.actorName}</span>
+                      <span
+                        className={`font-mono-tabular font-bold ${
+                          tx.direction === 'withdraw' ? 'text-amber-400' : 'text-emerald-400'
+                        }`}
+                      >
+                        {tx.direction === 'withdraw' ? '-' : '+'}
+                        {formatCurrency(tx.amount)}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   if (currentAgency === 'health') {
     return (
       <div className="space-y-5 sm:space-y-6">
@@ -108,6 +180,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </p>
           </div>
         </div>
+
+        {renderMinistryTreasuryStrip()}
 
         {/* 4 Health KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -283,6 +357,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
         )}
       </div>
+
+      {renderMinistryTreasuryStrip()}
 
       {/* 4 KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

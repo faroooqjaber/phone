@@ -6,7 +6,9 @@ import {
   Heart,
   ImagePlus,
   Link2,
+  MessageCircle,
   Plus,
+  Send,
   ShieldCheck,
   Trash2,
   Upload,
@@ -16,6 +18,7 @@ import {
 } from 'lucide-react';
 import {
   Citizen,
+  SocialComment,
   SocialFollow,
   SocialLike,
   SocialProfile,
@@ -37,6 +40,7 @@ interface PhoneTaghreedaAppProps {
   profiles: SocialProfile[];
   tweets: Tweet[];
   likes: SocialLike[];
+  comments: SocialComment[];
   follows: SocialFollow[];
   onBack: () => void;
   onSaveProfile: (
@@ -52,6 +56,8 @@ interface PhoneTaghreedaAppProps {
   onCreateTweet: (authorProfileId: string, content: string, imageUrl?: string) => string | null;
   onDeleteTweet: (tweetId: string) => void;
   onToggleLike: (tweetId: string, profileId: string) => void;
+  onCreateComment: (tweetId: string, authorProfileId: string, content: string) => string | null;
+  onDeleteComment: (commentId: string) => void;
   onToggleFollow: (followerProfileId: string, targetProfileId: string) => void;
   onAdminToggleVerify: (profileId: string, verified: boolean) => void;
 }
@@ -63,12 +69,15 @@ export const PhoneTaghreedaApp: React.FC<PhoneTaghreedaAppProps> = ({
   profiles,
   tweets,
   likes,
+  comments,
   follows,
   onBack,
   onSaveProfile,
   onCreateTweet,
   onDeleteTweet,
   onToggleLike,
+  onCreateComment,
+  onDeleteComment,
   onToggleFollow,
   onAdminToggleVerify,
 }) => {
@@ -98,6 +107,8 @@ export const PhoneTaghreedaApp: React.FC<PhoneTaghreedaAppProps> = ({
   // Feed & Navigation state
   const [feedTab, setFeedTab] = useState<'all' | 'following'>('all');
   const [viewingProfileId, setViewingProfileId] = useState<string | null>(null);
+  const [expandedTweetId, setExpandedTweetId] = useState<string | null>(null);
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
 
   // Compose modal state
   const [showCompose, setShowCompose] = useState(false);
@@ -166,6 +177,29 @@ export const PhoneTaghreedaApp: React.FC<PhoneTaghreedaAppProps> = ({
     setTweetImageUrl('');
     setShowCompose(false);
   };
+
+  const followingSet = useMemo(() => {
+    if (!myProfile) return new Set<string>();
+    return new Set(
+      follows.filter((f) => f.followerId === myProfile.id).map((f) => f.targetId)
+    );
+  }, [follows, myProfile]);
+
+  const viewingProfile = useMemo(
+    () => (viewingProfileId ? profiles.find((p) => p.id === viewingProfileId) ?? null : null),
+    [viewingProfileId, profiles]
+  );
+
+  const displayedTweets = useMemo(() => {
+    const sorted = [...tweets].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (viewingProfile) {
+      return sorted.filter((t) => t.authorId === viewingProfile.id);
+    }
+    if (feedTab === 'following' && myProfile) {
+      return sorted.filter((t) => t.authorId === myProfile.id || followingSet.has(t.authorId));
+    }
+    return sorted;
+  }, [tweets, viewingProfile, feedTab, myProfile, followingSet]);
 
   // First-time Onboarding or Edit Profile screen
   if (!myProfile || editingProfile) {
@@ -322,30 +356,14 @@ export const PhoneTaghreedaApp: React.FC<PhoneTaghreedaAppProps> = ({
     );
   }
 
-  const followingSet = new Set(
-    follows.filter((f) => f.followerId === myProfile.id).map((f) => f.targetId)
-  );
-
-  const viewingProfile = viewingProfileId
-    ? profiles.find((p) => p.id === viewingProfileId) ?? null
-    : null;
-
-  const displayedTweets = useMemo(() => {
-    const sorted = [...tweets].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    if (viewingProfile) {
-      return sorted.filter((t) => t.authorId === viewingProfile.id);
-    }
-    if (feedTab === 'following') {
-      return sorted.filter((t) => t.authorId === myProfile.id || followingSet.has(t.authorId));
-    }
-    return sorted;
-  }, [tweets, viewingProfile, feedTab, myProfile.id, followingSet]);
-
   const renderTweetCard = (tweet: Tweet) => {
     const author = profiles.find((p) => p.id === tweet.authorId);
     if (!author) return null;
     const tweetLikes = likes.filter((l) => l.targetId === tweet.id);
     const isLiked = tweetLikes.some((l) => l.userId === myProfile.id);
+    const tweetComments = comments.filter((c) => c.targetId === tweet.id);
+    const isCommentsOpen = expandedTweetId === tweet.id;
+    const draftText = commentDrafts[tweet.id] ?? '';
     const canDelete = isAdminSession || tweet.authorId === myProfile.id;
 
     return (
@@ -409,7 +427,7 @@ export const PhoneTaghreedaApp: React.FC<PhoneTaghreedaAppProps> = ({
           </div>
         )}
 
-        <div className="flex items-center justify-between pt-0.5 pr-1">
+        <div className="flex items-center gap-3 pt-0.5 pr-1">
           <button
             type="button"
             onClick={() => onToggleLike(tweet.id, myProfile.id)}
@@ -422,7 +440,128 @@ export const PhoneTaghreedaApp: React.FC<PhoneTaghreedaAppProps> = ({
             <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-rose-400' : ''}`} />
             <span className="font-mono-tabular">{tweetLikes.length}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setExpandedTweetId((prev) => (prev === tweet.id ? null : tweet.id))}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+              isCommentsOpen
+                ? 'bg-sky-500/15 text-sky-400'
+                : 'text-slate-400 hover:text-sky-400 hover:bg-sky-500/10'
+            }`}
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span className="font-mono-tabular">{tweetComments.length}</span>
+          </button>
         </div>
+
+        {isCommentsOpen && (
+          <div className="mt-2 pt-2.5 border-t border-slate-800/80 space-y-2.5">
+            {tweetComments.length === 0 ? (
+              <p className="text-[11px] text-slate-500 text-center py-1">
+                لا توجد تعليقات بعد. كن أول من يرد!
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
+                {tweetComments.map((comment) => {
+                  const commentAuthor = profiles.find((p) => p.id === comment.authorProfileId);
+                  const canDeleteComment =
+                    isAdminSession ||
+                    comment.authorProfileId === myProfile.id ||
+                    tweet.authorId === myProfile.id;
+                  return (
+                    <div
+                      key={comment.id}
+                      className="p-2.5 rounded-xl bg-[#0B0F19] border border-slate-800/80 flex items-start justify-between gap-2"
+                    >
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => commentAuthor && setViewingProfileId(commentAuthor.id)}
+                          className="shrink-0"
+                        >
+                          <AvatarBadge
+                            avatarUrl={commentAuthor?.avatarUrl ?? ''}
+                            name={commentAuthor?.displayName ?? 'مستخدم'}
+                            sizeClass="w-7 h-7"
+                            textClass="text-[10px]"
+                          />
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1 flex-wrap">
+                            <span className="text-[11px] font-bold text-white truncate">
+                              {commentAuthor?.displayName ?? 'مستخدم محذوف'}
+                            </span>
+                            {commentAuthor?.verified && (
+                              <BadgeCheck className="w-3 h-3 text-sky-400 shrink-0" />
+                            )}
+                            {commentAuthor && (
+                              <span
+                                className="text-[10px] font-mono-tabular text-slate-500"
+                                dir="ltr"
+                              >
+                                @{commentAuthor.username}
+                              </span>
+                            )}
+                            <span className="text-[10px] text-slate-500">
+                              · {formatRelativeTimeAr(comment.createdAt)}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-200 leading-relaxed break-words mt-0.5">
+                            {comment.content}
+                          </p>
+                        </div>
+                      </div>
+
+                      {canDeleteComment && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteComment(comment.id)}
+                          className="p-1 rounded-md text-slate-500 hover:text-red-400 hover:bg-red-500/10 shrink-0"
+                          title="حذف التعليق"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = draftText.trim();
+                if (!trimmed) return;
+                const err = onCreateComment(tweet.id, myProfile.id, trimmed);
+                if (!err) {
+                  setCommentDrafts((prev) => ({ ...prev, [tweet.id]: '' }));
+                }
+              }}
+              className="flex items-center gap-2"
+            >
+              <input
+                type="text"
+                maxLength={280}
+                value={draftText}
+                onChange={(e) =>
+                  setCommentDrafts((prev) => ({ ...prev, [tweet.id]: e.target.value }))
+                }
+                placeholder="اكتب رداً على التغريدة..."
+                className="flex-1 min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0B0F19] border border-slate-800 text-[11px] text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+              />
+              <button
+                type="submit"
+                disabled={!draftText.trim()}
+                className="min-h-[36px] px-3 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-white inline-flex items-center justify-center shrink-0"
+                aria-label="إرسال التعليق"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            </form>
+          </div>
+        )}
       </article>
     );
   };

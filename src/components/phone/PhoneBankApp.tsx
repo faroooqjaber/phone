@@ -10,7 +10,12 @@ import {
   CheckCircle2,
   ShieldCheck,
 } from 'lucide-react';
-import { BankTransaction, Citizen } from '../../types/mdt';
+import {
+  BankTransaction,
+  Citizen,
+  EntityAccount,
+  EntityTransaction,
+} from '../../types/mdt';
 import { formatCurrency, formatDateTime, getCitizenFullName } from '../../utils/mdtHelpers';
 
 interface PhoneBankAppProps {
@@ -18,6 +23,8 @@ interface PhoneBankAppProps {
   isAdminSession: boolean;
   citizens: Citizen[];
   transactions: BankTransaction[];
+  entityAccounts?: EntityAccount[];
+  entityTransactions?: EntityTransaction[];
   onBack: () => void;
   onTransfer: (recipientNationalId: string, amount: number, reason: string) => string | null;
   onAdminAdjustBalance: (
@@ -26,6 +33,16 @@ interface PhoneBankAppProps {
     reason: string
   ) => string | null;
   onAdminDisburseSalary: (amount: number, reason: string) => string | null;
+  onEntityDeposit?: (
+    entityAccountId: string,
+    amount: number,
+    reason: string
+  ) => Promise<string | null> | string | null;
+  onEntityWithdraw?: (
+    entityAccountId: string,
+    amount: number,
+    reason: string
+  ) => Promise<string | null> | string | null;
 }
 
 export const PhoneBankApp: React.FC<PhoneBankAppProps> = ({
@@ -33,10 +50,14 @@ export const PhoneBankApp: React.FC<PhoneBankAppProps> = ({
   isAdminSession,
   citizens,
   transactions,
+  entityAccounts = [],
+  entityTransactions = [],
   onBack,
   onTransfer,
   onAdminAdjustBalance,
   onAdminDisburseSalary,
+  onEntityDeposit,
+  onEntityWithdraw,
 }) => {
   const [recipientNatId, setRecipientNatId] = useState('');
   const [amount, setAmount] = useState('');
@@ -51,6 +72,30 @@ export const PhoneBankApp: React.FC<PhoneBankAppProps> = ({
   const [adminReason, setAdminReason] = useState('تعديل إداري من البنك المركزي');
   const [salaryAmount, setSalaryAmount] = useState('2500');
   const [salaryReason, setSalaryReason] = useState('راتب دوري للمواطنين');
+
+  // Entity account transfer states (per account)
+  const [entityAmounts, setEntityAmounts] = useState<Record<string, string>>({});
+  const [entityReasons, setEntityReasons] = useState<Record<string, string>>({});
+  const [entityStatusMsg, setEntityStatusMsg] = useState<{
+    accountId: string;
+    type: 'error' | 'success';
+    text: string;
+  } | null>(null);
+
+  const managedEntityAccounts = useMemo(() => {
+    if (isAdminSession || !currentCitizen) return [];
+    const myNatId = currentCitizen.nationalId.trim();
+    return entityAccounts
+      .map((acc) => {
+        const mgr = (acc.managers ?? []).find(
+          (m) =>
+            m.citizenId === currentCitizen.id ||
+            (m.nationalId && m.nationalId.trim() === myNatId)
+        );
+        return mgr ? { account: acc, manager: mgr } : null;
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  }, [entityAccounts, currentCitizen, isAdminSession]);
 
   const otherCitizens = useMemo(
     () => citizens.filter((c) => c.id !== currentCitizen?.id),
@@ -156,6 +201,204 @@ export const PhoneBankApp: React.FC<PhoneBankAppProps> = ({
                 </span>
               </div>
             </div>
+
+            {/* Managed Entity (Ministry / Gang) Accounts */}
+            {managedEntityAccounts.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <h3 className="text-xs font-extrabold text-white">
+                    الحسابات المفوّض بإدارتها ({managedEntityAccounts.length})
+                  </h3>
+                  <span className="text-[10px] text-slate-400">
+                    إيداع / سحب للحساب الشخصي فقط
+                  </span>
+                </div>
+
+                {managedEntityAccounts.map(({ account, manager }) => {
+                  const amtStr = entityAmounts[account.id] ?? '';
+                  const reasonStr = entityReasons[account.id] ?? '';
+                  const accTxs = entityTransactions
+                    .filter((t) => t.accountId === account.id)
+                    .slice(0, 4);
+                  const isGang = account.type === 'gang';
+
+                  const runEntityOp = async (dir: 'deposit' | 'withdraw') => {
+                    setEntityStatusMsg(null);
+                    const amt = Math.floor(Number(amtStr));
+                    if (!Number.isFinite(amt) || amt <= 0) {
+                      setEntityStatusMsg({
+                        accountId: account.id,
+                        type: 'error',
+                        text: 'أدخل مبلغاً صحيحاً أكبر من صفر.',
+                      });
+                      return;
+                    }
+                    const fn = dir === 'deposit' ? onEntityDeposit : onEntityWithdraw;
+                    const err = await fn?.(
+                      account.id,
+                      amt,
+                      reasonStr.trim() ||
+                        (dir === 'deposit'
+                          ? `إيداع من الحساب الشخصي إلى ${account.name}`
+                          : `سحب من ${account.name} إلى الحساب الشخصي`)
+                    );
+                    if (err) {
+                      setEntityStatusMsg({
+                        accountId: account.id,
+                        type: 'error',
+                        text: err,
+                      });
+                    } else {
+                      setEntityStatusMsg({
+                        accountId: account.id,
+                        type: 'success',
+                        text:
+                          dir === 'deposit'
+                            ? `تم إيداع ${formatCurrency(amt)} بنجاح.`
+                            : `تم سحب ${formatCurrency(amt)} لحسابك الشخصي.`,
+                      });
+                      setEntityAmounts((p) => ({ ...p, [account.id]: '' }));
+                      setEntityReasons((p) => ({ ...p, [account.id]: '' }));
+                    }
+                  };
+
+                  return (
+                    <div
+                      key={account.id}
+                      className={`p-4 rounded-2xl border space-y-3 ${
+                        isGang
+                          ? 'bg-gradient-to-br from-purple-950/40 via-[#111827] to-[#0B0F19] border-purple-500/35'
+                          : 'bg-gradient-to-br from-sky-950/40 via-[#111827] to-[#0B0F19] border-sky-500/35'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold mb-1 ${
+                              isGang
+                                ? 'bg-purple-500/20 text-purple-300'
+                                : 'bg-sky-500/20 text-sky-300'
+                            }`}
+                          >
+                            {isGang ? 'حساب عصابة' : 'حساب وزارة / جهة'}
+                          </span>
+                          <h4 className="text-xs font-extrabold text-white">{account.name}</h4>
+                          <p className="text-[10px] font-mono-tabular text-slate-400">
+                            {account.accountNumber}
+                          </p>
+                        </div>
+                        <div className="text-left">
+                          <p className="text-[10px] text-slate-400">الرصيد</p>
+                          <p className="text-lg font-black font-mono-tabular text-emerald-400">
+                            {formatCurrency(account.balance)}
+                          </p>
+                        </div>
+                      </div>
+
+                      {(manager.canDeposit || manager.canWithdraw) && (
+                        <div className="space-y-2 pt-2 border-t border-slate-800/80">
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              type="number"
+                              min={1}
+                              value={amtStr}
+                              onChange={(e) =>
+                                setEntityAmounts((p) => ({
+                                  ...p,
+                                  [account.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="المبلغ ($)"
+                              className="min-h-[38px] px-2.5 rounded-xl bg-[#0B0F19] border border-slate-800 text-xs font-mono-tabular text-white"
+                            />
+                            <input
+                              type="text"
+                              value={reasonStr}
+                              onChange={(e) =>
+                                setEntityReasons((p) => ({
+                                  ...p,
+                                  [account.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="السبب (اختياري)"
+                              className="min-h-[38px] px-2.5 rounded-xl bg-[#0B0F19] border border-slate-800 text-xs text-white"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            {manager.canDeposit && (
+                              <button
+                                type="button"
+                                onClick={() => runEntityOp('deposit')}
+                                className={`min-h-[38px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-[11px] font-extrabold text-white ${
+                                  !manager.canWithdraw ? 'col-span-2' : ''
+                                }`}
+                              >
+                                إيداع من حسابي
+                              </button>
+                            )}
+                            {manager.canWithdraw && (
+                              <button
+                                type="button"
+                                onClick={() => runEntityOp('withdraw')}
+                                className={`min-h-[38px] rounded-xl bg-amber-600 hover:bg-amber-500 text-[11px] font-extrabold text-white ${
+                                  !manager.canDeposit ? 'col-span-2' : ''
+                                }`}
+                              >
+                                سحب لحسابي الشخصي
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {entityStatusMsg && entityStatusMsg.accountId === account.id && (
+                        <p
+                          className={`text-[11px] px-2.5 py-1.5 rounded-lg border ${
+                            entityStatusMsg.type === 'error'
+                              ? 'bg-red-500/10 border-red-500/30 text-red-300'
+                              : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                          }`}
+                        >
+                          {entityStatusMsg.text}
+                        </p>
+                      )}
+
+                      {accTxs.length > 0 && (
+                        <div className="pt-2 border-t border-slate-800/80 space-y-1">
+                          <p className="text-[10px] font-bold text-slate-400">أحدث الحركات:</p>
+                          {accTxs.map((tx) => (
+                            <div
+                              key={tx.id}
+                              className="flex items-center justify-between text-[10px] text-slate-300"
+                            >
+                              <span className="truncate">
+                                {tx.direction === 'deposit'
+                                  ? 'إيداع'
+                                  : tx.direction === 'withdraw'
+                                    ? 'سحب'
+                                    : 'تعديل'}{' '}
+                                • {tx.actorName}
+                              </span>
+                              <span
+                                className={`font-mono-tabular font-bold shrink-0 ${
+                                  tx.direction === 'withdraw'
+                                    ? 'text-amber-400'
+                                    : 'text-emerald-400'
+                                }`}
+                              >
+                                {tx.direction === 'withdraw' ? '-' : '+'}
+                                {formatCurrency(tx.amount)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Transfer Money Form */}
             <form
@@ -378,6 +621,32 @@ export const PhoneBankApp: React.FC<PhoneBankAppProps> = ({
                 </div>
               )}
             </div>
+
+            {entityAccounts.length > 0 && (
+              <div className="p-3.5 rounded-2xl bg-[#111827] border border-slate-800 space-y-2.5">
+                <p className="text-xs font-bold text-white">
+                  حسابات الوزارات والعصابات ({entityAccounts.length})
+                </p>
+                <div className="space-y-2">
+                  {entityAccounts.map((acc) => (
+                    <div
+                      key={acc.id}
+                      className="p-2.5 rounded-xl bg-[#0B0F19] border border-slate-800 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">{acc.name}</p>
+                        <p className="text-[10px] font-mono-tabular text-slate-400">
+                          {acc.accountNumber} · {acc.managers.length} مدير
+                        </p>
+                      </div>
+                      <span className="text-xs font-black font-mono-tabular text-emerald-400 shrink-0">
+                        {formatCurrency(acc.balance)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

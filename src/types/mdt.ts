@@ -110,7 +110,7 @@ export type PhoneWallpaperId =
   | 'crimson-horizon'
   | 'cyber-violet';
 
-export type InstallableAppId = 'taghreeda' | 'tikbook' | 'mdt';
+export type InstallableAppId = 'taghreeda' | 'tikbook' | 'mdt' | 'gang_tablet';
 
 export interface Citizen {
   id: string;
@@ -232,10 +232,55 @@ export interface ChatMessage {
   receiverName: string;
   receiverNationalId: string;
   text: string;
+  replyToId?: string;
+  replyToSenderName?: string;
+  replyToText?: string;
+  isEdited?: boolean;
+  editedAt?: string;
+  reactions?: Record<string, string>;
   isDeleted?: boolean;
   deletedAt?: string;
   deletedBy?: string;
   createdAt: string;
+}
+
+export interface ChatGroup {
+  id: string;
+  name: string;
+  memberIds: string[];
+  createdByCitizenId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChatGroupMessage {
+  id: string;
+  groupId: string;
+  senderId: string;
+  senderName: string;
+  senderNationalId: string;
+  text: string;
+  replyToId?: string;
+  replyToSenderName?: string;
+  replyToText?: string;
+  isEdited?: boolean;
+  editedAt?: string;
+  reactions?: Record<string, string>;
+  isDeleted?: boolean;
+  deletedAt?: string;
+  deletedBy?: string;
+  createdAt: string;
+}
+
+export interface CitizenPresence {
+  id: string;
+  citizenId: string;
+  isOnline: boolean;
+  lastSeenAt: string;
+  typingTargetId: string;
+  typingTargetType: 'direct' | 'group' | '';
+  typingUpdatedAt: string;
+  updatedAt: string;
 }
 
 export type EmergencyReportAgency = 'police' | 'health';
@@ -307,12 +352,300 @@ export interface SocialFollow {
   createdAt: string;
 }
 
+export interface SocialComment {
+  id: string;
+  targetId: string; // tweet.id or tikbookVideo.id
+  authorProfileId: string;
+  content: string;
+  createdAt: string;
+}
+
 export interface TikbookVideo {
   id: string;
   authorId: string;
   caption: string;
   videoUrl: string;
   audioLabel?: string;
+  createdAt: string;
+}
+
+export type TikbookLiveCharacterId =
+  | 'classic_prisoner'
+  | 'masked'
+  | 'security'
+  | 'suit'
+  | 'broadcaster'
+  | 'fighter';
+
+export type TikbookLiveBackdropId =
+  | 'studio'
+  | 'courtroom'
+  | 'city_night'
+  | 'emergency'
+  | 'facility'
+  | 'vip_lounge';
+
+export type TikbookLiveGiftId = 'rose' | 'diamond' | 'crown' | 'lion' | 'whale' | 'castle';
+
+export interface TikbookLiveStream {
+  id: string;
+  broadcasterProfileId: string;
+  broadcasterOwnerId: string;
+  broadcasterOwnerType: 'citizen' | 'admin';
+  broadcasterName: string;
+  broadcasterUsername: string;
+  broadcasterNationalId: string;
+  title: string;
+  characterId: TikbookLiveCharacterId;
+  backdropId: TikbookLiveBackdropId;
+  status: 'live' | 'ended';
+  endedReason?: 'owner_ended' | 'admin_stopped';
+  currentSpeech: string;
+  currentSpeechAt: string;
+  likesCount: number;
+  giftsCount: number;
+  totalGiftsValue: number;
+  startedAt: string;
+  endedAt?: string;
+}
+
+export interface TikbookLiveMessage {
+  id: string;
+  streamId: string;
+  senderOwnerId: string;
+  senderName: string;
+  senderNationalId: string;
+  kind: 'chat' | 'gift' | 'system';
+  text: string;
+  giftId?: TikbookLiveGiftId;
+  giftName?: string;
+  giftAmount?: number;
+  createdAt: string;
+}
+
+export interface TikbookLiveSpeechLog {
+  id: string;
+  streamId: string;
+  streamTitle: string;
+  broadcasterOwnerId: string;
+  broadcasterName: string;
+  broadcasterNationalId: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface TikbookLiveGiftRecord {
+  id: string;
+  streamId: string;
+  streamTitle: string;
+  supporterCitizenId: string;
+  supporterName: string;
+  supporterNationalId: string;
+  broadcasterOwnerId: string;
+  broadcasterName: string;
+  broadcasterNationalId: string;
+  giftId: TikbookLiveGiftId;
+  giftName: string;
+  amount: number;
+  createdAt: string;
+}
+
+export interface TikbookLiveBan {
+  id: string;
+  ownerId: string;
+  nationalId: string;
+  displayName: string;
+  reason: string;
+  bannedBy: string;
+  createdAt: string;
+}
+
+// ==================== GANG TABLET & DARKNET TYPES ====================
+
+export interface Gang {
+  id: string;
+  name: string;
+  color: string; // Hex color like '#16a34a'
+  logoUrl: string;
+  secretCode: string;
+  createdAt: string;
+}
+
+export interface GangRankPermissions {
+  manageMembersAndRanks: boolean;
+  publishAnnouncements: boolean;
+  sendEmergencyAlerts: boolean;
+  postDarkWeb: boolean;
+  viewFinance: boolean;
+}
+
+export interface GangRank {
+  id: string;
+  gangId: string;
+  name: string;
+  order: number; // 1 = highest rank
+  permissions: GangRankPermissions;
+  createdAt: string;
+}
+
+export interface GangMember {
+  id: string;
+  gangId: string;
+  citizenId: string;
+  nationalId: string;
+  rankId: string;
+  joinedAt: string;
+}
+
+export interface GangMessage {
+  id: string;
+  gangId: string;
+  senderCitizenId: string;
+  senderName: string;
+  senderNationalId: string;
+  senderAvatarUrl?: string;
+  rankName: string;
+  text: string;
+  createdAt: string;
+}
+
+export type GangAnnouncementPriority = 'normal' | 'important' | 'urgent';
+
+export interface GangAnnouncement {
+  id: string;
+  gangId: string;
+  authorCitizenId: string;
+  authorName: string;
+  rankName: string;
+  title: string;
+  content: string;
+  isUrgent: boolean;
+  priority?: GangAnnouncementPriority;
+  isSupervisorBroadcast?: boolean;
+  authorNationalId?: string;
+  broadcastBatchId?: string;
+  createdAt: string;
+}
+
+export interface GangSupervisor {
+  id: string;
+  citizenId: string;
+  nationalId: string;
+  citizenName: string;
+  assignedGangIds: string[];
+  active: boolean;
+  notes?: string;
+  assignedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GangBroadcastLog {
+  id: string;
+  supervisorId: string;
+  supervisorCitizenId: string;
+  supervisorNationalId: string;
+  supervisorName: string;
+  title?: string;
+  content: string;
+  priority: GangAnnouncementPriority;
+  targetMode: 'all_assigned' | 'selected';
+  targetGangIds: string[];
+  targetGangNames: string[];
+  createdAt: string;
+}
+
+export type TurfShapeType = 'circle' | 'rect' | 'polygon';
+
+export interface TurfPoint {
+  x: number; // Percentage 0..100 across map width
+  y: number; // Percentage 0..100 across map height
+}
+
+export interface TurfZone {
+  id: string;
+  gangId: string;
+  name: string;
+  notes: string;
+  shapeType: TurfShapeType;
+  points: TurfPoint[]; // [center] for circle, [p1, p2] for rect, [p1..pn] for polygon
+  radius?: number; // Percentage 0..100 (relative to map width) for circle
+  createdBy: string;
+  createdAt: string;
+}
+
+export type DarkWebCategory = 'تهديد' | 'صفقة' | 'رسالة';
+export type DarkWebIdentityMode = 'gang' | 'anonymous';
+
+export interface DarkWebPost {
+  id: string;
+  gangId: string;
+  authorCitizenId: string;
+  authorGangName: string;
+  authorGangColor: string;
+  authorGangLogoUrl?: string;
+  identityMode: DarkWebIdentityMode;
+  category: DarkWebCategory;
+  content: string;
+  createdAt: string;
+}
+
+export interface DarkWebComment {
+  id: string;
+  postId: string;
+  gangId: string;
+  authorCitizenId: string;
+  authorGangName: string;
+  authorGangColor: string;
+  identityMode: DarkWebIdentityMode;
+  content: string;
+  createdAt: string;
+}
+
+export interface DarkWebReaction {
+  id: string;
+  postId: string;
+  userId: string; // citizenId or admin accountId
+  emoji: string;
+  createdAt: string;
+}
+
+// ==================== ENTITY & GANG FINANCIAL ACCOUNTS ====================
+
+export type EntityAccountType = 'ministry' | 'gang';
+export type EntityLinkedAgency = 'police' | 'justice' | 'health' | 'custom';
+
+export interface EntityAccountManager {
+  citizenId: string;
+  nationalId: string;
+  canDeposit: boolean;
+  canWithdraw: boolean;
+}
+
+export interface EntityAccount {
+  id: string;
+  name: string;
+  accountNumber: string;
+  type: EntityAccountType;
+  linkedAgency?: EntityLinkedAgency;
+  linkedGangId?: string;
+  balance: number;
+  managers: EntityAccountManager[];
+  createdAt: string;
+}
+
+export type EntityTransactionDirection = 'deposit' | 'withdraw' | 'admin_adjust';
+
+export interface EntityTransaction {
+  id: string;
+  accountId: string;
+  accountName: string;
+  direction: EntityTransactionDirection;
+  amount: number;
+  actorCitizenId: string;
+  actorName: string;
+  actorNationalId: string;
+  reason: string;
   createdAt: string;
 }
 
@@ -347,16 +680,40 @@ export interface MDTDatabase {
   logs: OperationLog[];
   bankTransactions: BankTransaction[];
   messages: ChatMessage[];
+  chatGroups: ChatGroup[];
+  chatGroupMessages: ChatGroupMessage[];
+  chatPresence: CitizenPresence[];
   emergencyReports: EmergencyReport[];
   healthReports: HealthReport[];
   taghreedaProfiles: SocialProfile[];
   tweets: Tweet[];
   tweetLikes: SocialLike[];
+  tweetComments: SocialComment[];
   taghreedaFollows: SocialFollow[];
   tikbookProfiles: SocialProfile[];
   tikbookVideos: TikbookVideo[];
   tikbookLikes: SocialLike[];
+  tikbookComments: SocialComment[];
+  tikbookCommentLikes: SocialLike[];
   tikbookFollows: SocialFollow[];
+  tikbookLiveStreams: TikbookLiveStream[];
+  tikbookLiveMessages: TikbookLiveMessage[];
+  tikbookLiveSpeechLogs: TikbookLiveSpeechLog[];
+  tikbookLiveGiftRecords: TikbookLiveGiftRecord[];
+  tikbookLiveBans: TikbookLiveBan[];
+  gangs: Gang[];
+  gangRanks: GangRank[];
+  gangMembers: GangMember[];
+  gangMessages: GangMessage[];
+  gangAnnouncements: GangAnnouncement[];
+  gangSupervisors: GangSupervisor[];
+  gangBroadcastLogs: GangBroadcastLog[];
+  turfZones: TurfZone[];
+  darkWebPosts: DarkWebPost[];
+  darkWebComments: DarkWebComment[];
+  darkWebReactions: DarkWebReaction[];
+  entityAccounts: EntityAccount[];
+  entityTransactions: EntityTransaction[];
 }
 
 export interface ToastMessage {
@@ -386,4 +743,5 @@ export type PhoneAppId =
   | 'identity'
   | 'taghreeda'
   | 'tikbook'
+  | 'gang_tablet'
   | 'settings';
