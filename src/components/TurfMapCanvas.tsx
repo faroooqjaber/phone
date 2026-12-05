@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { Gang, TurfPoint, TurfShapeType, TurfZone } from '../types/mdt';
 
-export const CITY_MAP_IMAGE_URL = '/assets/aistudio/______7abc7c49.png';
+export const CITY_MAP_IMAGE_URL = `${import.meta.env.BASE_URL}assets/aistudio/city-map.png`;
 
 interface TurfMapCanvasProps {
   gangs: Gang[];
