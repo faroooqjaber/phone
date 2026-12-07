@@ -1,33 +1,28 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
-  Clapperboard,
-  Feather,
-  IdCard,
-  Landmark,
   LogOut,
-  MessageSquare,
-  Settings,
-  Settings2,
-  ShieldCheck,
-  Siren,
-  Skull,
-  Store,
+  Minus,
+  Pencil,
 } from 'lucide-react';
 import {
   Citizen,
   GangSupervisor,
   InstallableAppId,
   PhoneAppId,
+  PhoneLanguage,
   PhoneSession,
+  PhoneThemeMode,
   PhoneWallpaperId,
   UserAccount,
 } from '../../types/mdt';
 import { formatCurrency, getCitizenFullName } from '../../utils/mdtHelpers';
-import { getWallpaperClass } from '../../utils/phoneThemes';
+import { getPhoneCopy } from '../../utils/phoneI18n';
+import { getWallpaperClass, getWallpaperImageUrl } from '../../utils/phoneThemes';
 import { AvatarBadge } from './AvatarBadge';
-import { CityEmblem } from '../CityEmblem';
+import { IosAppIcon } from './IosAppIcons';
 
 interface PhoneHomeScreenProps {
   cityName: string;
@@ -36,18 +31,23 @@ interface PhoneHomeScreenProps {
   adminAccount: UserAccount | null;
   avatarUrl?: string;
   wallpaperId?: PhoneWallpaperId;
+  theme?: PhoneThemeMode;
+  language?: PhoneLanguage;
   installedApps: InstallableAppId[];
   mdtInstalled: boolean;
   openReportsCount: number;
+  unreadMessagesCount?: number;
   activeGangSupervisor?: GangSupervisor | null;
   assignedSupervisorGangsCount?: number;
   onOpenApp: (app: PhoneAppId) => void;
   onOpenMdtTablet: () => void;
   onOpenGangSupervisorPortal?: () => void;
+  onUninstallApp?: (appId: InstallableAppId) => void;
   onLogout: () => void;
 }
 
-const APPS_PER_PAGE = 6; // 3x2 clean grid per page without vertical scroll
+const APPS_PER_PAGE = 16; // 4x4 true iPhone grid above Dock
+const REMOVABLE_IDS = new Set<InstallableAppId>(['taghreeda', 'tikbook', 'mdt', 'gang_tablet']);
 
 export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
   cityName,
@@ -56,151 +56,109 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
   adminAccount,
   avatarUrl,
   wallpaperId,
+  theme = 'dark',
+  language = 'ar',
   installedApps,
   mdtInstalled,
   openReportsCount,
+  unreadMessagesCount = 0,
   activeGangSupervisor,
   assignedSupervisorGangsCount = 0,
   onOpenApp,
   onOpenMdtTablet,
   onOpenGangSupervisorPortal,
+  onUninstallApp,
   onLogout,
 }) => {
+  const copy = getPhoneCopy(language);
   const isAdminSession = session.kind === 'admin';
+  const isDark = theme === 'dark';
   const displayName = isAdminSession
-    ? adminAccount?.fullName ?? 'المسؤول العام'
+    ? adminAccount?.fullName ?? (language === 'en' ? 'System Admin' : 'المسؤول العام')
     : getCitizenFullName(citizen);
+
+  const wallpaperImg = getWallpaperImageUrl(wallpaperId);
 
   const hasTaghreeda = isAdminSession || installedApps.includes('taghreeda');
   const hasTikbook = isAdminSession || installedApps.includes('tikbook');
-  const hasMdt = isAdminSession || mdtInstalled || installedApps.includes('mdt');
+  const hasMdt = !isAdminSession && (mdtInstalled || installedApps.includes('mdt'));
   const hasGangTablet = isAdminSession || installedApps.includes('gang_tablet');
   const isActiveGangSupervisor = Boolean(
     !isAdminSession && activeGangSupervisor?.active && onOpenGangSupervisorPortal
   );
 
-  const visibleApps = useMemo(() => {
+  const [editMode, setEditMode] = useState(false);
+  const [confirmRemoveApp, setConfirmRemoveApp] = useState<{
+    id: InstallableAppId;
+    label: string;
+  } | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+
+  const gridApps = useMemo(() => {
     const list: {
       id: PhoneAppId | 'mdt' | 'gang_supervisor';
+      installableId?: InstallableAppId;
       label: string;
-      subtitle: string;
-      icon: React.ReactNode;
-      gradient: string;
       badge?: number;
       visible: boolean;
       onClick: () => void;
     }[] = [
       {
-        id: 'bank',
-        label: 'البنك',
-        subtitle: 'التحويل والرصيد',
-        icon: <Landmark className="w-7 h-7 text-white" />,
-        gradient: 'from-emerald-500 to-teal-700',
-        visible: true,
-        onClick: () => onOpenApp('bank'),
-      },
-      {
-        id: 'messages',
-        label: 'المحادثات',
-        subtitle: 'الرسائل الفورية',
-        icon: <MessageSquare className="w-7 h-7 text-white" />,
-        gradient: 'from-sky-500 to-blue-700',
-        visible: !isAdminSession || Boolean(citizen),
-        onClick: () => onOpenApp('messages'),
+        id: 'admin_app',
+        label: copy.appNames.admin_app,
+        visible: isAdminSession,
+        onClick: () => onOpenApp('admin_app'),
       },
       {
         id: 'reports',
-        label: 'الطوارئ 911',
-        subtitle: 'الشرطة والصحة',
-        icon: <Siren className="w-7 h-7 text-white" />,
-        gradient: 'from-rose-500 to-red-700',
+        label: copy.appNames.reports,
         badge: openReportsCount > 0 ? openReportsCount : undefined,
         visible: true,
         onClick: () => onOpenApp('reports'),
       },
       {
-        id: 'store',
-        label: 'المتجر',
-        subtitle: 'تطبيقات المدينة',
-        icon: <Store className="w-7 h-7 text-white" />,
-        gradient: 'from-indigo-500 to-violet-700',
-        visible: true,
-        onClick: () => onOpenApp('store'),
-      },
-      {
         id: 'identity',
-        label: 'الهوية الرقمية',
-        subtitle: 'الملف والتقارير',
-        icon: <IdCard className="w-7 h-7 text-white" />,
-        gradient: 'from-amber-500 to-orange-700',
+        label: copy.appNames.identity,
         visible: !isAdminSession || Boolean(citizen),
         onClick: () => onOpenApp('identity'),
       },
       {
-        id: 'settings',
-        label: 'الإعدادات',
-        subtitle: 'الخلفيات والصورة',
-        icon: <Settings className="w-7 h-7 text-white" />,
-        gradient: 'from-slate-600 to-slate-800',
+        id: 'store',
+        label: copy.appNames.store,
         visible: true,
-        onClick: () => onOpenApp('settings'),
+        onClick: () => onOpenApp('store'),
       },
       {
         id: 'taghreeda',
-        label: 'تغريدة',
-        subtitle: 'تدوين وتواصل',
-        icon: <Feather className="w-7 h-7 text-white" />,
-        gradient: 'from-sky-400 to-blue-600',
+        installableId: 'taghreeda',
+        label: copy.appNames.taghreeda,
         visible: hasTaghreeda,
         onClick: () => onOpenApp('taghreeda'),
       },
       {
         id: 'tikbook',
-        label: 'التيك بوك',
-        subtitle: 'مقاطع وبث مباشر',
-        icon: <Clapperboard className="w-7 h-7 text-white" />,
-        gradient: 'from-pink-600 via-rose-600 to-purple-700',
+        installableId: 'tikbook',
+        label: copy.appNames.tikbook,
         visible: hasTikbook,
         onClick: () => onOpenApp('tikbook'),
       },
       {
         id: 'mdt',
-        label: 'MDT',
-        subtitle: 'النظام الحكومي',
-        icon: (
-          <div className="relative flex items-center justify-center">
-            <CityEmblem variant="mdt" size={46} />
-            {isAdminSession && (
-              <span
-                className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-violet-600 border border-[#0B0F19] flex items-center justify-center"
-                title="صلاحية Admin"
-              >
-                <Settings2 className="w-2 h-2 text-white" />
-              </span>
-            )}
-          </div>
-        ),
-        gradient: isAdminSession
-          ? 'from-[#1e1b4b] via-[#0f172a] to-[#090d16] ring-1 ring-amber-400/35'
-          : 'from-[#1e293b] via-[#0f172a] to-[#060b16] ring-1 ring-amber-400/30',
+        installableId: 'mdt',
+        label: copy.appNames.mdt,
         visible: hasMdt,
         onClick: onOpenMdtTablet,
       },
       {
         id: 'gang_tablet',
-        label: 'تابلت العصابات',
-        subtitle: 'DarkNet & النفوذ',
-        icon: <Skull className="w-7 h-7 text-purple-300" />,
-        gradient: 'from-purple-900 via-[#1a0b2e] to-black ring-1 ring-purple-500/40',
+        installableId: 'gang_tablet',
+        label: copy.appNames.gang_tablet,
         visible: hasGangTablet,
         onClick: () => onOpenApp('gang_tablet'),
       },
       {
         id: 'gang_supervisor',
-        label: 'مسؤول العصابات',
-        subtitle: 'إشراف وتعميمات',
-        icon: <ShieldCheck className="w-7 h-7 text-amber-200" />,
-        gradient: 'from-amber-700 via-orange-950 to-black ring-1 ring-amber-400/50',
+        label: copy.appNames.gang_supervisor,
         badge: assignedSupervisorGangsCount > 0 ? assignedSupervisorGangsCount : undefined,
         visible: isActiveGangSupervisor,
         onClick: () => onOpenGangSupervisorPortal?.(),
@@ -210,6 +168,7 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
   }, [
     assignedSupervisorGangsCount,
     citizen,
+    copy.appNames,
     hasGangTablet,
     hasMdt,
     hasTaghreeda,
@@ -222,13 +181,51 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
     openReportsCount,
   ]);
 
+  // Fixed iOS Bottom Dock (4 core built-in apps)
+  const dockApps = useMemo(() => {
+    const list: {
+      id: PhoneAppId;
+      label: string;
+      badge?: number;
+      visible: boolean;
+      onClick: () => void;
+    }[] = [
+      {
+        id: 'bank',
+        label: copy.appNames.bank,
+        visible: true,
+        onClick: () => onOpenApp('bank'),
+      },
+      {
+        id: 'messages',
+        label: copy.appNames.messages,
+        badge: unreadMessagesCount > 0 ? unreadMessagesCount : undefined,
+        visible: !isAdminSession || Boolean(citizen),
+        onClick: () => onOpenApp('messages'),
+      },
+      {
+        id: 'maps',
+        label: copy.appNames.maps,
+        visible: true,
+        onClick: () => onOpenApp('maps'),
+      },
+      {
+        id: 'settings',
+        label: copy.appNames.settings,
+        visible: true,
+        onClick: () => onOpenApp('settings'),
+      },
+    ];
+    return list.filter((a) => a.visible);
+  }, [citizen, copy.appNames, isAdminSession, onOpenApp, unreadMessagesCount]);
+
   const pages = useMemo(() => {
-    const chunked: typeof visibleApps[] = [];
-    for (let i = 0; i < visibleApps.length; i += APPS_PER_PAGE) {
-      chunked.push(visibleApps.slice(i, i + APPS_PER_PAGE));
+    const chunked: typeof gridApps[] = [];
+    for (let i = 0; i < gridApps.length; i += APPS_PER_PAGE) {
+      chunked.push(gridApps.slice(i, i + APPS_PER_PAGE));
     }
     return chunked.length > 0 ? chunked : [[]];
-  }, [visibleApps]);
+  }, [gridApps]);
 
   const [currentPage, setCurrentPage] = useState(0);
   const [dragOffsetPx, setDragOffsetPx] = useState(0);
@@ -245,12 +242,31 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
     }
   }, [currentPage, pages.length]);
 
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    };
+  }, []);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const startLongPress = () => {
+    if (isAdminSession || !onUninstallApp) return;
+    clearLongPress();
+    longPressTimerRef.current = window.setTimeout(() => {
+      setEditMode(true);
+    }, 550);
+  };
+
   const goToPage = (nextPage: number) => {
     setCurrentPage(Math.max(0, Math.min(pages.length - 1, nextPage)));
   };
 
-  // Drag/swipe in LTR track space:
-  // Dragging left (dx < 0) advances to next page (page + 1); dragging right (dx > 0) returns to prev page (page - 1).
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (pages.length <= 1) return;
     pointerStartRef.current = { x: e.clientX, y: e.clientY, active: true, moved: false };
@@ -261,12 +277,14 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
     const dx = e.clientX - pointerStartRef.current.x;
     const dy = e.clientY - pointerStartRef.current.y;
     if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+      clearLongPress();
       pointerStartRef.current.moved = true;
       setDragOffsetPx(Math.max(-140, Math.min(140, dx)));
     }
   };
 
   const handlePointerUp = () => {
+    clearLongPress();
     if (!pointerStartRef.current.active) return;
     const finalDx = dragOffsetPx;
     pointerStartRef.current.active = false;
@@ -280,73 +298,102 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
 
   return (
     <div
-      className={`flex-1 flex flex-col justify-between overflow-hidden px-4 pt-4 pb-3 ${getWallpaperClass(
+      className={`flex-1 flex flex-col justify-between overflow-hidden px-3.5 pt-2.5 pb-2 relative ${getWallpaperClass(
         wallpaperId
       )}`}
     >
-      {/* Top Citizen / Admin Summary Widget */}
-      <div className="p-3.5 rounded-2xl bg-[#111827]/85 backdrop-blur-md border border-white/10 shadow-lg space-y-2.5 shrink-0">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+      {/* Photorealistic Full-Bleed Wallpaper */}
+      {wallpaperImg && (
+        <img
+          src={wallpaperImg}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+        />
+      )}
+      <div
+        className={`absolute inset-0 pointer-events-none ${
+          isDark
+            ? 'bg-gradient-to-b from-black/25 via-transparent to-black/45'
+            : 'bg-gradient-to-b from-white/10 via-transparent to-black/20'
+        }`}
+      />
+
+      {/* Slim iOS Top Capsule Bar (Minimal, Clutter-Free) */}
+      <div className="relative z-10 space-y-2 shrink-0">
+        <div
+          className={`px-3 py-2 rounded-[22px] backdrop-blur-2xl border shadow-md flex items-center justify-between gap-2 ${
+            isDark
+              ? 'bg-black/38 border-white/15 text-white'
+              : 'bg-white/65 border-white/75 text-slate-900'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
             <AvatarBadge
               avatarUrl={avatarUrl}
               name={displayName}
-              sizeClass="w-11 h-11"
-              textClass="text-xs"
+              sizeClass="w-8 h-8"
+              textClass="text-[11px]"
             />
             <div className="min-w-0">
-              <p className="text-[11px] text-slate-400 truncate">{cityName}</p>
-              <h2 className="text-sm font-bold text-white truncate mt-0.5">{displayName}</h2>
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-xs font-bold truncate leading-tight">{displayName}</h2>
+                {!isAdminSession && citizen && (
+                  <span
+                    className={`text-[10px] font-mono-tabular font-semibold opacity-70 shrink-0`}
+                  >
+                    #{citizen.nationalId}
+                  </span>
+                )}
+              </div>
+              {citizen && !isAdminSession ? (
+                <p className="text-[11px] font-mono-tabular font-extrabold text-emerald-400 leading-tight mt-0.5">
+                  {formatCurrency(citizen.balance ?? 0)}
+                </p>
+              ) : (
+                <p className="text-[10px] opacity-65 truncate">{cityName}</p>
+              )}
             </div>
           </div>
+
           <div className="flex items-center gap-1.5 shrink-0">
-            {isAdminSession ? (
-              <span className="px-2.5 py-0.5 rounded-md bg-violet-500/15 border border-violet-500/40 text-[11px] font-bold text-violet-300">
-                Admin
-              </span>
-            ) : (
-              citizen && (
-                <span className="px-2.5 py-0.5 rounded-md bg-blue-500/15 border border-blue-500/30 text-xs font-mono-tabular font-bold text-blue-300">
-                  #{citizen.nationalId}
-                </span>
-              )
+            {!isAdminSession && onUninstallApp && (
+              <button
+                type="button"
+                onClick={() => setEditMode((v) => !v)}
+                className={`px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${
+                  editMode
+                    ? 'bg-blue-500 text-white shadow'
+                    : isDark
+                    ? 'bg-white/12 text-white/90 hover:bg-white/20'
+                    : 'bg-black/10 text-slate-800 hover:bg-black/15'
+                }`}
+              >
+                {editMode ? <Check className="w-3 h-3" /> : <Pencil className="w-2.5 h-2.5" />}
+                <span>{editMode ? copy.doneEdit : copy.editHome}</span>
+              </button>
             )}
+
             <button
               type="button"
               onClick={onLogout}
-              className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-slate-300 hover:text-white transition-colors"
-              title="قفل الهاتف"
-              aria-label="قفل الهاتف"
+              className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
+                isDark
+                  ? 'bg-white/12 hover:bg-white/22 text-white/85'
+                  : 'bg-black/10 hover:bg-black/15 text-slate-700'
+              }`}
+              title={copy.logout}
+              aria-label={copy.logout}
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
-
-        {citizen && !isAdminSession && (
-          <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs">
-            <span className="text-slate-400">الرصيد البنكي</span>
-            <span className="font-mono-tabular text-base font-bold text-emerald-400">
-              {formatCurrency(citizen.balance ?? 0)}
-            </span>
-          </div>
-        )}
-
-        {isAdminSession && (
-          <button
-            type="button"
-            onClick={onOpenMdtTablet}
-            className="w-full min-h-[40px] rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white transition-colors flex items-center justify-center gap-2"
-          >
-            <Settings2 className="w-4 h-4" />
-            <span>فتح التابلت الحكومي (لوحة Admin)</span>
-          </button>
-        )}
       </div>
 
-      {/* Horizontal Swipeable App Pages (No Vertical Scrolling) */}
+      {/* Authentic 4-Column iPhone App Grid */}
       <div
-        className="flex-1 min-h-0 flex flex-col justify-center overflow-hidden select-none touch-pan-y"
+        className="relative z-10 flex-1 min-h-0 flex flex-col justify-start pt-4 overflow-hidden select-none touch-pan-y"
         dir="ltr"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -362,67 +409,100 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
           {pages.map((pageApps, pageIdx) => (
             <div
               key={`home-page-${pageIdx}`}
-              dir="rtl"
-              className="w-full shrink-0 grid grid-cols-3 gap-x-3 gap-y-5 px-1 py-2 content-start"
+              dir={language === 'ar' ? 'rtl' : 'ltr'}
+              className="w-full shrink-0 grid grid-cols-4 gap-x-2.5 gap-y-4 px-1 content-start"
             >
-              {pageApps.map((app) => (
-                <button
-                  key={app.id}
-                  type="button"
-                  onClick={() => {
-                    if (pointerStartRef.current.moved) return;
-                    app.onClick();
-                  }}
-                  className="flex flex-col items-center gap-1.5 group focus:outline-none"
-                >
-                  <div className="relative">
-                    <div
-                      className={`w-16 h-16 rounded-2xl bg-gradient-to-br ${app.gradient} flex items-center justify-center shadow-lg border border-white/15 group-hover:scale-105 group-active:scale-95 transition-transform`}
-                    >
-                      {app.icon}
+              {pageApps.map((app) => {
+                const removable =
+                  !isAdminSession &&
+                  app.installableId !== undefined &&
+                  REMOVABLE_IDS.has(app.installableId) &&
+                  Boolean(onUninstallApp);
+                const isJiggling = editMode && removable;
+
+                return (
+                  <div
+                    key={app.id}
+                    className={`flex flex-col items-center gap-1.5 relative ${
+                      isJiggling ? 'animate-ios-jiggle' : ''
+                    }`}
+                  >
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onPointerDown={startLongPress}
+                        onPointerUp={clearLongPress}
+                        onPointerLeave={clearLongPress}
+                        onClick={() => {
+                          if (pointerStartRef.current.moved) return;
+                          if (editMode) return;
+                          app.onClick();
+                        }}
+                        className="group focus:outline-none active:scale-90 transition-transform"
+                      >
+                        <IosAppIcon appId={app.id} size="md" />
+                      </button>
+
+                      {/* Remove (-) Badge during iOS Edit Mode */}
+                      {editMode && removable && app.installableId && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmRemoveApp({
+                              id: app.installableId!,
+                              label: app.label,
+                            });
+                          }}
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-200 hover:bg-rose-500 text-slate-900 hover:text-white border border-black/20 shadow-md flex items-center justify-center z-20 transition-colors"
+                          aria-label={`Remove ${app.label}`}
+                        >
+                          <Minus className="w-3 h-3 stroke-[3]" />
+                        </button>
+                      )}
+
+                      {/* iOS Red Badge */}
+                      {!editMode && app.badge !== undefined && (
+                        <span className="absolute -top-1.5 -left-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF3B30] text-[10px] font-mono-tabular font-bold text-white flex items-center justify-center shadow-md">
+                          {app.badge}
+                        </span>
+                      )}
                     </div>
-                    {app.badge !== undefined && (
-                      <span className="absolute -top-1.5 -left-1.5 min-w-[20px] h-5 px-1 rounded-full bg-red-600 border-2 border-[#0B0F19] text-[10px] font-mono-tabular font-bold text-white flex items-center justify-center">
-                        {app.badge}
-                      </span>
-                    )}
+
+                    <span className="text-[11px] font-semibold text-white leading-tight text-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] whitespace-nowrap max-w-[78px] truncate">
+                      {app.label}
+                    </span>
                   </div>
-                  <span className="text-xs font-bold text-white leading-tight text-center drop-shadow whitespace-nowrap">
-                    {app.label}
-                  </span>
-                  <span className="text-[10px] text-slate-300/90 leading-tight text-center line-clamp-1">
-                    {app.subtitle}
-                  </span>
-                </button>
-              ))}
+                );
+              })}
             </div>
           ))}
         </div>
       </div>
 
-      {/* Bottom Pagination Dots + Store Prompt */}
-      <div className="shrink-0 space-y-2.5 pt-1">
+      {/* Pagination Dots + Translucent iOS Bottom Dock */}
+      <div className="relative z-10 shrink-0 space-y-2">
         {pages.length > 1 && (
-          <div className="flex items-center justify-center gap-2.5" dir="ltr">
+          <div className="flex items-center justify-center gap-2" dir="ltr">
             <button
               type="button"
               onClick={() => goToPage(currentPage - 1)}
               disabled={currentPage === 0}
-              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-30 flex items-center justify-center text-white transition-colors"
-              aria-label="الصفحة السابقة"
+              className="w-6 h-6 rounded-full bg-black/25 text-white disabled:opacity-30 flex items-center justify-center"
+              aria-label="Prev"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-3.5 h-3.5" />
             </button>
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/30 backdrop-blur-sm border border-white/10">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/30 backdrop-blur-md">
               {pages.map((_, idx) => (
                 <button
                   key={`dot-${idx}`}
                   type="button"
                   onClick={() => goToPage(idx)}
-                  aria-label={`صفحة ${idx + 1}`}
-                  className={`h-2 rounded-full transition-all ${
-                    currentPage === idx ? 'w-5 bg-white' : 'w-2 bg-white/35 hover:bg-white/60'
+                  className={`h-1.5 rounded-full transition-all ${
+                    currentPage === idx ? 'w-4 bg-white' : 'w-1.5 bg-white/40'
                   }`}
+                  aria-label={`Page ${idx + 1}`}
                 />
               ))}
             </div>
@@ -430,28 +510,92 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
               type="button"
               onClick={() => goToPage(currentPage + 1)}
               disabled={currentPage >= pages.length - 1}
-              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-30 flex items-center justify-center text-white transition-colors"
-              aria-label="الصفحة التالية"
+              className="w-6 h-6 rounded-full bg-black/25 text-white disabled:opacity-30 flex items-center justify-center"
+              aria-label="Next"
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
-        {!isAdminSession && (!hasTaghreeda || !hasTikbook || !hasMdt || !hasGangTablet) && (
-          <div className="px-3 py-2 rounded-xl bg-[#111827]/80 backdrop-blur-sm border border-white/10 text-[11px] text-slate-300 text-center leading-relaxed">
-            ثبّت تطبيقات المدينة الإضافية من{' '}
+        {/* Authentic Frosted iOS Dock */}
+        <div
+          className={`px-3 py-2.5 rounded-[28px] backdrop-blur-2xl border flex items-center justify-around shadow-2xl ${
+            isDark
+              ? 'bg-white/14 border-white/18'
+              : 'bg-white/55 border-white/75'
+          }`}
+        >
+          {dockApps.map((app) => (
             <button
+              key={`dock-${app.id}`}
               type="button"
-              onClick={() => onOpenApp('store')}
-              className="text-indigo-300 font-bold hover:underline"
+              onClick={() => {
+                if (editMode) setEditMode(false);
+                app.onClick();
+              }}
+              className="relative group active:scale-90 transition-transform focus:outline-none"
+              title={app.label}
+              aria-label={app.label}
             >
-              المتجر
+              <IosAppIcon appId={app.id} size="md" />
+              {app.badge !== undefined && (
+                <span className="absolute -top-1.5 -left-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF3B30] text-[10px] font-mono-tabular font-bold text-white flex items-center justify-center shadow-md">
+                  {app.badge}
+                </span>
+              )}
             </button>
-            .
-          </div>
-        )}
+          ))}
+        </div>
       </div>
+
+      {/* iOS In-App Remove Confirmation Dialog */}
+      {confirmRemoveApp && (
+        <div
+          className="absolute inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-6"
+          onClick={() => setConfirmRemoveApp(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-[290px] rounded-3xl border overflow-hidden shadow-2xl text-center ${
+              isDark
+                ? 'bg-[#1C1C1E] border-white/15 text-white'
+                : 'bg-white border-slate-200 text-slate-900'
+            }`}
+          >
+            <div className="p-5 space-y-1.5">
+              <h3 className="text-sm font-bold">{copy.removeAppConfirmTitle}</h3>
+              <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                {copy.removeAppConfirmDesc(confirmRemoveApp.label)}
+              </p>
+            </div>
+            <div
+              className={`grid grid-cols-2 border-t text-xs font-bold ${
+                isDark ? 'border-white/10 divide-white/10' : 'border-slate-200 divide-slate-200'
+              } divide-x divide-x-reverse`}
+            >
+              <button
+                type="button"
+                onClick={() => setConfirmRemoveApp(null)}
+                className="py-3 hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                {copy.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUninstallApp?.(confirmRemoveApp.id);
+                  setConfirmRemoveApp(null);
+                  setEditMode(false);
+                }}
+                className="py-3 text-rose-500 hover:bg-rose-500/10"
+              >
+                {copy.remove}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

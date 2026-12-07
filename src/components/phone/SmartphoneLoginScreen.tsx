@@ -8,7 +8,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 
-import { getWallpaperClass } from '../../utils/phoneThemes';
+import { getWallpaperClass, getWallpaperImageUrl } from '../../utils/phoneThemes';
 import { PhoneWallpaperId } from '../../types/mdt';
 import { CityLogo } from '../CityLogo';
 
@@ -38,6 +38,7 @@ export const SmartphoneLoginScreen: React.FC<SmartphoneLoginScreenProps> = ({
   const [adminPass, setAdminPass] = useState('');
 
   const [error, setError] = useState<string | null>(null);
+  const wallpaperImg = getWallpaperImageUrl(wallpaperId);
 
   const handleCitizenSignIn = (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,14 +64,24 @@ export const SmartphoneLoginScreen: React.FC<SmartphoneLoginScreenProps> = ({
 
   return (
     <div
-      className={`flex-1 flex flex-col overflow-y-auto px-5 py-6 ${getWallpaperClass(
+      className={`flex-1 flex flex-col overflow-y-auto px-5 py-6 relative ${getWallpaperClass(
         wallpaperId
       )}`}
     >
-      {/* Sleek Modern Smartphone Lock Screen Header */}
-      <div className="flex flex-col items-center text-center pt-4 pb-6">
+      {wallpaperImg && (
+        <img
+          src={wallpaperImg}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+        />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/35 to-black/75 pointer-events-none" />
+
+      {/* Sleek iOS Lock/Welcome Header */}
+      <div className="relative z-10 flex flex-col items-center text-center pt-5 pb-6">
         {mode === 'login' ? (
-          <div className="relative w-16 h-16 rounded-[22px] bg-gradient-to-br from-slate-800 via-[#111827] to-slate-900 border border-slate-700/80 flex items-center justify-center shadow-[0_12px_32px_rgba(14,165,233,0.18)] mb-3.5 p-1.5">
+          <div className="relative w-16 h-16 rounded-[20px] bg-white/12 backdrop-blur-xl border border-white/20 flex items-center justify-center shadow-xl mb-3.5 p-1.5">
             <CityLogo
               logoUrl={cityLogoUrl}
               cityName={cityName}
@@ -78,39 +89,32 @@ export const SmartphoneLoginScreen: React.FC<SmartphoneLoginScreenProps> = ({
               fallbackVariant="mdt"
               roundedClass="rounded-2xl"
             />
-            <span className="absolute -bottom-1 -left-1 w-6 h-6 rounded-full bg-[#0B0F19] border border-slate-700 flex items-center justify-center shadow">
+            <span className="absolute -bottom-1 -left-1 w-6 h-6 rounded-full bg-black/80 border border-white/20 flex items-center justify-center shadow">
               <Lock className="w-3 h-3 text-sky-400" />
             </span>
           </div>
         ) : (
-          <div className="relative w-16 h-16 rounded-[22px] bg-gradient-to-br from-violet-950/80 via-[#111827] to-slate-900 border border-violet-500/40 flex items-center justify-center shadow-[0_12px_32px_rgba(139,92,246,0.22)] mb-3.5">
-            <Settings2 className="w-7 h-7 text-violet-400" />
-            <span className="absolute -bottom-1 -left-1 w-6 h-6 rounded-full bg-[#0B0F19] border border-violet-500/40 flex items-center justify-center shadow">
-              <Lock className="w-3 h-3 text-violet-400" />
-            </span>
+          <div className="relative w-16 h-16 rounded-[20px] bg-violet-950/60 backdrop-blur-xl border border-violet-400/35 flex items-center justify-center shadow-xl mb-3.5">
+            <Settings2 className="w-7 h-7 text-violet-300" />
           </div>
         )}
 
-        <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-300/90 mb-1">
-          <Lock className="w-3 h-3" />
-          <span>نظام الهاتف الذكي الموحد</span>
-        </div>
-        <h1 className="text-xl font-extrabold text-white tracking-tight">{cityName}</h1>
-        <p className="text-[11px] text-slate-400 mt-1">
+        <h1 className="text-xl font-extrabold text-white tracking-tight drop-shadow">{cityName}</h1>
+        <p className="text-[11px] text-white/75 mt-1 drop-shadow">
           {mode === 'login'
-            ? 'أدخل رقمك الوطني وكلمة السر الشخصية لفتح الهاتف'
+            ? 'أدخل رقمك الوطني وكلمة السر لفتح الآيفون'
             : 'بوابة الإدارة العليا والتحكم العام'}
         </p>
       </div>
 
       {/* Mode Banner for Admin */}
       {mode === 'admin' && (
-        <div className="flex items-center justify-between p-3 rounded-xl bg-violet-600/10 border border-violet-500/30 mb-5">
+        <div className="relative z-10 flex items-center justify-between p-3 rounded-2xl bg-violet-600/20 backdrop-blur-xl border border-violet-400/35 mb-4">
           <div className="flex items-center gap-2.5">
-            <Settings2 className="w-5 h-5 text-violet-400 shrink-0" />
+            <Settings2 className="w-5 h-5 text-violet-300 shrink-0" />
             <div>
               <p className="text-xs font-bold text-white">دخول المسؤول العام (Admin)</p>
-              <p className="text-[11px] text-slate-400">صلاحيات الإدارة الكاملة للنظام</p>
+              <p className="text-[11px] text-slate-300">صلاحيات الإدارة الكاملة للنظام</p>
             </div>
           </div>
           <button
@@ -119,7 +123,7 @@ export const SmartphoneLoginScreen: React.FC<SmartphoneLoginScreenProps> = ({
               setMode('login');
               setError(null);
             }}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-[11px] font-semibold text-slate-300 hover:text-white"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/15 text-[11px] font-semibold text-white hover:bg-white/20"
           >
             <ArrowRight className="w-3.5 h-3.5" />
             <span>رجوع</span>
@@ -129,14 +133,14 @@ export const SmartphoneLoginScreen: React.FC<SmartphoneLoginScreenProps> = ({
 
       {/* Citizen Login Form */}
       {mode === 'login' && (
-        <form key="citizen-login-form" onSubmit={handleCitizenSignIn} className="space-y-4">
-          <div className="p-4 rounded-2xl bg-[#111827]/90 border border-slate-800/90 space-y-4 shadow-lg">
+        <form key="citizen-login-form" onSubmit={handleCitizenSignIn} className="relative z-10 space-y-4">
+          <div className="p-4 rounded-[26px] bg-black/45 backdrop-blur-2xl border border-white/15 space-y-4 shadow-2xl">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                الرقم الوطني (National ID — 6 أرقام)
+              <label className="block text-xs font-semibold text-white/85 mb-1.5">
+                الرقم الوطني (6 أرقام)
               </label>
               <div className="relative">
-                <Hash className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                <Hash className="w-4 h-4 text-white/45 absolute right-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   key="citizen-national-id"
                   type="text"
@@ -144,19 +148,19 @@ export const SmartphoneLoginScreen: React.FC<SmartphoneLoginScreenProps> = ({
                   maxLength={6}
                   value={nationalId}
                   onChange={(e) => setNationalId(e.target.value.replace(/\D/g, ''))}
-                  placeholder="أدخل الرقم الوطني (6 أرقام)"
+                  placeholder="أدخل الرقم الوطني"
                   dir="ltr"
-                  className="w-full min-h-[46px] pr-10 pl-4 py-2.5 rounded-xl bg-[#0B0F19] border border-slate-800 text-sm font-mono-tabular text-white text-right placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[46px] pr-10 pl-4 py-2.5 rounded-2xl bg-black/40 border border-white/15 text-sm font-mono-tabular text-white text-right placeholder:text-white/40 focus:outline-none focus:border-sky-400"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              <label className="block text-xs font-semibold text-white/85 mb-1.5">
                 كلمة السر
               </label>
               <div className="relative">
-                <KeyRound className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                <KeyRound className="w-4 h-4 text-white/45 absolute right-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   key="citizen-password"
                   type="password"
@@ -164,20 +168,20 @@ export const SmartphoneLoginScreen: React.FC<SmartphoneLoginScreenProps> = ({
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   dir="ltr"
-                  className="w-full min-h-[46px] pr-10 pl-4 py-2.5 rounded-xl bg-[#0B0F19] border border-slate-800 text-sm text-white text-right placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[46px] pr-10 pl-4 py-2.5 rounded-2xl bg-black/40 border border-white/15 text-sm text-white text-right placeholder:text-white/40 focus:outline-none focus:border-sky-400"
                 />
               </div>
             </div>
 
             {error && (
-              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+              <div className="p-3 rounded-xl bg-red-500/20 border border-red-400/35 text-xs text-red-200">
                 {error}
               </div>
             )}
 
             <button
               type="submit"
-              className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-sm font-bold text-white transition-colors shadow-lg shadow-sky-950/40"
+              className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-2xl bg-sky-500 hover:bg-sky-400 text-sm font-bold text-white transition-colors shadow-lg"
             >
               <LogIn className="w-4 h-4" />
               <span>فتح الهاتف</span>
@@ -188,10 +192,10 @@ export const SmartphoneLoginScreen: React.FC<SmartphoneLoginScreenProps> = ({
 
       {/* Exclusive Admin Login Form */}
       {mode === 'admin' && (
-        <form key="admin-login-form" onSubmit={handleAdminSubmit} className="space-y-4">
-          <div className="p-4 rounded-2xl bg-[#111827]/90 border border-slate-800/90 space-y-4 shadow-lg">
+        <form key="admin-login-form" onSubmit={handleAdminSubmit} className="relative z-10 space-y-4">
+          <div className="p-4 rounded-[26px] bg-black/45 backdrop-blur-2xl border border-white/15 space-y-4 shadow-2xl">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              <label className="block text-xs font-semibold text-white/85 mb-1.5">
                 اسم مستخدم المسؤول
               </label>
               <input
@@ -202,12 +206,12 @@ export const SmartphoneLoginScreen: React.FC<SmartphoneLoginScreenProps> = ({
                 placeholder="أدخل اسم المستخدم"
                 dir="ltr"
                 autoComplete="username"
-                className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#0B0F19] border border-slate-800 text-sm text-white text-right focus:outline-none focus:border-violet-500"
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-black/40 border border-white/15 text-sm text-white text-right focus:outline-none focus:border-violet-400"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              <label className="block text-xs font-semibold text-white/85 mb-1.5">
                 كلمة المرور
               </label>
               <input
@@ -218,19 +222,19 @@ export const SmartphoneLoginScreen: React.FC<SmartphoneLoginScreenProps> = ({
                 placeholder="••••••••"
                 dir="ltr"
                 autoComplete="current-password"
-                className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#0B0F19] border border-slate-800 text-sm text-white text-right focus:outline-none focus:border-violet-500"
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-black/40 border border-white/15 text-sm text-white text-right focus:outline-none focus:border-violet-400"
               />
             </div>
 
             {error && (
-              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+              <div className="p-3 rounded-xl bg-red-500/20 border border-red-400/35 text-xs text-red-200">
                 {error}
               </div>
             )}
 
             <button
               type="submit"
-              className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-sm font-bold text-white"
+              className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-2xl bg-violet-600 hover:bg-violet-500 text-sm font-bold text-white shadow-lg"
             >
               <LogIn className="w-4 h-4" />
               <span>دخول الإدارة العليا</span>
@@ -241,16 +245,16 @@ export const SmartphoneLoginScreen: React.FC<SmartphoneLoginScreenProps> = ({
 
       {/* Footer Switch to Admin Login */}
       {mode !== 'admin' && (
-        <div className="mt-auto pt-6 text-center">
+        <div className="relative z-10 mt-auto pt-6 text-center">
           <button
             type="button"
             onClick={() => {
               setMode('admin');
               setError(null);
             }}
-            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-violet-500/30 bg-violet-600/10 text-xs font-semibold text-violet-300 hover:bg-violet-600/20 transition-colors"
+            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl border border-white/15 bg-black/35 backdrop-blur-xl text-xs font-semibold text-white/85 hover:bg-black/55 transition-colors"
           >
-            <Settings2 className="w-4 h-4" />
+            <Settings2 className="w-4 h-4 text-violet-300" />
             <span>دخول المسؤول العام (Admin)</span>
           </button>
         </div>

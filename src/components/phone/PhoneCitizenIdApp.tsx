@@ -18,6 +18,8 @@ import {
   CriminalRecord,
   DEFAULT_JOB_TITLE,
   HealthReport,
+  PhoneLanguage,
+  PhoneThemeMode,
   Warrant,
 } from '../../types/mdt';
 import { formatCurrency, formatDateTime, getCitizenFullName } from '../../utils/mdtHelpers';
@@ -41,6 +43,8 @@ interface PhoneCitizenIdAppProps {
   records: CriminalRecord[];
   warrants: Warrant[];
   healthReports: HealthReport[];
+  theme?: PhoneThemeMode;
+  language?: PhoneLanguage;
   onBack: () => void;
   onChangePassword: (newPassword: string) => string | null;
   onSaveAvatar?: (avatarUrl: string) => void;
@@ -55,11 +59,14 @@ export const PhoneCitizenIdApp: React.FC<PhoneCitizenIdAppProps> = ({
   records,
   warrants,
   healthReports,
+  theme = 'dark',
+  language = 'ar',
   onBack,
   onChangePassword,
   onSaveAvatar,
   onNotify,
 }) => {
+  const isLight = theme === 'light';
   const [tab, setTab] = useState<'health' | 'assets' | 'legal' | 'security'>('health');
   const [newPass, setNewPass] = useState('');
   const [passMsg, setPassMsg] = useState<string | null>(null);
@@ -114,25 +121,29 @@ export const PhoneCitizenIdApp: React.FC<PhoneCitizenIdAppProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-[#0B0F19]">
+    <div className="flex-1 flex flex-col overflow-hidden bg-[#090D16] text-white">
       {/* App Header */}
-      <div className="px-4 py-3 bg-[#111827] border-b border-slate-800 flex items-center justify-between shrink-0">
+      <div className="px-4 py-3 border-b flex items-center justify-between shrink-0 backdrop-blur-md bg-[#0F1624]/95 border-slate-800/80">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#0B0F19] border border-slate-800 text-slate-300 hover:text-white"
-            aria-label="رجوع"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full border transition-colors bg-white/10 border-white/10 text-slate-200 hover:text-white"
+            aria-label={language === 'en' ? 'Back' : 'رجوع'}
           >
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className={`w-4 h-4 ${language === 'en' ? 'rotate-180' : ''}`} />
           </button>
           <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-amber-500/15 text-amber-400">
+            <div className="p-1.5 rounded-xl bg-amber-500/15 text-amber-500">
               <IdCard className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white">الهوية الرقمية</h2>
-              <p className="text-[10px] text-slate-400">ملف المواطن والتقارير الصحية</p>
+              <h2 className="text-sm font-extrabold">
+                {language === 'en' ? 'National ID' : 'الهوية الرقمية'}
+              </h2>
+              <p className="text-[10px] opacity-60">
+                {language === 'en' ? 'Citizen Profile & Health Reports' : 'ملف المواطن والتقارير الصحية'}
+              </p>
             </div>
           </div>
         </div>

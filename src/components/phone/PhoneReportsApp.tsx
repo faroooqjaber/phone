@@ -11,6 +11,8 @@ import {
   Citizen,
   EmergencyReport,
   EmergencyReportAgency,
+  PhoneLanguage,
+  PhoneThemeMode,
 } from '../../types/mdt';
 import { formatDateTime } from '../../utils/mdtHelpers';
 import { getEmergencyReportStatusStyle } from '../../utils/statusStyles';
@@ -21,6 +23,8 @@ interface PhoneReportsAppProps {
   isAdminSession: boolean;
   provinces: string[];
   reports: EmergencyReport[];
+  theme?: PhoneThemeMode;
+  language?: PhoneLanguage;
   onBack: () => void;
   onCreateReport: (payload: {
     agency: EmergencyReportAgency;
@@ -35,9 +39,12 @@ export const PhoneReportsApp: React.FC<PhoneReportsAppProps> = ({
   isAdminSession,
   provinces,
   reports,
+  theme = 'dark',
+  language = 'ar',
   onBack,
   onCreateReport,
 }) => {
+  const isLight = theme === 'light';
   const [agency, setAgency] = useState<EmergencyReportAgency>('police');
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState(
@@ -79,25 +86,29 @@ export const PhoneReportsApp: React.FC<PhoneReportsAppProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-[#0B0F19]">
+    <div className="flex-1 flex flex-col overflow-hidden bg-[#090D16] text-white">
       {/* App Header */}
-      <div className="px-4 py-3 bg-[#111827] border-b border-slate-800 flex items-center justify-between shrink-0">
+      <div className="px-4 py-3 border-b flex items-center justify-between shrink-0 backdrop-blur-md bg-[#0F1624]/95 border-slate-800/80">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#0B0F19] border border-slate-800 text-slate-300 hover:text-white"
-            aria-label="رجوع"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full border transition-colors bg-white/10 border-white/10 text-slate-200 hover:text-white"
+            aria-label={language === 'en' ? 'Back' : 'رجوع'}
           >
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className={`w-4 h-4 ${language === 'en' ? 'rotate-180' : ''}`} />
           </button>
           <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-rose-500/15 text-rose-400">
+            <div className="p-1.5 rounded-xl bg-rose-500/15 text-rose-500">
               <Siren className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white">بلاغات الطوارئ (911)</h2>
-              <p className="text-[10px] text-slate-400">الشرطة أو الإسعاف والطوارئ</p>
+              <h2 className="text-sm font-extrabold">
+                {language === 'en' ? '911 Emergency' : 'بلاغات الطوارئ (911)'}
+              </h2>
+              <p className="text-[10px] opacity-60">
+                {language === 'en' ? 'Police & EMS Dispatch' : 'الشرطة أو الإسعاف والطوارئ'}
+              </p>
             </div>
           </div>
         </div>

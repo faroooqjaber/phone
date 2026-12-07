@@ -104,6 +104,12 @@ export interface UserAccount {
 }
 
 export type PhoneWallpaperId =
+  | 'ios-titanium'
+  | 'city-night'
+  | 'supercar-night'
+  | 'alpine-dusk'
+  | 'ocean-horizon'
+  | 'desert-stars'
   | 'obsidian-blue'
   | 'emerald-aurora'
   | 'royal-gold'
@@ -111,6 +117,10 @@ export type PhoneWallpaperId =
   | 'cyber-violet';
 
 export type InstallableAppId = 'taghreeda' | 'tikbook' | 'mdt' | 'gang_tablet';
+
+export type PhoneThemeMode = 'dark' | 'light';
+
+export type PhoneLanguage = 'ar' | 'en';
 
 export interface Citizen {
   id: string;
@@ -129,6 +139,10 @@ export interface Citizen {
   installedApps?: InstallableAppId[];
   jobId?: string;
   jobTitle?: string;
+  phonePin?: string; // 4-digit iOS lock PIN
+  phoneTheme?: PhoneThemeMode;
+  phoneLanguage?: PhoneLanguage;
+  phoneSetupCompleted?: boolean;
 }
 
 export interface PoliceOfficer {
@@ -241,6 +255,8 @@ export interface ChatMessage {
   isDeleted?: boolean;
   deletedAt?: string;
   deletedBy?: string;
+  readAt?: string;
+  readBy?: string;
   createdAt: string;
 }
 
@@ -375,7 +391,11 @@ export type TikbookLiveCharacterId =
   | 'security'
   | 'suit'
   | 'broadcaster'
-  | 'fighter';
+  | 'fighter'
+  | 'medic'
+  | 'judge'
+  | 'gang_boss'
+  | 'pilot';
 
 export type TikbookLiveBackdropId =
   | 'studio'
@@ -383,7 +403,10 @@ export type TikbookLiveBackdropId =
   | 'city_night'
   | 'emergency'
   | 'facility'
-  | 'vip_lounge';
+  | 'vip_lounge'
+  | 'rooftop'
+  | 'police_hq'
+  | 'arena';
 
 export type TikbookLiveGiftId = 'rose' | 'diamond' | 'crown' | 'lion' | 'whale' | 'castle';
 
@@ -458,6 +481,71 @@ export interface TikbookLiveBan {
   reason: string;
   bannedBy: string;
   createdAt: string;
+}
+
+export interface TikbookLiveViewer {
+  id: string;
+  streamId: string;
+  viewerOwnerId: string;
+  viewerName: string;
+  lastSeenAt: string;
+}
+
+// ==================== CITY MAP & LANDMARK PINS ====================
+
+export type MapPinCategory =
+  | 'bank'
+  | 'casino'
+  | 'jewelry'
+  | 'betting'
+  | 'hospital'
+  | 'stadium'
+  | 'airport'
+  | 'beach'
+  | 'mansion'
+  | 'military'
+  | 'gas_station'
+  | 'residential'
+  | 'parking'
+  | 'police_station'
+  | 'ev_charging'
+  | 'courthouse';
+
+export interface MapPin {
+  id: string;
+  name: string;
+  description: string;
+  category: MapPinCategory;
+  x: number; // 0..100 percentage
+  y: number; // 0..100 percentage
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ==================== MINISTRY ANNOUNCEMENTS ====================
+
+export interface MinistryAnnouncement {
+  id: string;
+  agency: 'police' | 'health' | 'justice';
+  audience: 'internal' | 'public';
+  title: string;
+  content: string;
+  isUrgent: boolean;
+  senderName: string;
+  senderRank: string;
+  senderAgency: 'police' | 'health' | 'justice' | 'admin';
+  createdAt: string;
+}
+
+export interface PhoneNotificationItem {
+  id: string;
+  appId: PhoneAppId;
+  title: string;
+  body: string;
+  createdAt: string;
+  read: boolean;
+  accent?: 'blue' | 'emerald' | 'rose' | 'amber' | 'purple';
 }
 
 // ==================== GANG TABLET & DARKNET TYPES ====================
@@ -652,12 +740,16 @@ export interface EntityTransaction {
 export interface SystemSettings {
   cityName: string;
   cityLogoUrl?: string;
+  cityMapUrl?: string;
   commandPin: string;
   healthCommandPin?: string;
   googleSheetsCsvUrl: string;
   citizenCreateAgencies?: ('police' | 'justice' | 'health')[];
   adminAvatarUrl?: string;
   adminWallpaperId?: PhoneWallpaperId;
+  adminPhonePin?: string;
+  adminPhoneTheme?: PhoneThemeMode;
+  adminPhoneLanguage?: PhoneLanguage;
   jobsInitialized?: boolean;
 }
 
@@ -701,6 +793,9 @@ export interface MDTDatabase {
   tikbookLiveSpeechLogs: TikbookLiveSpeechLog[];
   tikbookLiveGiftRecords: TikbookLiveGiftRecord[];
   tikbookLiveBans: TikbookLiveBan[];
+  tikbookLiveViewers: TikbookLiveViewer[];
+  mapPins: MapPin[];
+  ministryAnnouncements: MinistryAnnouncement[];
   gangs: Gang[];
   gangRanks: GangRank[];
   gangMembers: GangMember[];
@@ -736,11 +831,14 @@ export type PhoneSession =
 
 export type PhoneAppId =
   | 'home'
+  | 'admin_app'
   | 'bank'
   | 'messages'
   | 'reports'
+  | 'maps'
   | 'store'
   | 'identity'
+  | 'ministry_bulletins'
   | 'taghreeda'
   | 'tikbook'
   | 'gang_tablet'

@@ -1,19 +1,96 @@
 import { PhoneWallpaperId } from '../types/mdt';
+import wpIosTitanium from '../assets/images/wallpaper_ios_glass_1796651286200.jpg';
+import wpCityNight from '../assets/images/wallpaper_city_night_1796651286519.jpg';
+import wpSupercarNight from '../assets/images/wallpaper_supercar_night_1796651286598.jpg';
+import wpAlpineDusk from '../assets/images/wallpaper_alpine_dusk_1796651287394.jpg';
+import wpOceanHorizon from '../assets/images/wallpaper_ocean_horizon_1796651285869.jpg';
+import wpDesertStars from '../assets/images/wallpaper_desert_stars_1796651287923.jpg';
 
 export interface WallpaperOption {
   id: PhoneWallpaperId;
   name: string;
+  nameEn: string;
   subtitle: string;
+  subtitleEn: string;
   className: string;
   previewClass: string;
   accentRing: string;
+  imageUrl?: string;
 }
 
 export const PHONE_WALLPAPERS: WallpaperOption[] = [
   {
+    id: 'ios-titanium',
+    name: 'تيتانيوم iOS الأصلي',
+    nameEn: 'iOS Titanium Glass',
+    subtitle: 'تموجات زجاجية زرقاء وتيتانيوم داكن',
+    subtitleEn: 'Sculpted deep sapphire & titanium waves',
+    className: 'wallpaper-obsidian-blue',
+    previewClass: 'bg-gradient-to-br from-sky-600/50 via-slate-900 to-[#050811]',
+    accentRing: 'ring-sky-400',
+    imageUrl: wpIosTitanium,
+  },
+  {
+    id: 'city-night',
+    name: 'أفق المدينة ليلاً',
+    nameEn: 'City Skyline Night',
+    subtitle: 'أضواء الأبراج وانعكاس الواجهة البحرية',
+    subtitleEn: 'High-rise city lights over calm water',
+    className: 'wallpaper-obsidian-blue',
+    previewClass: 'bg-gradient-to-br from-amber-500/40 via-slate-900 to-[#060913]',
+    accentRing: 'ring-amber-400',
+    imageUrl: wpCityNight,
+  },
+  {
+    id: 'supercar-night',
+    name: 'الشارع الليلي والسباق',
+    nameEn: 'Midnight Supercar',
+    subtitle: 'أضواء النيون وإسفلت المدينة بعد المطر',
+    subtitleEn: 'Rain-slicked midnight avenue reflections',
+    className: 'wallpaper-crimson-horizon',
+    previewClass: 'bg-gradient-to-br from-rose-500/40 via-slate-900 to-[#070811]',
+    accentRing: 'ring-rose-400',
+    imageUrl: wpSupercarNight,
+  },
+  {
+    id: 'alpine-dusk',
+    name: 'قمم الألب عند الغسق',
+    nameEn: 'Alpine Dusk Peaks',
+    subtitle: 'جبال ثلجية وسماء بنفسجية صافية',
+    subtitleEn: 'Twilight snow peaks in violet mist',
+    className: 'wallpaper-cyber-violet',
+    previewClass: 'bg-gradient-to-br from-indigo-500/40 via-slate-900 to-[#080714]',
+    accentRing: 'ring-indigo-400',
+    imageUrl: wpAlpineDusk,
+  },
+  {
+    id: 'ocean-horizon',
+    name: 'أفق المحيط والأمواج',
+    nameEn: 'Ocean Twilight',
+    subtitle: 'شاطئ هادئ ومياه تركوازية عميقة',
+    subtitleEn: 'Serene dark ocean tide at blue hour',
+    className: 'wallpaper-emerald-aurora',
+    previewClass: 'bg-gradient-to-br from-cyan-500/40 via-teal-950 to-[#040c10]',
+    accentRing: 'ring-cyan-400',
+    imageUrl: wpOceanHorizon,
+  },
+  {
+    id: 'desert-stars',
+    name: 'صحراء النجوم الذهبية',
+    nameEn: 'Desert Starlight',
+    subtitle: 'كثبان رملية تحت سماء المجرة',
+    subtitleEn: 'Golden dunes beneath starry night sky',
+    className: 'wallpaper-royal-gold',
+    previewClass: 'bg-gradient-to-br from-amber-500/35 via-stone-900 to-[#07070b]',
+    accentRing: 'ring-amber-300',
+    imageUrl: wpDesertStars,
+  },
+  {
     id: 'obsidian-blue',
     name: 'ليلة منتصف المدينة',
+    nameEn: 'Obsidian Blue',
     subtitle: 'ياقوت أزرق وعمق ليلي',
+    subtitleEn: 'Minimal deep sapphire gradient',
     className: 'wallpaper-obsidian-blue',
     previewClass: 'bg-gradient-to-br from-sky-500/40 via-blue-950 to-[#050811]',
     accentRing: 'ring-sky-400',
@@ -21,7 +98,9 @@ export const PHONE_WALLPAPERS: WallpaperOption[] = [
   {
     id: 'emerald-aurora',
     name: 'الشفق الزمردي',
+    nameEn: 'Emerald Aurora',
     subtitle: 'أضواء شمالية هادئة',
+    subtitleEn: 'Calm northern emerald glow',
     className: 'wallpaper-emerald-aurora',
     previewClass: 'bg-gradient-to-br from-emerald-500/40 via-teal-950 to-[#05090d]',
     accentRing: 'ring-emerald-400',
@@ -29,7 +108,9 @@ export const PHONE_WALLPAPERS: WallpaperOption[] = [
   {
     id: 'royal-gold',
     name: 'الفخامة الملكية',
+    nameEn: 'Royal Gold',
     subtitle: 'أسود كربوني ولمسة ذهبية',
+    subtitleEn: 'Carbon obsidian with warm gold',
     className: 'wallpaper-royal-gold',
     previewClass: 'bg-gradient-to-br from-amber-500/40 via-stone-900 to-[#070709]',
     accentRing: 'ring-amber-400',
@@ -37,7 +118,9 @@ export const PHONE_WALLPAPERS: WallpaperOption[] = [
   {
     id: 'crimson-horizon',
     name: 'أفق الغسق',
+    nameEn: 'Crimson Horizon',
     subtitle: 'تدرج قرمزي ونيلي دافئ',
+    subtitleEn: 'Warm crimson & indigo aura',
     className: 'wallpaper-crimson-horizon',
     previewClass: 'bg-gradient-to-br from-rose-500/40 via-indigo-950 to-[#070811]',
     accentRing: 'ring-rose-400',
@@ -45,16 +128,25 @@ export const PHONE_WALLPAPERS: WallpaperOption[] = [
   {
     id: 'cyber-violet',
     name: 'نيون السديم',
+    nameEn: 'Nebula Violet',
     subtitle: 'بنفسجي كهربائي وسماوي',
+    subtitleEn: 'Electric violet dusk gradient',
     className: 'wallpaper-cyber-violet',
     previewClass: 'bg-gradient-to-br from-violet-500/45 via-slate-900 to-[#06070f]',
     accentRing: 'ring-violet-400',
   },
 ];
 
+export function getWallpaperOption(wallpaperId?: string): WallpaperOption {
+  return PHONE_WALLPAPERS.find((w) => w.id === wallpaperId) ?? PHONE_WALLPAPERS[0];
+}
+
 export function getWallpaperClass(wallpaperId?: string): string {
-  const found = PHONE_WALLPAPERS.find((w) => w.id === wallpaperId);
-  return found ? found.className : PHONE_WALLPAPERS[0].className;
+  return getWallpaperOption(wallpaperId).className;
+}
+
+export function getWallpaperImageUrl(wallpaperId?: string): string | null {
+  return getWallpaperOption(wallpaperId).imageUrl ?? null;
 }
 
 export interface AvatarPreset {

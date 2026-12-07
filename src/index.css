@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
@@ -94,5 +95,89 @@
       radial-gradient(circle at 48% 85%, rgba(76, 29, 149, 0.24), transparent 58%),
       linear-gradient(165deg, #110c24 0%, #090b17 55%, #06070f 100%);
   }
+}
+
+@keyframes iosJiggle {
+  0%, 100% {
+    transform: rotate(-1.3deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(1.3deg) translateY(-1px);
+  }
+}
+
+@keyframes floatHeartUp {
+  0% {
+    transform: translateY(0) scale(0.75) rotate(-8deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(-28px) scale(1.1) rotate(6deg);
+  }
+  55% {
+    opacity: 0.95;
+    transform: translateY(-120px) scale(1) rotate(-10deg);
+  }
+  100% {
+    transform: translateY(-220px) scale(1.25) rotate(8deg);
+    opacity: 0;
+  }
+}
+
+@keyframes giftBurst {
+  0% {
+    transform: scale(0.55) translateY(20px);
+    opacity: 0;
+  }
+  20% {
+    transform: scale(1.08) translateY(0px);
+    opacity: 1;
+  }
+  80% {
+    transform: scale(1) translateY(-4px);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.92) translateY(-14px);
+    opacity: 0;
+  }
+}
+
+@keyframes pinShake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
+}
+
+@keyframes notifDrop {
+  0% {
+    transform: translateY(-24px) scale(0.95);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-ios-jiggle {
+  animation: iosJiggle 0.28s infinite ease-in-out;
+}
+
+.animate-float-heart {
+  animation: floatHeartUp 2.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-gift-burst {
+  animation: giftBurst 3.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-pin-shake {
+  animation: pinShake 0.36s ease-in-out;
+}
+
+.animate-notif-drop {
+  animation: notifDrop 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 

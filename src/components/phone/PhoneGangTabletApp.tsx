@@ -69,6 +69,8 @@ interface PhoneGangTabletAppProps {
   darkWebReactions: DarkWebReaction[];
   entityAccounts: EntityAccount[];
   entityTransactions: EntityTransaction[];
+  cityMapUrl?: string;
+  mapPins?: import('../../types/mdt').MapPin[];
   onBack: () => void;
   onSendGangMessage: (gangId: string, text: string, rankName: string) => Promise<void> | void;
   onDeleteGangMessage: (msgId: string) => Promise<void> | void;
@@ -173,6 +175,8 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
   darkWebReactions,
   entityAccounts,
   entityTransactions,
+  cityMapUrl,
+  mapPins = [],
   onBack,
   onSendGangMessage,
   onDeleteGangMessage,
@@ -1617,7 +1621,13 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
           {/* 3. INTERACTIVE TURF MAP */}
           {activeTab === 'map' && (
             <div className="max-w-6xl mx-auto">
-              <TurfMapCanvas gangs={visibleMapGangs} turfZones={visibleMapZones} compact={false} />
+              <TurfMapCanvas
+                gangs={visibleMapGangs}
+                turfZones={visibleMapZones}
+                cityMapUrl={cityMapUrl}
+                mapPins={mapPins}
+                compact={false}
+              />
             </div>
           )}
 

@@ -15,6 +15,8 @@ import {
   Citizen,
   EntityAccount,
   EntityTransaction,
+  PhoneLanguage,
+  PhoneThemeMode,
 } from '../../types/mdt';
 import { formatCurrency, formatDateTime, getCitizenFullName } from '../../utils/mdtHelpers';
 
@@ -25,6 +27,8 @@ interface PhoneBankAppProps {
   transactions: BankTransaction[];
   entityAccounts?: EntityAccount[];
   entityTransactions?: EntityTransaction[];
+  theme?: PhoneThemeMode;
+  language?: PhoneLanguage;
   onBack: () => void;
   onTransfer: (recipientNationalId: string, amount: number, reason: string) => string | null;
   onAdminAdjustBalance: (
@@ -52,6 +56,8 @@ export const PhoneBankApp: React.FC<PhoneBankAppProps> = ({
   transactions,
   entityAccounts = [],
   entityTransactions = [],
+  theme = 'dark',
+  language = 'ar',
   onBack,
   onTransfer,
   onAdminAdjustBalance,
@@ -59,6 +65,7 @@ export const PhoneBankApp: React.FC<PhoneBankAppProps> = ({
   onEntityDeposit,
   onEntityWithdraw,
 }) => {
+  const isLight = theme === 'light';
   const [recipientNatId, setRecipientNatId] = useState('');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -151,26 +158,30 @@ export const PhoneBankApp: React.FC<PhoneBankAppProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-[#0B0F19]">
+    <div className="flex-1 flex flex-col overflow-hidden bg-[#090D16] text-white">
       {/* App Header */}
-      <div className="px-4 py-3 bg-[#111827] border-b border-slate-800 flex items-center justify-between shrink-0">
+      <div className="px-4 py-3 border-b flex items-center justify-between shrink-0 backdrop-blur-md bg-[#0F1624]/95 border-slate-800/80">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#0B0F19] border border-slate-800 text-slate-300 hover:text-white"
-            aria-label="رجوع"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full border transition-colors bg-white/10 border-white/10 text-slate-200 hover:text-white"
+            aria-label={language === 'en' ? 'Back' : 'رجوع'}
           >
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className={`w-4 h-4 ${language === 'en' ? 'rotate-180' : ''}`} />
           </button>
           <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-400">
+            <div className="p-1.5 rounded-xl bg-emerald-500/15 text-emerald-500">
               <Landmark className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white">البنك الوطني</h2>
-              <p className="text-[10px] text-slate-400">
-                {isAdminSession ? 'إدارة الخزينة المركزية' : 'الحساب الجاري والتحويلات'}
+              <h2 className="text-sm font-extrabold">
+                {language === 'en' ? 'National Bank' : 'البنك الوطني'}
+              </h2>
+              <p className="text-[10px] opacity-60">
+                {isAdminSession
+                  ? language === 'en' ? 'Central Treasury' : 'إدارة الخزينة المركزية'
+                  : language === 'en' ? 'Checking & Transfers' : 'الحساب الجاري والتحويلات'}
               </p>
             </div>
           </div>

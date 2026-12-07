@@ -50,6 +50,26 @@
         "jobsInitialized": {
           "type": "boolean",
           "description": "One-time flag indicating starter system jobs were initialized."
+        },
+        "cityMapUrl": {
+          "type": "string",
+          "maxLength": 450000,
+          "description": "Custom city map image URL or compressed data URI."
+        },
+        "adminPhonePin": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "4-digit PIN for Admin smartphone lock screen."
+        },
+        "adminPhoneTheme": {
+          "type": "string",
+          "enum": ["dark", "light"],
+          "description": "Admin smartphone theme mode."
+        },
+        "adminPhoneLanguage": {
+          "type": "string",
+          "enum": ["ar", "en"],
+          "description": "Admin smartphone language."
         }
       },
       "required": ["cityName", "commandPin", "googleSheetsCsvUrl"]
@@ -294,6 +314,21 @@
         "jobTitle": {
           "type": "string",
           "maxLength": 120
+        },
+        "phonePin": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "phoneTheme": {
+          "type": "string",
+          "enum": ["dark", "light"]
+        },
+        "phoneLanguage": {
+          "type": "string",
+          "enum": ["ar", "en"]
+        },
+        "phoneSetupCompleted": {
+          "type": "boolean"
         },
         "createdAt": {
           "type": "string",
@@ -780,6 +815,14 @@
         "deletedBy": {
           "type": "string",
           "maxLength": 120
+        },
+        "readAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "readBy": {
+          "type": "string",
+          "maxLength": 64
         },
         "createdAt": {
           "type": "string",
@@ -1319,8 +1362,8 @@
         "broadcasterUsername": { "type": "string", "minLength": 1, "maxLength": 32 },
         "broadcasterNationalId": { "type": "string", "minLength": 1, "maxLength": 24 },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "characterId": { "type": "string", "enum": ["classic_prisoner", "masked", "security", "suit", "broadcaster", "fighter"] },
-        "backdropId": { "type": "string", "enum": ["studio", "courtroom", "city_night", "emergency", "facility", "vip_lounge"] },
+        "characterId": { "type": "string", "enum": ["classic_prisoner", "masked", "security", "suit", "broadcaster", "fighter", "medic", "judge", "gang_boss", "pilot"] },
+        "backdropId": { "type": "string", "enum": ["studio", "courtroom", "city_night", "emergency", "facility", "vip_lounge", "rooftop", "police_hq", "arena"] },
         "status": { "type": "string", "enum": ["live", "ended"] },
         "endedReason": { "type": "string", "enum": ["owner_ended", "admin_stopped"] },
         "currentSpeech": { "type": "string", "maxLength": 200 },
@@ -1403,6 +1446,54 @@
         "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
       },
       "required": ["id", "ownerId", "nationalId", "displayName", "reason", "bannedBy", "createdAt"]
+    },
+    "TikbookLiveViewer": {
+      "title": "TikbookLiveViewer",
+      "description": "Active viewer heartbeat presence inside a TikBook Live stream.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 140, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "streamId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "viewerOwnerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "viewerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "lastSeenAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "streamId", "viewerOwnerId", "viewerName", "lastSeenAt"]
+    },
+    "MapPin": {
+      "title": "MapPin",
+      "description": "Interactive landmark pin on the flexible city map.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "category": { "type": "string", "enum": ["bank", "casino", "jewelry", "betting", "hospital", "stadium", "airport", "beach", "mansion", "military", "gas_station", "residential", "parking", "police_station", "ev_charging", "courthouse"] },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "updatedAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "name", "description", "category", "x", "y", "createdBy", "createdAt", "updatedAt"]
+    },
+    "MinistryAnnouncement": {
+      "title": "MinistryAnnouncement",
+      "description": "Internal or public bulletin issued by Ministry of Interior, Health, or Justice.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agency": { "type": "string", "enum": ["police", "health", "justice"] },
+        "audience": { "type": "string", "enum": ["internal", "public"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "isUrgent": { "type": "boolean" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "senderRank": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "senderAgency": { "type": "string", "enum": ["police", "health", "justice", "admin"] },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "agency", "audience", "title", "content", "isUrgent", "senderName", "senderRank", "senderAgency", "createdAt"]
     }
   },
   "firestore": {
@@ -1617,6 +1708,18 @@
     "/tikbookLiveBans/{banId}": {
       "schema": { "$ref": "#/entities/TikbookLiveBan" },
       "description": "Admin live broadcast bans."
+    },
+    "/tikbookLiveViewers/{viewerId}": {
+      "schema": { "$ref": "#/entities/TikbookLiveViewer" },
+      "description": "Real-time TikBook Live viewer heartbeat presence."
+    },
+    "/mapPins/{pinId}": {
+      "schema": { "$ref": "#/entities/MapPin" },
+      "description": "Interactive landmark pins placed by Admin on the city map."
+    },
+    "/ministryAnnouncements/{annId}": {
+      "schema": { "$ref": "#/entities/MinistryAnnouncement" },
+      "description": "Police and Health Ministry announcements for staff and citizens."
     }
   }
 }

@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
 import {
-  Settings2,
   Lock,
   User,
   LogIn,
-  ArrowRight,
   Smartphone,
 } from 'lucide-react';
 import { AgencyType } from '../types/mdt';
 import { CityEmblem } from './CityEmblem';
 import { CityLogo } from './CityLogo';
+
+type MdtSectorAgency = 'police' | 'justice' | 'health';
 
 interface LoginScreenProps {
   cityName: string;
@@ -24,22 +24,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onLogin,
   onBackToPhone,
 }) => {
-  const [selectedAgency, setSelectedAgency] = useState<AgencyType>('police');
+  const [selectedAgency, setSelectedAgency] = useState<MdtSectorAgency>('police');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-
-  const isMinistryMode = selectedAgency !== 'admin';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!username.trim() || !password) {
-      setError(
-        isMinistryMode
-          ? 'يرجى إدخال الرقم الوطني وكلمة السر الموحدة.'
-          : 'يرجى إدخال اسم المستخدم وكلمة المرور.'
-      );
+      setError('يرجى إدخال الرقم الوطني وكلمة السر الموحدة.');
       return;
     }
     const err = onLogin(selectedAgency, username.trim(), password);
@@ -54,31 +48,32 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       subtitle: 'بوابة العمليات الميدانية وإدارة البلاغات والدوريات',
       accentBtn: 'bg-blue-600 hover:bg-blue-500 focus-visible:ring-blue-500',
       ring: 'focus:border-blue-500',
+      glow: 'from-blue-600/15 via-transparent to-transparent',
     },
     justice: {
       title: 'وزارة العدل - القضاء',
       subtitle: 'البوابة القضائية لإصدار الأحكام والمذكرات وإدارة السجلات المدنية',
       accentBtn: 'bg-amber-600 hover:bg-amber-500 focus-visible:ring-amber-500',
       ring: 'focus:border-amber-500',
+      glow: 'from-amber-600/15 via-transparent to-transparent',
     },
     health: {
       title: 'وزارة الصحة - الإسعاف والطوارئ',
       subtitle: 'بوابة الطوارئ الطبية، البلاغات الإسعافية، والتقارير الصحية وكشف المسعفين',
       accentBtn: 'bg-emerald-600 hover:bg-emerald-500 focus-visible:ring-emerald-500',
       ring: 'focus:border-emerald-500',
-    },
-    admin: {
-      title: 'لوحة تحكم المسؤول العام',
-      subtitle: 'إدارة إعدادات المدينة، الرمز الموحد للقيادة، الرتب، الحسابات، والبنك',
-      accentBtn: 'bg-violet-600 hover:bg-violet-500 focus-visible:ring-violet-500',
-      ring: 'focus:border-violet-500',
+      glow: 'from-emerald-600/15 via-transparent to-transparent',
     },
   }[selectedAgency];
 
   return (
-    <div className="flex-1 max-w-full bg-[#0B0F19] text-slate-100 flex flex-col justify-between relative overflow-x-hidden">
-      {/* Top Bar with Back-to-Phone & Admin Switch */}
-      <header className="w-full px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0B0F19]/90 backdrop-blur-sm z-10">
+    <div className="flex-1 max-w-full bg-[#070B14] text-slate-100 flex flex-col justify-between relative overflow-x-hidden">
+      <div
+        className={`pointer-events-none absolute inset-0 bg-gradient-to-b ${agencyTheme.glow}`}
+      />
+
+      {/* Top Bar with Back-to-Phone */}
+      <header className="w-full px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0B101D]/90 backdrop-blur-md z-10">
         <div className="flex items-center gap-2.5 min-w-0">
           <CityLogo
             logoUrl={cityLogoUrl}
@@ -100,42 +95,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <button
               type="button"
               onClick={onBackToPhone}
-              className="flex items-center gap-1.5 px-3 min-h-[40px] sm:min-h-0 py-2 rounded-lg border border-slate-700 bg-[#111827] text-slate-200 hover:bg-slate-800 text-xs font-semibold transition-colors whitespace-nowrap"
+              className="flex items-center gap-1.5 px-3.5 min-h-[40px] sm:min-h-0 py-2 rounded-xl border border-slate-700/80 bg-[#111827] text-slate-200 hover:bg-slate-800 text-xs font-semibold transition-colors whitespace-nowrap"
             >
               <Smartphone className="w-4 h-4 shrink-0 text-blue-400" />
               <span>العودة للهاتف</span>
-            </button>
-          )}
-
-          {selectedAgency !== 'admin' ? (
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedAgency('admin');
-                setUsername('');
-                setPassword('');
-                setError(null);
-              }}
-              className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[40px] sm:min-h-0 py-2 rounded-lg border border-violet-500/40 bg-violet-600/10 text-violet-300 hover:bg-violet-600/20 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-            >
-              <Settings2 className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">دخول مسؤول النظام (Admin)</span>
-              <span className="sm:hidden">Admin</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedAgency('police');
-                setUsername('');
-                setPassword('');
-                setError(null);
-              }}
-              className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[40px] sm:min-h-0 py-2 rounded-lg border border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-800 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-            >
-              <ArrowRight className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">العودة لبوابة الوزارات</span>
-              <span className="sm:hidden">العودة</span>
             </button>
           )}
         </div>
@@ -145,8 +108,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       <main className="flex-1 flex items-center justify-center px-3 py-6 sm:p-8 z-10">
         <div className="w-full max-w-2xl">
           <div className="text-center mb-5 sm:mb-6">
-            <div className="inline-flex items-center justify-center mb-3">
-              <CityEmblem variant={selectedAgency} size={56} />
+            <div className="inline-flex items-center justify-center mb-3 p-3 rounded-2xl bg-[#111827]/90 border border-slate-800 shadow-lg">
+              <CityEmblem variant={selectedAgency} size={52} />
             </div>
             <h1 className="text-xl sm:text-3xl font-extrabold text-white tracking-tight">
               {cityName}
@@ -154,98 +117,72 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <p className="text-xs sm:text-sm text-slate-400 mt-1.5 px-2">{agencyTheme.subtitle}</p>
           </div>
 
-          <div className="rounded-xl bg-[#111827] border border-slate-800 shadow-2xl p-4 sm:p-8">
-            {/* Primary Agency Switcher (Police vs Justice vs Health) */}
-            {selectedAgency !== 'admin' && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 mb-5 sm:mb-6">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedAgency('police');
-                    setError(null);
-                  }}
-                  className={`flex items-center justify-center gap-2 px-3 min-h-[44px] py-3 rounded-lg border text-xs sm:text-sm font-semibold transition-all ${
-                    selectedAgency === 'police'
-                      ? 'bg-blue-600/15 border-blue-500 text-blue-300'
-                      : 'bg-[#0B0F19] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                  }`}
-                >
-                  <CityEmblem variant="police" size={20} className="shrink-0" />
-                  <span className="whitespace-nowrap">الأمن العام (الشرطة)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedAgency('justice');
-                    setError(null);
-                  }}
-                  className={`flex items-center justify-center gap-2 px-3 min-h-[44px] py-3 rounded-lg border text-xs sm:text-sm font-semibold transition-all ${
-                    selectedAgency === 'justice'
-                      ? 'bg-amber-600/15 border-amber-500 text-amber-300'
-                      : 'bg-[#0B0F19] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                  }`}
-                >
-                  <CityEmblem variant="justice" size={20} className="shrink-0" />
-                  <span className="whitespace-nowrap">وزارة العدل (القضاء)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedAgency('health');
-                    setError(null);
-                  }}
-                  className={`flex items-center justify-center gap-2 px-3 min-h-[44px] py-3 rounded-lg border text-xs sm:text-sm font-semibold transition-all ${
-                    selectedAgency === 'health'
-                      ? 'bg-emerald-600/15 border-emerald-500 text-emerald-300'
-                      : 'bg-[#0B0F19] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                  }`}
-                >
-                  <CityEmblem variant="health" size={20} className="shrink-0" />
-                  <span className="whitespace-nowrap">وزارة الصحة (EMS)</span>
-                </button>
-              </div>
-            )}
-
-            {selectedAgency === 'admin' && (
-              <div className="mb-5 sm:mb-6 pb-4 border-b border-slate-800 flex items-center gap-3">
-                <div className="p-2.5 rounded-lg bg-violet-600/15 border border-violet-500/40 text-violet-300 shrink-0">
-                  <Settings2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-sm sm:text-base font-bold text-white">
-                    دخول المسؤول العام (Admin)
-                  </h2>
-                  <p className="text-xs text-slate-400">صلاحيات الإدارة الكاملة للنظام والمدينة</p>
-                </div>
-              </div>
-            )}
+          <div className="rounded-2xl bg-[#0F1624]/95 backdrop-blur-xl border border-slate-800/90 shadow-2xl p-4 sm:p-8">
+            {/* Agency Switcher: Strictly Police, Justice, Health */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 mb-5 sm:mb-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedAgency('police');
+                  setError(null);
+                }}
+                className={`flex items-center justify-center gap-2 px-3 min-h-[44px] py-3 rounded-xl border text-xs sm:text-sm font-semibold transition-all ${
+                  selectedAgency === 'police'
+                    ? 'bg-blue-600/15 border-blue-500 text-blue-300 shadow-sm'
+                    : 'bg-[#090E1A] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                }`}
+              >
+                <CityEmblem variant="police" size={20} className="shrink-0" />
+                <span className="whitespace-nowrap">الأمن العام (الشرطة)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedAgency('justice');
+                  setError(null);
+                }}
+                className={`flex items-center justify-center gap-2 px-3 min-h-[44px] py-3 rounded-xl border text-xs sm:text-sm font-semibold transition-all ${
+                  selectedAgency === 'justice'
+                    ? 'bg-amber-600/15 border-amber-500 text-amber-300 shadow-sm'
+                    : 'bg-[#090E1A] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                }`}
+              >
+                <CityEmblem variant="justice" size={20} className="shrink-0" />
+                <span className="whitespace-nowrap">وزارة العدل (القضاء)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedAgency('health');
+                  setError(null);
+                }}
+                className={`flex items-center justify-center gap-2 px-3 min-h-[44px] py-3 rounded-xl border text-xs sm:text-sm font-semibold transition-all ${
+                  selectedAgency === 'health'
+                    ? 'bg-emerald-600/15 border-emerald-500 text-emerald-300 shadow-sm'
+                    : 'bg-[#090E1A] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                }`}
+              >
+                <CityEmblem variant="health" size={20} className="shrink-0" />
+                <span className="whitespace-nowrap">وزارة الصحة (EMS)</span>
+              </button>
+            </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  {isMinistryMode
-                    ? 'الرقم الوطني (اسم المستخدم الموحد — 6 أرقام)'
-                    : 'اسم المستخدم (Username)'}
+                  الرقم الوطني (اسم المستخدم الموحد — 6 أرقام)
                 </label>
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
-                    inputMode={isMinistryMode ? 'numeric' : 'text'}
-                    maxLength={isMinistryMode ? 6 : 80}
+                    inputMode="numeric"
+                    maxLength={6}
                     value={username}
-                    onChange={(e) =>
-                      setUsername(
-                        isMinistryMode ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value
-                      )
-                    }
-                    placeholder={
-                      isMinistryMode ? 'أدخل الرقم الوطني المكون من 6 أرقام' : 'أدخل اسم المستخدم'
-                    }
+                    onChange={(e) => setUsername(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="أدخل الرقم الوطني المكون من 6 أرقام"
                     dir="ltr"
-                    className={`w-full min-h-[44px] pr-10 pl-4 py-2.5 rounded-lg bg-[#0B0F19] border border-slate-800 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none ${
-                      isMinistryMode ? 'font-mono-tabular ' : ''
-                    }${agencyTheme.ring} text-right`}
+                    className={`w-full min-h-[44px] pr-10 pl-4 py-2.5 rounded-xl bg-[#090E1A] border border-slate-800 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none font-mono-tabular ${agencyTheme.ring} text-right`}
                     autoComplete="username"
                   />
                 </div>
@@ -253,9 +190,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  {isMinistryMode
-                    ? 'كلمة السر الموحدة (نفس كلمة سر الهاتف)'
-                    : 'كلمة المرور (Password)'}
+                  كلمة السر الموحدة (نفس كلمة سر الهاتف)
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
@@ -265,21 +200,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
                     dir="ltr"
-                    className={`w-full min-h-[44px] pr-10 pl-4 py-2.5 rounded-lg bg-[#0B0F19] border border-slate-800 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none ${agencyTheme.ring} text-right`}
+                    className={`w-full min-h-[44px] pr-10 pl-4 py-2.5 rounded-xl bg-[#090E1A] border border-slate-800 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none ${agencyTheme.ring} text-right`}
                     autoComplete="current-password"
                   />
                 </div>
               </div>
 
               {error && (
-                <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
                   {error}
                 </div>
               )}
 
               <button
                 type="submit"
-                className={`w-full min-h-[46px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-sm font-semibold text-white transition-colors focus:outline-none focus-visible:ring-2 ${agencyTheme.accentBtn}`}
+                className={`w-full min-h-[46px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold text-white transition-colors focus:outline-none focus-visible:ring-2 shadow-lg ${agencyTheme.accentBtn}`}
               >
                 <LogIn className="w-4 h-4 shrink-0" />
                 <span className="truncate">تسجيل الدخول إلى {agencyTheme.title}</span>

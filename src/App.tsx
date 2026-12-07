@@ -16,6 +16,7 @@ import {
   PhoneCall,
   Smartphone,
   Gift,
+  Megaphone,
 } from 'lucide-react';
 import {
   AgencyType,
@@ -54,13 +55,18 @@ import {
   InstallableAppId,
   JobDefinition,
   JudgePermissions,
+  MapPin,
   MAX_PROVINCES,
   MDTDatabase,
+  MinistryAnnouncement,
   OfficerDutyStatus,
   OfficerSpecialty,
   OperationLog,
   PhoneAppId,
+  PhoneLanguage,
+  PhoneNotificationItem,
   PhoneSession,
+  PhoneThemeMode,
   PhoneWallpaperId,
   PoliceOfficer,
   Province,
@@ -77,6 +83,7 @@ import {
   TikbookLiveMessage,
   TikbookLiveSpeechLog,
   TikbookLiveStream,
+  TikbookLiveViewer,
   TikbookVideo,
   ToastMessage,
   TurfZone,
@@ -128,6 +135,7 @@ import {
   fsCreateGangMessage,
   fsCreateHealthReport,
   fsCreateJob,
+  fsCreateMinistryAnnouncement,
   fsCreateRecordWithStatus,
   fsCreateSocialComment,
   fsCreateTikbookVideo,
@@ -154,6 +162,8 @@ import {
   fsDeleteHealthReport,
   fsDeleteJobSafely,
   fsDeleteJudgeRank,
+  fsDeleteMapPin,
+  fsDeleteMinistryAnnouncement,
   fsDeletePoliceRank,
   fsDeleteProvince,
   fsDeleteRecord,
@@ -168,6 +178,8 @@ import {
   fsImportCsvBatch,
   fsImportHealthCsvBatch,
   fsLeaveChatGroup,
+  fsMarkDirectMessagesRead,
+  fsRemoveLiveViewer,
   fsReorderHealthRanks,
   fsReorderPoliceRanks,
   fsReplaceEntireDatabase,
@@ -181,6 +193,7 @@ import {
   fsSaveHealthDepartment,
   fsSaveHealthRank,
   fsSaveJudgeRank,
+  fsSaveMapPin,
   fsSavePoliceRank,
   fsSaveSocialProfile,
   fsSaveTurfZone,
@@ -214,6 +227,7 @@ import {
   fsIncrementTikbookLiveLikes,
   fsSendTikbookLiveGift,
   fsSetTikbookLiveBan,
+  fsUpsertLiveViewer,
   ProvinceDoc,
   subscribeToMdtDatabase,
 } from './services/mdtFirestore';
@@ -228,6 +242,7 @@ import { PoliceRosterView } from './components/PoliceRosterView';
 import { HealthRosterView } from './components/HealthRosterView';
 import { IncomingReportsView } from './components/IncomingReportsView';
 import { HealthReportsView } from './components/HealthReportsView';
+import { MinistryAnnouncementsView } from './components/MinistryAnnouncementsView';
 import { AdminPanelView } from './components/AdminPanelView';
 import { LiveSupportLedgerView } from './components/LiveSupportLedgerView';
 import { CitizenProfileModal } from './components/CitizenProfileModal';
@@ -235,6 +250,8 @@ import { CommandPinModal } from './components/CommandPinModal';
 import { ToastContainer } from './components/ToastContainer';
 import { SmartphoneFrame } from './components/phone/SmartphoneFrame';
 import { SmartphoneLoginScreen } from './components/phone/SmartphoneLoginScreen';
+import { PhoneLockScreen } from './components/phone/PhoneLockScreen';
+import { PhoneSetupWizard } from './components/phone/PhoneSetupWizard';
 import { PhoneHomeScreen } from './components/phone/PhoneHomeScreen';
 import { PhoneBankApp } from './components/phone/PhoneBankApp';
 import { PhoneMessagesApp } from './components/phone/PhoneMessagesApp';
@@ -246,11 +263,12 @@ import { PhoneTaghreedaApp } from './components/phone/PhoneTaghreedaApp';
 import { PhoneTikbookApp } from './components/phone/PhoneTikbookApp';
 import { TIKBOOK_LIVE_GIFTS } from './components/phone/TikbookLiveStage';
 import { PhoneGangTabletApp } from './components/phone/PhoneGangTabletApp';
+import { PhoneMapsApp } from './components/phone/PhoneMapsApp';
 import { getCitizenStatusStyle } from './utils/statusStyles';
 import { PHONE_WALLPAPERS } from './utils/phoneThemes';
 
 const SESSION_USER_KEY = 'mdt_active_user_id';
-const PHONE_SESSION_KEY = 'mdt_phone_session';
+const PHONE_SESSION_KEY = 'mdt_phone_session_v2';
 const LAST_WALLPAPER_KEY = 'mdt_last_wallpaper_id';
 
 function migrateExclusiveAdmin(accounts: UserAccount[]): UserAccount[] {
@@ -290,6 +308,20 @@ export default function App() {
     }
   });
   const [activePhoneApp, setActivePhoneApp] = useState<PhoneAppId>('home');
+  const [isPhoneLocked, setIsPhoneLocked] = useState<boolean>(true);
+  const [phoneNotifications, setPhoneNotifications] = useState<PhoneNotificationItem[]>([]);
+  const [activeBannerNotif, setActiveBannerNotif] = useState<PhoneNotificationItem | null>(null);
+  const bannerTimerRef = useRef<number | null>(null);
+  const notificationsHydratedRef = useRef<string | null>(null);
+  const prevNotifSnapshotRef = useRef<{
+    msgIds: Set<string>;
+    groupMsgIds: Set<string>;
+    txIds: Set<string>;
+    liveIds: Set<string>;
+    annIds: Set<string>;
+    gangAnnIds: Set<string>;
+    repStatusMap: Map<string, string>;
+  } | null>(null);
   const [gangTabletSupervisorLaunch, setGangTabletSupervisorLaunch] = useState(false);
   const [initialTikbookVideoId, setInitialTikbookVideoId] = useState<string | null>(null);
   const [lastWallpaperId, setLastWallpaperId] = useState<PhoneWallpaperId>(() => {
@@ -301,7 +333,7 @@ export default function App() {
     } catch {
       // ignore localStorage errors
     }
-    return 'obsidian-blue';
+    return 'ios-titanium';
   });
 
   // MDT Session State
@@ -332,6 +364,25 @@ export default function App() {
     setToasts((prev) => [...prev, { id, type, text }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
+  };
+
+  const pushPhoneNotification = (
+    item: Omit<PhoneNotificationItem, 'id' | 'createdAt' | 'read'>
+  ) => {
+    const fullItem: PhoneNotificationItem = {
+      ...item,
+      id: generateId('pnotif'),
+      createdAt: new Date().toISOString(),
+      read: false,
+    };
+    setPhoneNotifications((prev) => [fullItem, ...prev].slice(0, 40));
+    setActiveBannerNotif(fullItem);
+    if (bannerTimerRef.current !== null) {
+      window.clearTimeout(bannerTimerRef.current);
+    }
+    bannerTimerRef.current = window.setTimeout(() => {
+      setActiveBannerNotif(null);
     }, 4500);
   };
 
@@ -543,6 +594,209 @@ export default function App() {
     }
   }, [phoneSession, currentPhoneCitizen?.wallpaperId, db.settings.adminWallpaperId]);
 
+  // Real-time Delta-Gated iOS Notifications Engine (never replays historical snapshot)
+  useEffect(() => {
+    const sessionKey =
+      phoneSession?.kind === 'admin'
+        ? `admin:${phoneAdminAccount?.id ?? 'acc-admin'}`
+        : phoneSession?.kind === 'citizen' && currentPhoneCitizen
+          ? `citizen:${currentPhoneCitizen.id}`
+          : null;
+
+    if (!isCloudReady || !sessionKey) {
+      notificationsHydratedRef.current = null;
+      prevNotifSnapshotRef.current = null;
+      return;
+    }
+
+    const myCitId = phoneSession?.kind === 'citizen' ? currentPhoneCitizen?.id ?? '' : '';
+    const myGroupIds = new Set(
+      myCitId
+        ? db.chatGroups.filter((g) => g.memberIds.includes(myCitId)).map((g) => g.id)
+        : []
+    );
+    const myGangIds = new Set(
+      myCitId
+        ? db.gangMembers.filter((m) => m.citizenId === myCitId).map((m) => m.gangId)
+        : []
+    );
+    const isAdminSess = phoneSession?.kind === 'admin';
+    const isPoliceCit = Boolean(
+      myCitId &&
+        (db.policeRoster.some((o) => o.citizenId === myCitId) ||
+          db.accounts.some((a) => a.citizenId === myCitId && a.agency === 'police' && a.active))
+    );
+    const isHealthCit = Boolean(
+      myCitId &&
+        (db.healthRoster.some((o) => o.citizenId === myCitId) ||
+          db.accounts.some((a) => a.citizenId === myCitId && a.agency === 'health' && a.active))
+    );
+    const isJusticeCit = Boolean(
+      myCitId &&
+        db.accounts.some((a) => a.citizenId === myCitId && a.agency === 'justice' && a.active)
+    );
+    const viewerLang: PhoneLanguage = isAdminSess
+      ? db.settings.adminPhoneLanguage ?? 'ar'
+      : currentPhoneCitizen?.phoneLanguage ?? 'ar';
+    const isEn = viewerLang === 'en';
+
+    const curMsgIds = new Set(db.messages.map((m) => m.id));
+    const curGroupMsgIds = new Set(db.chatGroupMessages.map((m) => m.id));
+    const curTxIds = new Set(db.bankTransactions.map((t) => t.id));
+    const curLiveIds = new Set(
+      db.tikbookLiveStreams.filter((s) => s.status === 'live').map((s) => s.id)
+    );
+    const curAnnIds = new Set(db.ministryAnnouncements.map((a) => a.id));
+    const curGangAnnIds = new Set(db.gangAnnouncements.map((a) => a.id));
+    const curRepStatusMap = new Map(db.emergencyReports.map((r) => [r.id, r.status]));
+
+    if (notificationsHydratedRef.current !== sessionKey || !prevNotifSnapshotRef.current) {
+      notificationsHydratedRef.current = sessionKey;
+      prevNotifSnapshotRef.current = {
+        msgIds: curMsgIds,
+        groupMsgIds: curGroupMsgIds,
+        txIds: curTxIds,
+        liveIds: curLiveIds,
+        annIds: curAnnIds,
+        gangAnnIds: curGangAnnIds,
+        repStatusMap: curRepStatusMap,
+      };
+      return;
+    }
+
+    const prev = prevNotifSnapshotRef.current;
+
+    if (myCitId) {
+      for (const msg of db.messages) {
+        if (!prev.msgIds.has(msg.id) && msg.receiverId === myCitId && msg.senderId !== myCitId) {
+          pushPhoneNotification({
+            appId: 'messages',
+            title: isEn ? `Message from ${msg.senderName}` : `رسالة جديدة من ${msg.senderName}`,
+            body: msg.text,
+            accent: 'emerald',
+          });
+        }
+      }
+
+      for (const gmsg of db.chatGroupMessages) {
+        if (
+          !prev.groupMsgIds.has(gmsg.id) &&
+          gmsg.senderId !== myCitId &&
+          myGroupIds.has(gmsg.groupId)
+        ) {
+          const grp = db.chatGroups.find((g) => g.id === gmsg.groupId);
+          pushPhoneNotification({
+            appId: 'messages',
+            title: grp ? `${grp.name} · ${gmsg.senderName}` : gmsg.senderName,
+            body: gmsg.text,
+            accent: 'emerald',
+          });
+        }
+      }
+
+      for (const tx of db.bankTransactions) {
+        if (!prev.txIds.has(tx.id) && tx.toCitizenId === myCitId) {
+          pushPhoneNotification({
+            appId: 'bank',
+            title: isEn
+              ? `Bank Deposit: +$${tx.amount.toLocaleString('en-US')}`
+              : `إيداع بنكي جديد: +$${tx.amount.toLocaleString('en-US')}`,
+            body: `${tx.fromName} — ${tx.reason}`,
+            accent: 'emerald',
+          });
+        }
+      }
+
+      for (const rep of db.emergencyReports) {
+        if (rep.reporterCitizenId === myCitId) {
+          const oldStatus = prev.repStatusMap.get(rep.id);
+          if (oldStatus && oldStatus !== rep.status) {
+            pushPhoneNotification({
+              appId: 'reports',
+              title: isEn ? `911 Report Update` : `تحديث بلاغ الطوارئ 911`,
+              body: `${rep.title} ← ${rep.status}`,
+              accent: 'rose',
+            });
+          }
+        }
+      }
+
+      for (const ga of db.gangAnnouncements) {
+        if (!prev.gangAnnIds.has(ga.id) && myGangIds.has(ga.gangId) && ga.authorCitizenId !== myCitId) {
+          pushPhoneNotification({
+            appId: 'gang_tablet',
+            title: isEn ? `Gang Alert: ${ga.title}` : `تعميم عصابة: ${ga.title}`,
+            body: ga.content,
+            accent: 'purple',
+          });
+        }
+      }
+    }
+
+    for (const st of db.tikbookLiveStreams) {
+      if (
+        st.status === 'live' &&
+        !prev.liveIds.has(st.id) &&
+        st.broadcasterOwnerId !== (isAdminSess ? phoneAdminAccount?.id ?? 'acc-admin' : myCitId)
+      ) {
+        pushPhoneNotification({
+          appId: 'tikbook',
+          title: isEn ? `${st.broadcasterName} is Live!` : `${st.broadcasterName} بدأ بثاً مباشراً`,
+          body: st.title,
+          accent: 'rose',
+        });
+      }
+    }
+
+    for (const ann of db.ministryAnnouncements) {
+      if (!prev.annIds.has(ann.id)) {
+        const canSee =
+          isAdminSess ||
+          ann.audience === 'public' ||
+          (ann.audience === 'internal' &&
+            ((ann.agency === 'police' && isPoliceCit) ||
+              (ann.agency === 'health' && isHealthCit) ||
+              (ann.agency === 'justice' && isJusticeCit)));
+        if (canSee) {
+          pushPhoneNotification({
+            appId: 'ministry_bulletins',
+            title: isEn ? `Ministry Bulletin: ${ann.title}` : `تعميم وزاري: ${ann.title}`,
+            body: ann.content,
+            accent: 'amber',
+          });
+        }
+      }
+    }
+
+    prevNotifSnapshotRef.current = {
+      msgIds: curMsgIds,
+      groupMsgIds: curGroupMsgIds,
+      txIds: curTxIds,
+      liveIds: curLiveIds,
+      annIds: curAnnIds,
+      gangAnnIds: curGangAnnIds,
+      repStatusMap: curRepStatusMap,
+    };
+  }, [
+    isCloudReady,
+    phoneSession,
+    currentPhoneCitizen,
+    phoneAdminAccount,
+    db.messages,
+    db.chatGroups,
+    db.chatGroupMessages,
+    db.bankTransactions,
+    db.tikbookLiveStreams,
+    db.ministryAnnouncements,
+    db.gangAnnouncements,
+    db.gangMembers,
+    db.emergencyReports,
+    db.policeRoster,
+    db.healthRoster,
+    db.accounts,
+    db.settings.adminPhoneLanguage,
+  ]);
+
   const currentRankName = useMemo(() => {
     if (!currentUser) return '';
     if (currentUser.agency === 'admin') return 'المسؤول العام للنظام';
@@ -629,6 +883,7 @@ export default function App() {
       return 'كلمة السر غير صحيحة.';
     }
     setPhoneSession({ kind: 'citizen', citizenId: citizen.id });
+    setIsPhoneLocked(false);
     setActivePhoneApp('home');
     addToast('success', `تم فتح الهاتف: أهلاً ${getCitizenFullName(citizen)}`);
     return null;
@@ -648,6 +903,7 @@ export default function App() {
       return 'الحساب معطّل.';
     }
     setPhoneSession({ kind: 'admin', accountId: account.id });
+    setIsPhoneLocked(false);
     setCurrentUserId(account.id);
     setActivePhoneApp('home');
     addToast('success', `أهلاً بك، ${account.fullName}`);
@@ -657,6 +913,53 @@ export default function App() {
   const handlePhoneLogout = () => {
     setPhoneSession(null);
     setActivePhoneApp('home');
+    setIsPhoneLocked(true);
+    setPhoneNotifications([]);
+    setActiveBannerNotif(null);
+    notificationsHydratedRef.current = null;
+    prevNotifSnapshotRef.current = null;
+  };
+
+  const handleCompletePhoneSetup = async (prefs: {
+    phonePin: string;
+    phoneTheme: PhoneThemeMode;
+    phoneLanguage: PhoneLanguage;
+  }) => {
+    if (!currentPhoneCitizen) return;
+    await fsUpdateCitizen(currentPhoneCitizen.id, {
+      phonePin: prefs.phonePin,
+      phoneTheme: prefs.phoneTheme,
+      phoneLanguage: prefs.phoneLanguage,
+      phoneSetupCompleted: true,
+    });
+    setIsPhoneLocked(false);
+    addToast('success', prefs.phoneLanguage === 'en' ? 'iPhone setup complete!' : 'تم إعداد هاتفك وحفظ رمز الأمان بنجاح!');
+  };
+
+  const handleUpdatePhonePreferences = async (prefs: {
+    phonePin?: string;
+    phoneTheme?: PhoneThemeMode;
+    phoneLanguage?: PhoneLanguage;
+  }) => {
+    if (phoneSession?.kind === 'admin') {
+      const nextSettings: SystemSettings = {
+        ...db.settings,
+        ...(prefs.phonePin !== undefined ? { adminPhonePin: prefs.phonePin } : {}),
+        ...(prefs.phoneTheme !== undefined ? { adminPhoneTheme: prefs.phoneTheme } : {}),
+        ...(prefs.phoneLanguage !== undefined ? { adminPhoneLanguage: prefs.phoneLanguage } : {}),
+      };
+      await fsUpdateSettings(nextSettings);
+      addToast('success', 'تم تحديث إعدادات هاتف المسؤول.');
+      return;
+    }
+    if (!currentPhoneCitizen) return;
+    await fsUpdateCitizen(currentPhoneCitizen.id, {
+      ...(prefs.phonePin !== undefined ? { phonePin: prefs.phonePin } : {}),
+      ...(prefs.phoneTheme !== undefined ? { phoneTheme: prefs.phoneTheme } : {}),
+      ...(prefs.phoneLanguage !== undefined ? { phoneLanguage: prefs.phoneLanguage } : {}),
+      phoneSetupCompleted: true,
+    });
+    addToast('success', prefs.phoneLanguage === 'en' ? 'Settings updated.' : 'تم تحديث تفضيلات الهاتف بنجاح.');
   };
 
   const handleChangeCitizenPhonePassword = (newPassword: string): string | null => {
@@ -710,6 +1013,27 @@ export default function App() {
       gang_tablet: 'تابلت العصابات',
     };
     addToast('success', `تم تحميل وتثبيت تطبيق ${labelMap[appId]} في هاتفك!`);
+  };
+
+  const handleUninstallPhoneApp = (appId: InstallableAppId) => {
+    if (phoneSession?.kind === 'admin' || !currentPhoneCitizen) return;
+    const baseApps: InstallableAppId[] = Array.isArray(currentPhoneCitizen.installedApps)
+      ? [...currentPhoneCitizen.installedApps]
+      : currentPhoneCitizen.mdtInstalled
+        ? ['mdt']
+        : [];
+    const nextApps = baseApps.filter((id) => id !== appId);
+    runCloudOp(
+      fsUpdateCitizen(currentPhoneCitizen.id, {
+        installedApps: nextApps,
+        ...(appId === 'mdt' ? { mdtInstalled: false } : {}),
+      }),
+      'تعذر إزالة التطبيق في السحابة.'
+    );
+    if (activePhoneApp === appId) {
+      setActivePhoneApp('home');
+    }
+    addToast('info', 'تمت إزالة التطبيق من الشاشة الرئيسية (يمكنك إعادة تثبيته من المتجر).');
   };
 
   const handleSavePhoneAvatar = (avatarUrl: string) => {
@@ -1456,6 +1780,35 @@ export default function App() {
     }
   };
 
+  const handleJoinLiveStream = (streamId: string) => {
+    const viewerOwnerId =
+      phoneSession?.kind === 'admin'
+        ? phoneAdminAccount?.id ?? 'acc-admin'
+        : currentPhoneCitizen?.id ?? '';
+    if (!viewerOwnerId) return;
+    const viewerName =
+      phoneSession?.kind === 'admin'
+        ? phoneAdminAccount?.fullName ?? 'المسؤول العام'
+        : getCitizenFullName(currentPhoneCitizen);
+    const viewer: TikbookLiveViewer = {
+      id: `${streamId}__${viewerOwnerId}`,
+      streamId,
+      viewerOwnerId,
+      viewerName,
+      lastSeenAt: new Date().toISOString(),
+    };
+    fsUpsertLiveViewer(viewer).catch(() => {});
+  };
+
+  const handleLeaveLiveStream = (streamId: string) => {
+    const viewerOwnerId =
+      phoneSession?.kind === 'admin'
+        ? phoneAdminAccount?.id ?? 'acc-admin'
+        : currentPhoneCitizen?.id ?? '';
+    if (!viewerOwnerId) return;
+    fsRemoveLiveViewer(`${streamId}__${viewerOwnerId}`).catch(() => {});
+  };
+
   const handleAdminStopLiveStream = (streamId: string) => {
     const isAdminActor = isAdmin || phoneSession?.kind === 'admin';
     if (!isAdminActor) return;
@@ -1691,6 +2044,120 @@ export default function App() {
     return null;
   };
 
+  const handleAdminUpdateCitizenPin = (citizenId: string, newPin: string): string | null => {
+    const target = db.citizens.find((c) => c.id === citizenId);
+    if (!target) return 'المواطن غير موجود.';
+    const clean = newPin.trim();
+    if (!/^\d{4}$/.test(clean)) {
+      return 'رمز PIN يجب أن يتكون من 4 أرقام.';
+    }
+    const log = makeLog(
+      'تعديل رمز قفل هاتف مواطن (PIN)',
+      `${getCitizenFullName(target)} (${target.nationalId})`
+    );
+    runCloudOp(
+      fsUpdateCitizen(citizenId, { phonePin: clean, phoneSetupCompleted: true }, log),
+      'تعذر تحديث رمز قفل الهاتف في السحابة.'
+    );
+    addToast('success', `تم تحديث رمز قفل الهاتف للمواطن ${getCitizenFullName(target)}.`);
+    return null;
+  };
+
+  const handleMarkDirectMessagesRead = (messageIds: string[]) => {
+    if (!currentPhoneCitizen || messageIds.length === 0) return;
+    fsMarkDirectMessagesRead(
+      messageIds,
+      currentPhoneCitizen.id,
+      new Date().toISOString()
+    ).catch(() => {});
+  };
+
+  const handleUpdateCityMapUrl = (url: string) => {
+    const cleanUrl = url.trim();
+    const nextSettings: SystemSettings = { ...db.settings, cityMapUrl: cleanUrl };
+    const log = makeLog(
+      'تحديث خريطة المدينة',
+      cleanUrl ? 'تم اعتماد صورة خريطة جديدة' : 'تمت استعادة الخريطة الافتراضية'
+    );
+    runCloudOp(fsUpdateSettings(nextSettings, log), 'تعذر حفظ صورة الخريطة في السحابة.');
+    addToast('success', 'تم تحديث صورة خريطة المدينة بنجاح.');
+  };
+
+  const handleSaveMapPin = async (pin: MapPin, isNew: boolean) => {
+    const log = makeLog(isNew ? 'إضافة معلم خريطة' : 'تعديل معلم خريطة', pin.name);
+    try {
+      await fsSaveMapPin(pin, isNew, log);
+      addToast('success', isNew ? `تمت إضافة المعلم "${pin.name}".` : `تم تحديث "${pin.name}".`);
+    } catch (err) {
+      console.error(err);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('operationType') || msg.includes('Missing or insufficient permissions')) {
+        setFatalError(err instanceof Error ? err : new Error(msg));
+        return;
+      }
+      addToast('error', 'تعذر حفظ معلم الخريطة في السحابة.');
+      throw new Error('تعذر حفظ معلم الخريطة في السحابة.');
+    }
+  };
+
+  const handleDeleteMapPin = (pinId: string) => {
+    const target = db.mapPins.find((p) => p.id === pinId);
+    const log = makeLog('حذف معلم خريطة', target?.name ?? pinId);
+    runCloudOp(fsDeleteMapPin(pinId, log), 'تعذر حذف المعلم من السحابة.');
+    addToast('warning', 'تم حذف معلم الخريطة.');
+  };
+
+  const handleCreateMinistryAnnouncement = async (payload: {
+    agency: 'police' | 'health' | 'justice';
+    audience: 'internal' | 'public';
+    title: string;
+    content: string;
+    isUrgent: boolean;
+    senderName: string;
+    senderRank: string;
+  }): Promise<string | null> => {
+    const senderAgency =
+      currentUser?.agency === 'health'
+        ? 'health'
+        : currentUser?.agency === 'police'
+          ? 'police'
+          : currentUser?.agency === 'justice'
+            ? 'justice'
+            : 'admin';
+    const ann: MinistryAnnouncement = {
+      id: generateId('mann'),
+      agency: payload.agency,
+      audience: payload.audience,
+      title: payload.title.trim(),
+      content: payload.content.trim(),
+      isUrgent: payload.isUrgent,
+      senderName: payload.senderName.trim() || currentUser?.fullName || 'القيادة',
+      senderRank: payload.senderRank.trim() || currentRankName || 'مسؤول',
+      senderAgency,
+      createdAt: new Date().toISOString(),
+    };
+    const agencyLabel =
+      ann.agency === 'police' ? 'الشرطة' : ann.agency === 'health' ? 'الصحة' : 'القضاء';
+    const log = makeLog(
+      `إصدار تعميم ${agencyLabel} (${ann.audience === 'public' ? 'عام' : 'داخلي'})`,
+      ann.title
+    );
+    try {
+      await fsCreateMinistryAnnouncement(ann, log);
+      addToast('success', 'تم نشر التعميم الوزاري بنجاح.');
+      return null;
+    } catch {
+      return 'تعذر نشر التعميم في السحابة.';
+    }
+  };
+
+  const handleDeleteMinistryAnnouncement = (annId: string) => {
+    const target = db.ministryAnnouncements.find((a) => a.id === annId);
+    const log = makeLog('حذف تعميم وزاري', target?.title ?? annId);
+    runCloudOp(fsDeleteMinistryAnnouncement(annId, log), 'تعذر حذف التعميم في السحابة.');
+    addToast('warning', 'تم حذف التعميم الوزاري.');
+  };
+
   // Smartphone Messages
   const handleSendPhoneMessage = (
     receiverCitizenId: string,
@@ -1710,6 +2177,7 @@ export default function App() {
       receiverName: getCitizenFullName(receiver),
       receiverNationalId: receiver.nationalId,
       text: text.trim(),
+      readAt: '',
       ...(replyTo
         ? {
             replyToId: replyTo.id,
@@ -3945,6 +4413,9 @@ export default function App() {
       tikbookLiveSpeechLogIds: db.tikbookLiveSpeechLogs.map((l) => l.id),
       tikbookLiveGiftRecordIds: db.tikbookLiveGiftRecords.map((r) => r.id),
       tikbookLiveBanIds: db.tikbookLiveBans.map((b) => b.id),
+      tikbookLiveViewerIds: db.tikbookLiveViewers.map((v) => v.id),
+      mapPinIds: db.mapPins.map((p) => p.id),
+      ministryAnnouncementIds: db.ministryAnnouncements.map((a) => a.id),
       gangIds: db.gangs.map((g) => g.id),
       gangRankIds: db.gangRanks.map((r) => r.id),
       gangMemberIds: db.gangMembers.map((m) => m.id),
@@ -4022,6 +4493,11 @@ export default function App() {
         tikbookLiveSpeechLogs: Array.isArray(parsed.tikbookLiveSpeechLogs) ? parsed.tikbookLiveSpeechLogs : [],
         tikbookLiveGiftRecords: Array.isArray(parsed.tikbookLiveGiftRecords) ? parsed.tikbookLiveGiftRecords : [],
         tikbookLiveBans: Array.isArray(parsed.tikbookLiveBans) ? parsed.tikbookLiveBans : [],
+        tikbookLiveViewers: Array.isArray(parsed.tikbookLiveViewers) ? parsed.tikbookLiveViewers : [],
+        mapPins: Array.isArray(parsed.mapPins) ? parsed.mapPins : [],
+        ministryAnnouncements: Array.isArray(parsed.ministryAnnouncements)
+          ? parsed.ministryAnnouncements
+          : [],
         gangs: Array.isArray(parsed.gangs) ? parsed.gangs : [],
         gangRanks: Array.isArray(parsed.gangRanks) ? parsed.gangRanks : [],
         gangMembers: Array.isArray(parsed.gangMembers) ? parsed.gangMembers : [],
@@ -4489,9 +4965,9 @@ export default function App() {
       ? db.settings.adminAvatarUrl ?? ''
       : currentPhoneCitizen?.avatarUrl ?? '';
     const currentWallpaperId: PhoneWallpaperId = isAdminPhone
-      ? db.settings.adminWallpaperId ?? 'obsidian-blue'
+      ? db.settings.adminWallpaperId ?? 'ios-titanium'
       : phoneSession?.kind === 'citizen'
-        ? currentPhoneCitizen?.wallpaperId ?? 'obsidian-blue'
+        ? currentPhoneCitizen?.wallpaperId ?? 'ios-titanium'
         : lastWallpaperId;
     const installedApps: InstallableAppId[] = isAdminPhone
       ? ['mdt', 'taghreeda', 'tikbook', 'gang_tablet']
@@ -4508,11 +4984,56 @@ export default function App() {
             r.reporterCitizenId === currentPhoneCitizen?.id && r.status !== 'مغلق'
         ).length;
 
-    if (phoneSession && activePhoneApp === 'gang_tablet') {
+    const phoneTheme: PhoneThemeMode = isAdminPhone
+      ? db.settings.adminPhoneTheme ?? 'dark'
+      : currentPhoneCitizen?.phoneTheme ?? 'dark';
+    const phoneLanguage: PhoneLanguage = isAdminPhone
+      ? db.settings.adminPhoneLanguage ?? 'ar'
+      : currentPhoneCitizen?.phoneLanguage ?? 'ar';
+    const expectedPhonePin = isAdminPhone
+      ? db.settings.adminPhonePin || '0000'
+      : currentPhoneCitizen?.phonePin || '0000';
+    const phoneOwnerName = isAdminPhone
+      ? phoneAdminAccount?.fullName ?? 'المسؤول العام'
+      : getCitizenFullName(currentPhoneCitizen);
+    const phoneOwnerNationalId = isAdminPhone
+      ? 'ADMIN'
+      : currentPhoneCitizen?.nationalId ?? '000000';
+    const needsPhoneSetup =
+      Boolean(phoneSession) &&
+      !isAdminPhone &&
+      Boolean(currentPhoneCitizen) &&
+      (!currentPhoneCitizen?.phoneSetupCompleted || !currentPhoneCitizen?.phonePin);
+
+    const unreadMessagesCount = currentPhoneCitizen
+      ? db.messages.filter(
+          (m) => m.receiverId === currentPhoneCitizen.id && !m.readAt && !m.isDeleted
+        ).length
+      : 0;
+
+    const handleNotificationClick = (notif: PhoneNotificationItem) => {
+      setPhoneNotifications((prev) =>
+        prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n))
+      );
+      setActiveBannerNotif(null);
+      if (phoneSession && !needsPhoneSetup && !isPhoneLocked) {
+        if (notif.appId === 'ministry_bulletins') {
+          if (currentUser) {
+            setActiveTab('announcements');
+            setDeviceMode('tablet');
+          }
+          return;
+        }
+        if (notif.appId === 'gang_tablet') setGangTabletSupervisorLaunch(false);
+        setActivePhoneApp(notif.appId);
+      }
+    };
+
+    if (phoneSession && !needsPhoneSetup && !isPhoneLocked && activePhoneApp === 'gang_tablet') {
       return (
         <div
           className="min-h-screen bg-[#04060D] flex flex-col items-center justify-center lg:p-4 xl:p-6"
-          dir="rtl"
+          dir={phoneLanguage === 'en' ? 'ltr' : 'rtl'}
         >
           <div className="w-full max-w-[1360px] flex-1 min-h-screen lg:min-h-[calc(100vh-3rem)] lg:max-h-[920px] lg:rounded-[28px] lg:border-[6px] lg:border-slate-800 bg-[#06080F] shadow-2xl overflow-hidden flex flex-col relative">
             <PhoneGangTabletApp
@@ -4530,6 +5051,8 @@ export default function App() {
               gangBroadcastLogs={db.gangBroadcastLogs}
               initialSupervisorPortal={gangTabletSupervisorLaunch}
               turfZones={db.turfZones}
+              cityMapUrl={db.settings.cityMapUrl}
+              mapPins={db.mapPins}
               darkWebPosts={db.darkWebPosts}
               darkWebComments={db.darkWebComments}
               darkWebReactions={db.darkWebReactions}
@@ -4568,7 +5091,17 @@ export default function App() {
       <>
         <SmartphoneFrame
           cityName={db.settings.cityName}
-          showHomeBar={Boolean(phoneSession)}
+          showHomeBar={Boolean(phoneSession) && !needsPhoneSetup && !isPhoneLocked}
+          theme={phoneTheme}
+          language={phoneLanguage}
+          notifications={phoneNotifications}
+          activeBanner={activeBannerNotif}
+          onDismissBanner={() => setActiveBannerNotif(null)}
+          onClickNotification={handleNotificationClick}
+          onClearNotifications={() => setPhoneNotifications([])}
+          onLockDevice={
+            phoneSession && !needsPhoneSetup ? () => setIsPhoneLocked(true) : undefined
+          }
           onPressHome={() => {
             setInitialTikbookVideoId(null);
             setGangTabletSupervisorLaunch(false);
@@ -4583,6 +5116,29 @@ export default function App() {
               onCitizenLogin={handlePhoneCitizenLogin}
               onAdminLogin={handlePhoneAdminLogin}
             />
+          ) : needsPhoneSetup && currentPhoneCitizen ? (
+            <PhoneSetupWizard
+              cityName={db.settings.cityName}
+              cityLogoUrl={db.settings.cityLogoUrl}
+              ownerName={phoneOwnerName}
+              initialTheme={phoneTheme}
+              initialLanguage={phoneLanguage}
+              onComplete={handleCompletePhoneSetup}
+            />
+          ) : isPhoneLocked ? (
+            <PhoneLockScreen
+              cityName={db.settings.cityName}
+              cityLogoUrl={db.settings.cityLogoUrl}
+              ownerName={phoneOwnerName}
+              ownerNationalId={phoneOwnerNationalId}
+              expectedPin={expectedPhonePin}
+              avatarUrl={currentAvatarUrl}
+              wallpaperId={currentWallpaperId}
+              theme={phoneTheme}
+              language={phoneLanguage}
+              onUnlock={() => setIsPhoneLocked(false)}
+              onNotYouLogout={handlePhoneLogout}
+            />
           ) : activePhoneApp === 'home' ? (
             <PhoneHomeScreen
               cityName={db.settings.cityName}
@@ -4591,9 +5147,12 @@ export default function App() {
               adminAccount={phoneAdminAccount}
               avatarUrl={currentAvatarUrl}
               wallpaperId={currentWallpaperId}
+              theme={phoneTheme}
+              language={phoneLanguage}
               installedApps={installedApps}
               mdtInstalled={isMdtInstalledForPhone}
               openReportsCount={openReportsCount}
+              unreadMessagesCount={unreadMessagesCount}
               activeGangSupervisor={activePhoneGangSupervisor}
               assignedSupervisorGangsCount={assignedSupervisorGangsCount}
               onOpenApp={(app) => {
@@ -4606,6 +5165,7 @@ export default function App() {
                 setGangTabletSupervisorLaunch(true);
                 setActivePhoneApp('gang_tablet');
               }}
+              onUninstallApp={handleUninstallPhoneApp}
               onLogout={handlePhoneLogout}
             />
           ) : activePhoneApp === 'bank' ? (
@@ -4624,6 +5184,8 @@ export default function App() {
               }
               onEntityDeposit={handleCitizenEntityDeposit}
               onEntityWithdraw={handleCitizenEntityWithdraw}
+              theme={phoneTheme}
+              language={phoneLanguage}
             />
           ) : activePhoneApp === 'messages' ? (
             <PhoneMessagesApp
@@ -4645,6 +5207,7 @@ export default function App() {
               onToggleGroupReaction={handleToggleGroupReaction}
               onDeleteGroupMessage={handleDeleteGroupMessage}
               onTypingActivity={handleTypingActivity}
+              onMarkMessagesRead={handleMarkDirectMessagesRead}
               onOpenTikbookVideo={(videoId) => {
                 setInitialTikbookVideoId(videoId);
                 setActivePhoneApp('tikbook');
@@ -4658,14 +5221,28 @@ export default function App() {
               reports={db.emergencyReports}
               onBack={() => setActivePhoneApp('home')}
               onCreateReport={handleCreateEmergencyReport}
+              theme={phoneTheme}
+              language={phoneLanguage}
+            />
+          ) : activePhoneApp === 'maps' ? (
+            <PhoneMapsApp
+              cityName={db.settings.cityName}
+              cityMapUrl={db.settings.cityMapUrl}
+              mapPins={db.mapPins}
+              theme={phoneTheme}
+              language={phoneLanguage}
+              onBack={() => setActivePhoneApp('home')}
             />
           ) : activePhoneApp === 'store' ? (
             <PhoneStoreApp
               cityName={db.settings.cityName}
               installedApps={installedApps}
               isAdminSession={isAdminPhone}
+              theme={phoneTheme}
+              language={phoneLanguage}
               onBack={() => setActivePhoneApp('home')}
               onInstallApp={handleInstallPhoneApp}
+              onUninstallApp={handleUninstallPhoneApp}
               onOpenPhoneApp={(app) => setActivePhoneApp(app)}
               onOpenMdtTablet={handleOpenMdtTablet}
             />
@@ -4676,9 +5253,13 @@ export default function App() {
               adminAccount={phoneAdminAccount}
               currentAvatarUrl={currentAvatarUrl}
               currentWallpaperId={currentWallpaperId}
+              currentPin={expectedPhonePin}
+              currentTheme={phoneTheme}
+              currentLanguage={phoneLanguage}
               onBack={() => setActivePhoneApp('home')}
               onSaveAvatar={handleSavePhoneAvatar}
               onSaveWallpaper={handleSavePhoneWallpaper}
+              onSavePreferences={handleUpdatePhonePreferences}
             />
           ) : activePhoneApp === 'taghreeda' ? (
             <PhoneTaghreedaApp
@@ -4739,12 +5320,16 @@ export default function App() {
               liveStreams={db.tikbookLiveStreams}
               liveMessages={db.tikbookLiveMessages}
               liveBans={db.tikbookLiveBans}
+              liveViewers={db.tikbookLiveViewers}
               onStartLiveStream={handleStartLiveStream}
               onEndLiveStream={handleEndLiveStream}
               onSendLiveSpeech={handleSendLiveSpeech}
               onSendLiveChatMessage={handleSendLiveChatMessage}
               onTapLiveLike={handleTapLiveLike}
               onSendLiveGift={handleSendLiveGift}
+              onJoinLiveStream={handleJoinLiveStream}
+              onLeaveLiveStream={handleLeaveLiveStream}
+              language={phoneLanguage}
             />
           ) : (
             <PhoneCitizenIdApp
@@ -4759,6 +5344,8 @@ export default function App() {
               onChangePassword={handleChangeCitizenPhonePassword}
               onSaveAvatar={handleSavePhoneAvatar}
               onNotify={(type, text) => addToast(type, text)}
+              theme={phoneTheme}
+              language={phoneLanguage}
             />
           )}
         </SmartphoneFrame>
@@ -4842,6 +5429,12 @@ export default function App() {
       icon: <PhoneCall className="w-4 h-4" />,
       visible: isPolice || isHealth || isAdmin,
       badge: pendingReportsCount,
+    },
+    {
+      id: 'announcements',
+      label: 'التعميمات الوزارية',
+      icon: <Megaphone className="w-4 h-4" />,
+      visible: isPolice || isHealth || isJustice || isAdmin,
     },
     {
       id: 'citizens',
@@ -5290,6 +5883,32 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'announcements' && (isPolice || isHealth || isJustice || isAdmin) && (
+                <MinistryAnnouncementsView
+                  cityName={db.settings.cityName}
+                  currentAgency={
+                    isAdmin ? 'admin' : isHealth ? 'health' : isJustice ? 'justice' : 'police'
+                  }
+                  announcements={db.ministryAnnouncements}
+                  defaultSenderName={currentUser.fullName}
+                  defaultSenderRank={currentRankName}
+                  canPublish={
+                    isAdmin ||
+                    (isPolice && commandMode) ||
+                    (isHealth && healthCommandMode) ||
+                    (isJustice && (judgePerms.manageVerdicts || judgePerms.manageWarrants))
+                  }
+                  canDelete={
+                    isAdmin ||
+                    (isPolice && commandMode) ||
+                    (isHealth && healthCommandMode) ||
+                    (isJustice && judgePerms.deleteRecords)
+                  }
+                  onCreateAnnouncement={handleCreateMinistryAnnouncement}
+                  onDeleteAnnouncement={handleDeleteMinistryAnnouncement}
+                />
+              )}
+
               {activeTab === 'citizens' && (
                 <CitizensView
                   citizens={db.citizens}
@@ -5474,6 +6093,11 @@ export default function App() {
                   tikbookLiveBans={db.tikbookLiveBans}
                   onAdminStopLiveStream={handleAdminStopLiveStream}
                   onToggleTikbookLiveBan={handleToggleTikbookLiveBan}
+                  mapPins={db.mapPins}
+                  onUpdateCityMapUrl={handleUpdateCityMapUrl}
+                  onSaveMapPin={handleSaveMapPin}
+                  onDeleteMapPin={handleDeleteMapPin}
+                  onAdminUpdateCitizenPin={handleAdminUpdateCitizenPin}
                 />
               )}
             </div>

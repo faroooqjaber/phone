@@ -4,13 +4,17 @@ import {
   ArrowRight,
   BadgeCheck,
   Ban,
+  Bell,
   CheckCircle2,
   Clapperboard,
   Coins,
+  Compass,
   Copy,
+  Eye,
   Film,
   Gift,
   Heart,
+  Home,
   Link2,
   Loader2,
   Maximize2,
@@ -30,6 +34,7 @@ import {
   Trash2,
   Trophy,
   Upload,
+  User,
   UserCheck,
   UserPlus,
   Video,
@@ -39,6 +44,7 @@ import {
 } from 'lucide-react';
 import {
   Citizen,
+  PhoneLanguage,
   SocialComment,
   SocialFollow,
   SocialLike,
@@ -49,6 +55,7 @@ import {
   TikbookLiveGiftId,
   TikbookLiveMessage,
   TikbookLiveStream,
+  TikbookLiveViewer,
   TikbookVideo,
   UserAccount,
 } from '../../types/mdt';
@@ -61,6 +68,7 @@ import {
   PreparedTikbookVideo,
   validateDirectVideoUrl,
 } from '../../utils/phoneThemes';
+import { getPhoneCopy } from '../../utils/phoneI18n';
 import {
   fsLoadChunkedTikbookVideoUrl,
   parseChunkedTikbookVideoRef,
@@ -122,6 +130,7 @@ interface PhoneTikbookAppProps {
   liveStreams: TikbookLiveStream[];
   liveMessages: TikbookLiveMessage[];
   liveBans: TikbookLiveBan[];
+  liveViewers?: TikbookLiveViewer[];
   onStartLiveStream: (payload: {
     profile: SocialProfile;
     title: string;
@@ -133,6 +142,9 @@ interface PhoneTikbookAppProps {
   onSendLiveChatMessage: (streamId: string, text: string) => Promise<string | null>;
   onTapLiveLike: (streamId: string, delta: number) => void;
   onSendLiveGift: (streamId: string, giftId: TikbookLiveGiftId) => Promise<string | null>;
+  onJoinLiveStream?: (streamId: string) => void;
+  onLeaveLiveStream?: (streamId: string) => void;
+  language?: PhoneLanguage;
 }
 
 function formatBytesAr(bytes: number): string {
@@ -552,13 +564,18 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   liveStreams,
   liveMessages,
   liveBans,
+  liveViewers = [],
   onStartLiveStream,
   onEndLiveStream,
   onSendLiveSpeech,
   onSendLiveChatMessage,
   onTapLiveLike,
   onSendLiveGift,
+  onJoinLiveStream,
+  onLeaveLiveStream,
+  language = 'ar',
 }) => {
+  const copy = getPhoneCopy(language);
   const ownerId = isAdminSession ? adminAccount?.id ?? 'acc-admin' : citizen?.id ?? '';
   const defaultDisplayName = isAdminSession
     ? adminAccount?.fullName ?? 'المسؤول العام'
@@ -568,6 +585,16 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   const myProfile = useMemo(
     () => profiles.find((p) => p.ownerId === ownerId) ?? null,
     [profiles, ownerId]
+  );
+
+  const followingSet = useMemo(
+    () =>
+      new Set(
+        myProfile
+          ? follows.filter((f) => f.followerId === myProfile.id).map((f) => f.targetId)
+          : []
+      ),
+    [myProfile, follows]
   );
 
   // Onboarding / Edit profile state
@@ -582,10 +609,23 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   const [cropAvatarFile, setCropAvatarFile] = useState<File | null>(null);
   const avatarFileRef = useRef<HTMLInputElement>(null);
 
-  // Feed & Active index
+  // Feed, Navigation & Active index
+  const [feedFilter, setFeedFilter] = useState<'for_you' | 'following'>('for_you');
+  const [bottomNav, setBottomNav] = useState<'home' | 'discover' | 'inbox'>('home');
+  const [showCreateSheet, setShowCreateSheet] = useState(false);
+  const [showSearchOverlay, setShowSearchOverlay] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
   const sortedVideos = useMemo(
     () => [...videos].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     [videos]
+  );
+  const activeVideos = useMemo(
+    () =>
+      feedFilter === 'following'
+        ? sortedVideos.filter((v) => followingSet.has(v.authorId))
+        : sortedVideos,
+    [feedFilter, sortedVideos, followingSet]
   );
   const [activeIndex, setActiveIndex] = useState(0);
   const [muted, setMuted] = useState(false);
@@ -669,6 +709,15 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }, [liveMessages, activeLiveStreamId]);
 
+  const getActiveViewersCount = (streamId: string): number => {
+    const cutoff = Date.now() - 75_000;
+    return liveViewers.filter((v) => {
+      if (v.streamId !== streamId) return false;
+      const ts = Date.parse(v.lastSeenAt);
+      return !Number.isNaN(ts) && ts >= cutoff;
+    }).length;
+  };
+
   useEffect(() => {
     activeStreamIdRef.current = activeLiveStreamId;
   }, [activeLiveStreamId]);
@@ -715,14 +764,96 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     }
   }, [activeLiveStreamId, activeStreamMessages.length]);
 
+  const onJoinLiveRef = useRef(onJoinLiveStream);
+  const onLeaveLiveRef = useRef(onLeaveLiveStream);
+  useEffect(() => {
+    onJoinLiveRef.current = onJoinLiveStream;
+    onLeaveLiveRef.current = onLeaveLiveStream;
+  }, [onJoinLiveStream, onLeaveLiveStream]);
+
+  // Real-time Live Viewer Presence Heartbeat (every 30s, cleaned up on exit)
+  useEffect(() => {
+    if (!activeLiveStreamId) return;
+    onJoinLiveRef.current?.(activeLiveStreamId);
+    const interval = window.setInterval(() => {
+      onJoinLiveRef.current?.(activeLiveStreamId);
+    }, 30000);
+    return () => {
+      window.clearInterval(interval);
+      onLeaveLiveRef.current?.(activeLiveStreamId);
+    };
+  }, [activeLiveStreamId]);
+
+  // Inbox Activity Feed derived from likes, comments, and followers on my profile/videos
+  const inboxItems = useMemo(() => {
+    if (!myProfile) return [];
+    const myVideoIds = new Set(videos.filter((v) => v.authorId === myProfile.id).map((v) => v.id));
+    const entries: {
+      id: string;
+      kind: 'like' | 'comment' | 'follow';
+      actorName: string;
+      actorAvatar: string;
+      actorProfileId?: string;
+      text: string;
+      videoId?: string;
+      createdAt: string;
+    }[] = [];
+
+    for (const c of comments) {
+      if (!myVideoIds.has(c.targetId) || c.authorProfileId === myProfile.id) continue;
+      const actor = profiles.find((p) => p.id === c.authorProfileId);
+      entries.push({
+        id: `c_${c.id}`,
+        kind: 'comment',
+        actorName: actor?.displayName ?? 'مستخدم',
+        actorAvatar: actor?.avatarUrl ?? '',
+        actorProfileId: actor?.id,
+        text: `علّق على مقطعك: "${c.content}"`,
+        videoId: c.targetId,
+        createdAt: c.createdAt,
+      });
+    }
+
+    for (const l of likes) {
+      if (!myVideoIds.has(l.targetId) || l.userId === myProfile.id) continue;
+      const actor = profiles.find((p) => p.id === l.userId);
+      entries.push({
+        id: `l_${l.id}`,
+        kind: 'like',
+        actorName: actor?.displayName ?? 'مستخدم',
+        actorAvatar: actor?.avatarUrl ?? '',
+        actorProfileId: actor?.id,
+        text: 'أعجب بمقطع الفيديو الخاص بك',
+        videoId: l.targetId,
+        createdAt: l.createdAt,
+      });
+    }
+
+    for (const f of follows) {
+      if (f.targetId !== myProfile.id) continue;
+      const actor = profiles.find((p) => p.id === f.followerId);
+      entries.push({
+        id: `f_${f.id}`,
+        kind: 'follow',
+        actorName: actor?.displayName ?? 'مستخدم',
+        actorAvatar: actor?.avatarUrl ?? '',
+        actorProfileId: actor?.id,
+        text: 'بدأ في متابعة حسابك',
+        createdAt: f.createdAt,
+      });
+    }
+
+    return entries.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 35);
+  }, [myProfile, videos, comments, likes, follows, profiles]);
+
   // Clamp activeIndex if video count shrinks
   useEffect(() => {
-    if (sortedVideos.length === 0) {
+    if (activeVideos.length === 0) {
       if (activeIndex !== 0) setActiveIndex(0);
-    } else if (activeIndex >= sortedVideos.length) {
-      setActiveIndex(sortedVideos.length - 1);
+    } else if (activeIndex >= activeVideos.length) {
+      setActiveIndex(activeVideos.length - 1);
     }
-  }, [sortedVideos.length, activeIndex]);
+  }, [activeVideos.length, activeIndex]);
 
   // Revoke temporary preview object URL on change/unmount
   useEffect(() => {
@@ -736,7 +867,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   // Observe visible slide reliably via IntersectionObserver for auto-play/pause
   useEffect(() => {
     const root = feedContainerRef.current;
-    if (!root || sortedVideos.length === 0) return;
+    if (!root || activeVideos.length === 0) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -744,7 +875,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
           if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
             const idxAttr = entry.target.getAttribute('data-slide-index');
             const idx = idxAttr !== null ? Number(idxAttr) : -1;
-            if (Number.isInteger(idx) && idx >= 0 && idx < sortedVideos.length) {
+            if (Number.isInteger(idx) && idx >= 0 && idx < activeVideos.length) {
               setActiveIndex(idx);
             }
           }
@@ -756,13 +887,16 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     const children = root.querySelectorAll('[data-slide-index]');
     children.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, [sortedVideos.length, viewingProfileId, editingProfile]);
+  }, [activeVideos.length, viewingProfileId, editingProfile, feedFilter, bottomNav, feedTab]);
 
   // Jump to initialVideoId when opened from chat
   useEffect(() => {
     if (!initialVideoId || sortedVideos.length === 0) return;
     const idx = sortedVideos.findIndex((v) => v.id === initialVideoId);
     if (idx >= 0) {
+      setFeedFilter('for_you');
+      setFeedTab('videos');
+      setBottomNav('home');
       setActiveIndex(idx);
       setViewingProfileId(null);
       setTimeout(() => {
@@ -775,7 +909,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   }, [initialVideoId, sortedVideos]);
 
   const scrollToVideoIndex = (idx: number) => {
-    const clamped = Math.max(0, Math.min(sortedVideos.length - 1, idx));
+    const clamped = Math.max(0, Math.min(activeVideos.length - 1, idx));
     setActiveIndex(clamped);
     const container = feedContainerRef.current;
     if (container) {
@@ -787,7 +921,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     const el = feedContainerRef.current;
     if (!el || el.clientHeight === 0) return;
     const nextIdx = Math.round(el.scrollTop / el.clientHeight);
-    if (nextIdx !== activeIndex && nextIdx >= 0 && nextIdx < sortedVideos.length) {
+    if (nextIdx !== activeIndex && nextIdx >= 0 && nextIdx < activeVideos.length) {
       setActiveIndex(nextIdx);
     }
   };
@@ -1230,11 +1364,6 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     );
   }
 
-  const followingSet = new Set(
-    myProfile
-      ? follows.filter((f) => f.followerId === myProfile.id).map((f) => f.targetId)
-      : []
-  );
   const viewingProfile = viewingProfileId
     ? profiles.find((p) => p.id === viewingProfileId) ?? null
     : null;
@@ -1393,16 +1522,34 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                     <div
                       key={vid.id}
                       onClick={() => {
+                        setFeedFilter('for_you');
+                        setFeedTab('videos');
+                        setBottomNav('home');
                         setViewingProfileId(null);
-                        setTimeout(() => scrollToVideoIndex(globalIdx), 40);
+                        setTimeout(() => {
+                          setActiveIndex(Math.max(0, globalIdx));
+                          const c = feedContainerRef.current;
+                          if (c && globalIdx >= 0) {
+                            c.scrollTo({ top: globalIdx * c.clientHeight, behavior: 'smooth' });
+                          }
+                        }, 50);
                       }}
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
+                          setFeedFilter('for_you');
+                          setFeedTab('videos');
+                          setBottomNav('home');
                           setViewingProfileId(null);
-                          setTimeout(() => scrollToVideoIndex(globalIdx), 40);
+                          setTimeout(() => {
+                            setActiveIndex(Math.max(0, globalIdx));
+                            const c = feedContainerRef.current;
+                            if (c && globalIdx >= 0) {
+                              c.scrollTo({ top: globalIdx * c.clientHeight, behavior: 'smooth' });
+                            }
+                          }, 50);
                         }
                       }}
                       className="aspect-[9/16] rounded-xl bg-gradient-to-b from-slate-800 to-slate-950 border border-slate-800 relative overflow-hidden flex flex-col justify-between p-2 text-right group hover:border-pink-500/50 cursor-pointer"
@@ -1551,87 +1698,143 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
       );
     }
 
+    const broadcasterProfile =
+      profiles.find((p) => p.id === activeLiveStream.broadcasterProfileId) ?? null;
+    const isFollowingBroadcaster = broadcasterProfile
+      ? followingSet.has(broadcasterProfile.id)
+      : false;
+
     return (
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#080B14] relative">
-        {/* Top Live Room Bar */}
-        <div className="px-2.5 py-2 bg-[#111827] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveLiveStreamId(null);
-              setShowGiftDrawer(false);
-              setConfirmEndLive(false);
-            }}
-            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#0B0F19] border border-slate-800 text-slate-300 hover:text-white"
-            aria-label="رجوع"
-          >
-            <ArrowRight className="w-4 h-4" />
-          </button>
-
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
-            <span className="text-xs font-bold text-white truncate">{activeLiveStream.title}</span>
-          </div>
-
-          {isBroadcaster ? (
-            !confirmEndLive ? (
-              <button
-                type="button"
-                onClick={() => setConfirmEndLive(true)}
-                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 rounded-xl bg-red-600/20 hover:bg-red-600/35 border border-red-500/40 text-[11px] font-bold text-red-300 shrink-0"
-              >
-                <StopCircle className="w-3.5 h-3.5" />
-                <span>إنهاء</span>
-              </button>
-            ) : (
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmEndLive(false);
-                    onEndLiveStream(activeLiveStream.id);
-                  }}
-                  className="min-h-[34px] px-2.5 rounded-lg bg-red-600 text-[10px] font-bold text-white"
-                >
-                  تأكيد
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmEndLive(false)}
-                  className="min-h-[34px] px-2 rounded-lg bg-slate-800 text-[10px] text-slate-300"
-                >
-                  تراجع
-                </button>
-              </div>
-            )
-          ) : (
-            <div className="w-9" />
-          )}
-        </div>
-
-        {/* 2D Animated Stage */}
-        <div className="p-2.5 pb-1.5 shrink-0">
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-black relative">
+        {/* Full-Screen Vertical 2D Animated Live Stage */}
+        <div className="absolute inset-0">
           <TikbookLiveStage
             stream={activeLiveStream}
             broadcasterAvatarUrl={broadcasterAvatarUrl}
             displayLikesCount={activeLiveStream.likesCount + pendingLikesCount}
+            viewersCount={getActiveViewersCount(activeLiveStream.id)}
             latestGiftMessage={latestGiftMsg}
+            fullScreenVertical
           />
         </div>
 
-        {/* Live Chat & Gift Feed */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-1.5 space-y-1.5">
-          {activeStreamMessages.length === 0 ? (
-            <div className="py-6 text-center text-[11px] text-slate-500">
-              لا توجد رسائل بعد — ابدأ التفاعل مع البث!
+        {/* Top Translucent Live Stream Overlay Bar (Broadcaster Pill + Live Stats + Close/End) */}
+        <div
+          dir="ltr"
+          className="relative z-20 px-2.5 pt-2.5 pb-2 flex items-start justify-between gap-2 bg-gradient-to-b from-black/75 via-black/35 to-transparent"
+        >
+          {/* Left: Broadcaster Info + Quick Follow */}
+          <div className="flex items-center gap-1.5 min-w-0 max-w-[58%] bg-black/50 backdrop-blur-md border border-white/15 rounded-full p-1 pr-2">
+            <AvatarBadge
+              avatarUrl={broadcasterAvatarUrl}
+              name={activeLiveStream.broadcasterName}
+              sizeClass="w-7 h-7"
+              textClass="text-[10px]"
+            />
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold text-white truncate leading-tight">
+                {activeLiveStream.broadcasterName}
+              </p>
+              <p className="text-[9px] text-white/75 truncate leading-tight">
+                {activeLiveStream.title}
+              </p>
             </div>
-          ) : (
-            activeStreamMessages.map((msg) => {
+            {!isBroadcaster && myProfile && broadcasterProfile && (
+              <button
+                type="button"
+                onClick={() => onToggleFollow(myProfile.id, broadcasterProfile.id)}
+                className={`px-2 py-0.5 rounded-full text-[9px] font-bold shrink-0 transition-colors ${
+                  isFollowingBroadcaster
+                    ? 'bg-white/15 text-white/85'
+                    : 'bg-rose-500 hover:bg-rose-400 text-white'
+                }`}
+              >
+                {isFollowingBroadcaster ? copy.tikbook.followingLabel : copy.tikbook.follow}
+              </button>
+            )}
+          </div>
+
+          {/* Right: Viewers, LIVE Pill, Likes/Coins & Exit/End */}
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            <div className="flex items-center gap-1">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white text-[10px] font-mono-tabular font-bold">
+                <Eye className="w-2.5 h-2.5 text-sky-300" />
+                <span>{getActiveViewersCount(activeLiveStream.id)}</span>
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600/95 text-white text-[10px] font-extrabold shadow">
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                <span>{copy.tikbook.live}</span>
+              </span>
+
+              {isBroadcaster ? (
+                !confirmEndLive ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmEndLive(true)}
+                    className="h-7 inline-flex items-center gap-1 px-2 rounded-full bg-red-600/90 hover:bg-red-500 text-[10px] font-bold text-white shadow shrink-0"
+                  >
+                    <StopCircle className="w-3 h-3" />
+                    <span>إنهاء</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmEndLive(false);
+                        onEndLiveStream(activeLiveStream.id);
+                      }}
+                      className="h-7 px-2 rounded-full bg-red-600 text-[10px] font-bold text-white"
+                    >
+                      تأكيد
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmEndLive(false)}
+                      className="h-7 px-2 rounded-full bg-black/70 text-[10px] text-slate-200"
+                    >
+                      تراجع
+                    </button>
+                  </div>
+                )
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveLiveStreamId(null);
+                    setShowGiftDrawer(false);
+                    setConfirmEndLive(false);
+                  }}
+                  className="w-7 h-7 flex items-center justify-center rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white hover:bg-black/80"
+                  aria-label="إغلاق البث"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1 text-[10px] font-mono-tabular font-bold">
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-rose-300">
+                <Heart className="w-2.5 h-2.5 fill-rose-400 text-rose-400" />
+                <span>{(activeLiveStream.likesCount + pendingLikesCount).toLocaleString('en-US')}</span>
+              </span>
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md border border-amber-400/25 text-amber-300">
+                <Coins className="w-2.5 h-2.5 text-amber-400" />
+                <span>{formatCurrency(activeLiveStream.totalGiftsValue)}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Translucent Floating Live Chat & Gifts Stream Overlay (Bottom-Left) */}
+        <div className="mt-auto relative z-20 px-2.5 pb-[68px] pt-2 pointer-events-none">
+          <div className="max-h-[175px] max-w-[84%] overflow-y-auto no-scrollbar space-y-1 pointer-events-auto">
+            {activeStreamMessages.slice(-24).map((msg) => {
               if (msg.kind === 'system') {
                 return (
                   <div
                     key={msg.id}
-                    className="px-2.5 py-1 rounded-lg bg-slate-800/60 border border-slate-700/70 text-[10px] text-slate-300 text-center"
+                    className="inline-block px-2.5 py-0.5 rounded-full bg-black/40 backdrop-blur-md text-[10px] text-white/75"
                   >
                     {msg.text}
                   </div>
@@ -1641,16 +1844,14 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                 return (
                   <div
                     key={msg.id}
-                    className="px-2.5 py-1.5 rounded-xl bg-gradient-to-l from-amber-500/20 to-orange-500/10 border border-amber-500/40 flex items-center justify-between gap-2 text-[11px]"
+                    className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-500/80 to-rose-500/75 backdrop-blur-md border border-amber-200/40 flex items-center justify-between gap-2 text-[10.5px] shadow-md"
                   >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span className="font-bold text-amber-200 truncate">
-                        {msg.senderName}
-                      </span>
-                      <span className="text-slate-200 shrink-0">أرسل {msg.giftName}</span>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <Sparkles className="w-3 h-3 text-yellow-200 shrink-0" />
+                      <span className="font-bold text-white truncate">{msg.senderName}</span>
+                      <span className="text-white/95 shrink-0">أرسل {msg.giftName}</span>
                     </div>
-                    <span className="font-mono-tabular font-extrabold text-amber-300 shrink-0">
+                    <span className="font-mono-tabular font-extrabold text-yellow-100 shrink-0">
                       {formatCurrency(msg.giftAmount ?? 0)}
                     </span>
                   </div>
@@ -1659,42 +1860,41 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
               return (
                 <div
                   key={msg.id}
-                  className="px-2.5 py-1.5 rounded-xl bg-[#111827]/90 border border-slate-800/80 text-[11px] leading-relaxed"
+                  className="w-fit max-w-full px-2.5 py-1 rounded-2xl bg-black/45 backdrop-blur-md border border-white/10 text-[11px] leading-snug"
                 >
                   <span className="font-bold text-sky-300 ml-1.5">{msg.senderName}:</span>
-                  <span className="text-slate-100 break-words">{msg.text}</span>
+                  <span className="text-white/95 break-words">{msg.text}</span>
                 </div>
               );
-            })
-          )}
-          <div ref={liveChatEndRef} />
+            })}
+            <div ref={liveChatEndRef} />
+          </div>
         </div>
 
-        {/* Bottom Controls */}
-        <div className="p-2.5 bg-[#111827] border-t border-slate-800 shrink-0 space-y-2">
+        {/* Bottom Transparent Live Controls (Broadcaster Speech OR Viewer Comment + Tap-Like + Gift) */}
+        <div className="absolute inset-x-0 bottom-0 z-20 px-2.5 pb-2.5 pt-4 bg-gradient-to-t from-black/95 via-black/70 to-transparent">
           {isBroadcaster ? (
-            <form onSubmit={handleSendSpeechSubmit} className="space-y-1.5">
-              <div className="flex items-center justify-between text-[10px] text-slate-400 px-0.5">
-                <span>فقاعة كلام المذيع (تظهر فوق الشخصية للجميع)</span>
-                {cooldownRemainingSec > 0 && (
-                  <span className="font-mono-tabular font-bold text-amber-400">
+            <form onSubmit={handleSendSpeechSubmit} className="space-y-1">
+              {cooldownRemainingSec > 0 && (
+                <div className="flex justify-end px-1">
+                  <span className="text-[10px] font-mono-tabular font-bold text-amber-300 bg-black/60 px-2 py-0.5 rounded-full">
                     انتظر {cooldownRemainingSec} ث...
                   </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
+                </div>
+              )}
+              <div className="flex items-center gap-1.5">
                 <input
                   type="text"
                   maxLength={140}
                   value={speechInput}
                   onChange={(e) => setSpeechInput(e.target.value)}
                   placeholder="اكتب ما تقوله شخصيتك في البث..."
-                  className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-[#0B0F19] border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
+                  className="flex-1 h-10 px-3.5 rounded-full bg-white/12 backdrop-blur-md border border-white/20 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-rose-400"
                 />
                 <button
                   type="submit"
                   disabled={!speechInput.trim() || sendingSpeech || cooldownRemainingSec > 0}
-                  className="min-h-[42px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-xs font-bold text-white shrink-0"
+                  className="h-10 px-4 rounded-full bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-xs font-bold text-white shrink-0"
                 >
                   {cooldownRemainingSec > 0 ? `${cooldownRemainingSec}ث` : 'تحدّث'}
                 </button>
@@ -1707,13 +1907,13 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                 maxLength={160}
                 value={liveChatInput}
                 onChange={(e) => setLiveChatInput(e.target.value)}
-                placeholder="اكتب تعليقاً في البث..."
-                className="flex-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0F19] border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
+                placeholder={copy.tikbook.addComment}
+                className="flex-1 h-10 px-3.5 rounded-full bg-white/12 backdrop-blur-md border border-white/20 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-rose-400"
               />
               <button
                 type="submit"
                 disabled={!liveChatInput.trim() || sendingLiveChat}
-                className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-45 text-white flex items-center justify-center shrink-0"
+                className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-40 text-white flex items-center justify-center shrink-0 backdrop-blur-md"
                 aria-label="إرسال"
               >
                 <Send className="w-4 h-4" />
@@ -1721,16 +1921,21 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
               <button
                 type="button"
                 onClick={handleTapLikeButton}
-                className="h-10 px-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-300 flex items-center gap-1 active:scale-90 transition-transform shrink-0"
+                className="relative h-10 px-2.5 rounded-full bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-200 flex items-center gap-1 active:scale-90 transition-transform shrink-0 backdrop-blur-md"
                 title="تكبيس / إعجاب"
               >
                 <Heart className="w-4 h-4 fill-rose-500 text-rose-500" />
                 <span className="text-[10px] font-bold">تكبيس</span>
+                {pendingLikesCount > 0 && (
+                  <span className="absolute -top-2 -right-1 px-1.5 rounded-full bg-rose-500 text-[9px] font-mono-tabular font-extrabold text-white shadow">
+                    +{pendingLikesCount}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
                 onClick={() => setShowGiftDrawer(true)}
-                className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 flex items-center justify-center shadow shrink-0"
+                className="w-10 h-10 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 flex items-center justify-center shadow-lg shrink-0 active:scale-95 transition-transform"
                 title="إرسال هدية"
                 aria-label="إرسال هدية"
               >
@@ -1808,231 +2013,744 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-black relative">
-      {/* Clean Minimal Top Bar (Back + Videos/Live switcher + Action CTA) */}
-      <div className="pointer-events-none absolute top-0 inset-x-0 z-20 px-2.5 pt-2 pb-3 bg-gradient-to-b from-black/60 to-transparent flex items-center justify-between gap-1.5">
-        <div className="pointer-events-auto flex items-center gap-1.5 min-w-0">
+      {/* Authentic TikTok Top Navigation Bar: (LIVE) Left | (Following | For You) Center | (Search) Right */}
+      <div
+        dir="ltr"
+        className={`z-20 px-2.5 pt-2 pb-2 flex items-center justify-between gap-2 shrink-0 ${
+          bottomNav === 'home' && feedTab === 'videos' && activeVideos.length > 0
+            ? 'absolute top-0 inset-x-0 bg-gradient-to-b from-black/75 via-black/30 to-transparent'
+            : 'bg-[#090C14] border-b border-white/10'
+        }`}
+      >
+        {/* Left: Compact Back + LIVE Button */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onBack}
-            className="w-8 h-8 rounded-full bg-black/40 border border-white/15 backdrop-blur-md flex items-center justify-center text-white/90 hover:bg-black/60 active:scale-95 transition-all shrink-0"
+            className="w-8 h-8 rounded-full bg-black/40 border border-white/15 backdrop-blur-md flex items-center justify-center text-white/90 hover:bg-black/60 active:scale-95 transition-all"
             aria-label="رجوع"
           >
             <ArrowRight className="w-4 h-4" />
           </button>
-          <div className="inline-flex items-center p-0.5 rounded-full bg-black/45 border border-white/15 backdrop-blur-md">
-            <button
-              type="button"
-              onClick={() => setFeedTab('videos')}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
-                feedTab === 'videos' ? 'bg-white text-slate-950' : 'text-white/80 hover:text-white'
+          <button
+            type="button"
+            onClick={() => {
+              setBottomNav('home');
+              setFeedTab((prev) => (prev === 'live' ? 'videos' : 'live'));
+            }}
+            className={`h-7 px-2 rounded-md border inline-flex items-center gap-1 text-[10px] font-extrabold tracking-wider transition-all ${
+              feedTab === 'live'
+                ? 'bg-rose-600 border-rose-400 text-white shadow'
+                : 'bg-black/45 border-white/25 text-white hover:bg-rose-600/80'
+            }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                activeLiveStreams.length > 0 ? 'bg-rose-400 animate-pulse' : 'bg-white/75'
               }`}
-            >
-              فيديوهات
-            </button>
-            <button
-              type="button"
-              onClick={() => setFeedTab('live')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
-                feedTab === 'live'
-                  ? 'bg-rose-600 text-white'
-                  : 'text-white/80 hover:text-white'
-              }`}
-            >
-              <Radio className="w-3 h-3" />
-              <span>بثوث</span>
-              {activeLiveStreams.length > 0 && (
-                <span className="px-1 rounded-full bg-black/35 text-[9px] font-mono-tabular">
-                  {activeLiveStreams.length}
-                </span>
-              )}
-            </button>
-          </div>
+            />
+            <span>{copy.tikbook.live}</span>
+            {activeLiveStreams.length > 0 && (
+              <span className="px-1 rounded bg-white/20 text-[9px] font-mono-tabular">
+                {activeLiveStreams.length}
+              </span>
+            )}
+          </button>
         </div>
 
+        {/* Center: Following | For You Switcher */}
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => {
+              setFeedTab('videos');
+              setBottomNav('home');
+              setFeedFilter('following');
+              setActiveIndex(0);
+            }}
+            className={`pb-1 text-[13px] font-bold transition-all border-b-2 ${
+              feedTab === 'videos' && bottomNav === 'home' && feedFilter === 'following'
+                ? 'text-white border-white'
+                : 'text-white/60 border-transparent hover:text-white/85'
+            }`}
+          >
+            {copy.tikbook.following}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFeedTab('videos');
+              setBottomNav('home');
+              setFeedFilter('for_you');
+              setActiveIndex(0);
+            }}
+            className={`pb-1 text-[13px] font-bold transition-all border-b-2 ${
+              feedTab === 'videos' && bottomNav === 'home' && feedFilter === 'for_you'
+                ? 'text-white border-white'
+                : 'text-white/60 border-transparent hover:text-white/85'
+            }`}
+          >
+            {copy.tikbook.forYou}
+          </button>
+        </div>
+
+        {/* Right: Search Icon */}
         <button
           type="button"
-          onClick={feedTab === 'live' ? openStartLiveModal : openPublishModal}
-          className="pointer-events-auto h-8 inline-flex items-center gap-1 px-2.5 rounded-full bg-rose-500/90 hover:bg-rose-500 backdrop-blur-md border border-white/15 text-[11px] font-bold text-white shadow-sm whitespace-nowrap active:scale-95 transition-all shrink-0"
+          onClick={() => setShowSearchOverlay(true)}
+          className="w-8 h-8 rounded-full bg-black/40 border border-white/15 backdrop-blur-md flex items-center justify-center text-white/95 hover:bg-black/60 active:scale-95 transition-all shrink-0"
+          aria-label="بحث"
         >
-          {feedTab === 'live' ? (
-            <>
-              <Radio className="w-3.5 h-3.5" />
-              <span>بدء بث</span>
-            </>
-          ) : (
-            <>
-              <Plus className="w-3.5 h-3.5" />
-              <span>نشر</span>
-            </>
-          )}
+          <Search className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Live Streams Lobby OR Vertical Snap Video Feed */}
-      {feedTab === 'live' ? (
-        <div className="flex-1 min-h-0 overflow-y-auto bg-[#0B0F19] pt-14 px-3 pb-4 space-y-3">
-          {myLiveBan && (
-            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/35 text-xs text-red-200 flex items-start gap-2">
-              <Ban className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-bold">حسابك محظور من بدء البث المباشر</p>
-                <p className="text-[11px] text-red-300/90 mt-0.5">السبب: {myLiveBan.reason}</p>
-              </div>
-            </div>
-          )}
-
-          {activeLiveStreams.length === 0 ? (
-            <div className="py-16 flex flex-col items-center justify-center text-center space-y-3.5">
-              <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/25 flex items-center justify-center text-rose-400">
-                <Radio className="w-7 h-7" />
-              </div>
-              <div className="space-y-1">
-                <p className="text-sm font-bold text-white">لا توجد بثوث مباشرة حالياً</p>
-                <p className="text-xs text-slate-400">
-                  اختر شخصيتك وخلفيتك وابدأ بثاً تفاعلياً مع المواطنين الآن!
-                </p>
+      {/* Main Content Area: Live Lobby / Discover / Inbox / Vertical Video Feed */}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {feedTab === 'live' ? (
+          <div className="flex-1 min-h-0 overflow-y-auto bg-[#0B0F19] p-3 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Radio className="w-4 h-4 text-rose-500 animate-pulse" />
+                <h3 className="text-xs font-extrabold text-white">{copy.tikbook.liveNow}</h3>
               </div>
               <button
                 type="button"
                 onClick={openStartLiveModal}
-                className="min-h-[42px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white inline-flex items-center gap-1.5"
+                className="h-8 px-3 rounded-full bg-rose-600 hover:bg-rose-500 text-[11px] font-bold text-white inline-flex items-center gap-1"
               >
-                <Radio className="w-4 h-4" />
-                <span>بدء بث مباشر الآن</span>
+                <Radio className="w-3.5 h-3.5" />
+                <span>{copy.tikbook.goLive}</span>
               </button>
             </div>
-          ) : (
-            <div className="space-y-3">
-              {activeLiveStreams.map((st) => (
-                <div
-                  key={st.id}
-                  onClick={() => {
-                    setConfirmEndLive(false);
-                    setShowGiftDrawer(false);
-                    setActiveLiveStreamId(st.id);
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setActiveLiveStreamId(st.id);
-                    }
-                  }}
-                  className="rounded-2xl bg-[#111827] border border-slate-800 hover:border-rose-500/50 overflow-hidden cursor-pointer transition-all shadow-lg"
-                >
-                  <TikbookLiveStage
-                    stream={st}
-                    broadcasterAvatarUrl={
-                      profiles.find((p) => p.id === st.broadcasterProfileId)?.avatarUrl ?? ''
-                    }
-                    compact
-                  />
-                  <div className="px-3 py-2.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-white truncate">{st.title}</p>
-                      <p className="text-[10px] text-slate-400 truncate">
-                        @{st.broadcasterUsername}
-                      </p>
-                    </div>
-                    <span className="px-3 py-1 rounded-lg bg-rose-600 text-[11px] font-bold text-white shrink-0">
-                      دخول البث
-                    </span>
-                  </div>
+
+            {myLiveBan && (
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/35 text-xs text-red-200 flex items-start gap-2">
+                <Ban className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">حسابك محظور من بدء البث المباشر</p>
+                  <p className="text-[11px] text-red-300/90 mt-0.5">السبب: {myLiveBan.reason}</p>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : sortedVideos.length === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-4 bg-[#0B0F19]">
-          <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
-            <Clapperboard className="w-7 h-7" />
-          </div>
-          <div className="space-y-1">
-            <p className="text-sm font-bold text-white">لا توجد مقاطع منشورة بعد</p>
-            <p className="text-xs text-slate-400">كن أول من ينشر فيديو على التيك بوك!</p>
-          </div>
-          <div className="flex flex-col items-center gap-2">
-            <button
-              type="button"
-              onClick={openPublishModal}
-              className="min-h-[42px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white transition-colors"
-            >
-              نشر أول فيديو
-            </button>
-            {myProfile ? (
-              <button
-                type="button"
-                onClick={() => setViewingProfileId(myProfile.id)}
-                className="text-[11px] text-slate-400 hover:text-slate-200 underline underline-offset-4"
-              >
-                عرض ملفي الشخصي
-              </button>
-            ) : (
-              !isAdminSession && (
+              </div>
+            )}
+
+            {activeLiveStreams.length === 0 ? (
+              <div className="py-14 flex flex-col items-center justify-center text-center space-y-3.5">
+                <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/25 flex items-center justify-center text-rose-400">
+                  <Radio className="w-7 h-7" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-white">{copy.tikbook.noLiveStreams}</p>
+                  <p className="text-xs text-slate-400">
+                    اختر شخصيتك وخلفيتك وابدأ بثاً تفاعلياً مع المواطنين الآن!
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setEditingProfile(true)}
-                  className="text-[11px] text-slate-400 hover:text-slate-200 underline underline-offset-4"
+                  onClick={openStartLiveModal}
+                  className="min-h-[42px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white inline-flex items-center gap-1.5"
                 >
-                  إنشاء قناة التيك بوك
+                  <Radio className="w-4 h-4" />
+                  <span>{copy.tikbook.goLive}</span>
                 </button>
-              )
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {activeLiveStreams.map((st) => (
+                  <div
+                    key={st.id}
+                    onClick={() => {
+                      setConfirmEndLive(false);
+                      setShowGiftDrawer(false);
+                      setActiveLiveStreamId(st.id);
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setActiveLiveStreamId(st.id);
+                      }
+                    }}
+                    className="rounded-2xl bg-[#111827] border border-slate-800 hover:border-rose-500/50 overflow-hidden cursor-pointer transition-all shadow-lg"
+                  >
+                    <TikbookLiveStage
+                      stream={st}
+                      broadcasterAvatarUrl={
+                        profiles.find((p) => p.id === st.broadcasterProfileId)?.avatarUrl ?? ''
+                      }
+                      viewersCount={getActiveViewersCount(st.id)}
+                      compact
+                    />
+                    <div className="px-3 py-2.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">{st.title}</p>
+                        <p className="text-[10px] text-slate-400 truncate">
+                          @{st.broadcasterUsername}
+                        </p>
+                      </div>
+                      <span className="px-3 py-1 rounded-lg bg-rose-600 text-[11px] font-bold text-white shrink-0">
+                        دخول البث
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
-        </div>
-      ) : (
-        <div
-          ref={feedContainerRef}
-          onScroll={handleFeedScroll}
-          className="flex-1 min-h-0 overflow-y-auto snap-y snap-mandatory overscroll-y-contain scroll-smooth no-scrollbar"
-        >
-          {sortedVideos.map((vid, idx) => {
-            const author = profiles.find((p) => p.id === vid.authorId);
-            if (!author) return null;
-            const vidLikes = likes.filter((l) => l.targetId === vid.id);
-            const vidCommentCount = comments.filter((c) => c.targetId === vid.id).length;
-            const actingProfileId = myProfile?.id ?? ownerId;
-            const isLiked = vidLikes.some((l) => l.userId === actingProfileId);
-            const isFollowing = followingSet.has(author.id);
-            const isSelf = myProfile ? author.id === myProfile.id : false;
-            return (
-              <div
-                key={vid.id}
-                data-slide-index={idx}
-                className="h-full w-full snap-start snap-always shrink-0"
-              >
-                <TikbookVideoSlide
-                  video={vid}
-                  author={author}
-                  isActive={idx === activeIndex}
-                  muted={muted}
-                  isLiked={isLiked}
-                  likeCount={vidLikes.length}
-                  commentCount={vidCommentCount}
-                  isFollowing={isFollowing}
-                  isSelf={isSelf || !myProfile}
-                  canDelete={isAdminSession || isSelf}
-                  onToggleMute={() => setMuted((m) => !m)}
-                  onToggleLike={() => onToggleLike(vid.id, actingProfileId)}
-                  onOpenComments={() => {
-                    setVideoCommentText('');
-                    setCommentingVideoId(vid.id);
-                  }}
-                  onToggleFollow={() => {
-                    if (myProfile) onToggleFollow(myProfile.id, author.id);
-                  }}
-                  onOpenAuthor={() => setViewingProfileId(author.id)}
-                  onOpenShare={() => {
-                    setShareSearch('');
-                    setSharingVideo(vid);
-                  }}
-                  onRequestDelete={() => setConfirmDeleteVideoId(vid.id)}
-                />
+        ) : bottomNav === 'discover' ? (
+          <div className="flex-1 min-h-0 overflow-y-auto bg-[#0B0F19] p-3 space-y-4">
+            {/* Active Live Highlights */}
+            {activeLiveStreams.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                    <Radio className="w-3.5 h-3.5 text-rose-500 animate-pulse" />
+                    <span>{copy.tikbook.liveNow}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setFeedTab('live')}
+                    className="text-[11px] font-bold text-rose-400 hover:underline"
+                  >
+                    عرض الكل ({activeLiveStreams.length})
+                  </button>
+                </div>
+                <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                  {activeLiveStreams.map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setActiveLiveStreamId(st.id)}
+                      className="w-40 shrink-0 rounded-2xl bg-[#111827] border border-rose-500/35 overflow-hidden text-right"
+                    >
+                      <TikbookLiveStage
+                        stream={st}
+                        broadcasterAvatarUrl={
+                          profiles.find((p) => p.id === st.broadcasterProfileId)?.avatarUrl ?? ''
+                        }
+                        viewersCount={getActiveViewersCount(st.id)}
+                        compact
+                      />
+                      <div className="p-2">
+                        <p className="text-[11px] font-bold text-white truncate">{st.title}</p>
+                        <p className="text-[10px] text-slate-400 truncate">@{st.broadcasterUsername}</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
-            );
-          })}
+            )}
+
+            {/* Creators Row */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-extrabold text-slate-200">صنّاع المحتوى</h4>
+              <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1">
+                {profiles.slice(0, 14).map((prof) => (
+                  <button
+                    key={prof.id}
+                    type="button"
+                    onClick={() => setViewingProfileId(prof.id)}
+                    className="flex flex-col items-center gap-1 w-14 shrink-0"
+                  >
+                    <AvatarBadge
+                      avatarUrl={prof.avatarUrl}
+                      name={prof.displayName}
+                      sizeClass="w-12 h-12 ring-2 ring-rose-500/40"
+                      textClass="text-xs"
+                    />
+                    <span className="text-[10px] text-slate-200 truncate w-full text-center font-semibold">
+                      {prof.displayName}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Trending Videos 2-Col Grid */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-extrabold text-slate-200">
+                المقاطع الرائجة ({sortedVideos.length})
+              </h4>
+              {sortedVideos.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-500">
+                  لا توجد مقاطع منشورة بعد
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  {sortedVideos.map((vid, idx) => {
+                    const author = profiles.find((p) => p.id === vid.authorId);
+                    const vidLikes = likes.filter((l) => l.targetId === vid.id).length;
+                    return (
+                      <button
+                        key={vid.id}
+                        type="button"
+                        onClick={() => {
+                          setFeedFilter('for_you');
+                          setFeedTab('videos');
+                          setBottomNav('home');
+                          setTimeout(() => {
+                            setActiveIndex(idx);
+                            const c = feedContainerRef.current;
+                            if (c) c.scrollTo({ top: idx * c.clientHeight, behavior: 'smooth' });
+                          }, 50);
+                        }}
+                        className="aspect-[9/14] rounded-2xl bg-gradient-to-b from-slate-800 to-slate-950 border border-white/10 p-2.5 flex flex-col justify-between text-right hover:border-rose-500/50 transition-all"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/50 text-[9px] font-mono-tabular text-rose-300">
+                            <Heart className="w-2.5 h-2.5 fill-rose-400" />
+                            {vidLikes}
+                          </span>
+                          <Play className="w-4 h-4 text-white/75" />
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-bold text-white line-clamp-2">
+                            {vid.caption}
+                          </p>
+                          <p className="text-[10px] text-slate-400 truncate">
+                            @{author?.username ?? 'creator'}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : bottomNav === 'inbox' ? (
+          <div className="flex-1 min-h-0 overflow-y-auto bg-[#0B0F19] p-3 space-y-2.5">
+            {activeLiveStreams.length > 0 && (
+              <div className="space-y-1.5">
+                {activeLiveStreams.slice(0, 3).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setActiveLiveStreamId(st.id)}
+                    className="w-full p-2.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-between gap-2 text-right"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Radio className="w-4 h-4 text-rose-400 animate-pulse shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">
+                          {st.broadcasterName} يبث الآن
+                        </p>
+                        <p className="text-[10px] text-rose-200/80 truncate">{st.title}</p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-rose-600 text-[10px] font-bold text-white shrink-0">
+                      مشاهدة
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {inboxItems.length === 0 ? (
+              <div className="py-16 text-center space-y-2">
+                <Bell className="w-8 h-8 text-slate-600 mx-auto" />
+                <p className="text-xs font-semibold text-slate-400">
+                  {copy.tikbook.noInboxActivity}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {inboxItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (item.videoId) {
+                        const idx = sortedVideos.findIndex((v) => v.id === item.videoId);
+                        if (idx >= 0) {
+                          setFeedFilter('for_you');
+                          setFeedTab('videos');
+                          setBottomNav('home');
+                          setTimeout(() => {
+                            setActiveIndex(idx);
+                            const c = feedContainerRef.current;
+                            if (c) c.scrollTo({ top: idx * c.clientHeight, behavior: 'smooth' });
+                          }, 50);
+                          return;
+                        }
+                      }
+                      if (item.actorProfileId) {
+                        setViewingProfileId(item.actorProfileId);
+                      }
+                    }}
+                    className="w-full p-2.5 rounded-2xl bg-[#111827] border border-slate-800 hover:border-slate-700 flex items-center gap-2.5 text-right"
+                  >
+                    <AvatarBadge
+                      avatarUrl={item.actorAvatar}
+                      name={item.actorName}
+                      sizeClass="w-9 h-9"
+                      textClass="text-xs"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-white truncate">{item.actorName}</p>
+                      <p className="text-[11px] text-slate-300 truncate">{item.text}</p>
+                    </div>
+                    <span className="text-[10px] text-slate-500 shrink-0">
+                      {formatRelativeTimeAr(item.createdAt)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : activeVideos.length === 0 ? (
+          <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-4 bg-[#0B0F19]">
+            <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
+              <Clapperboard className="w-7 h-7" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-white">
+                {feedFilter === 'following'
+                  ? copy.tikbook.noFollowingVideos
+                  : 'لا توجد مقاطع منشورة بعد'}
+              </p>
+              <p className="text-xs text-slate-400">
+                {feedFilter === 'following'
+                  ? 'تابع صانعي المحتوى لتظهر مقاطعهم هنا'
+                  : 'كن أول من ينشر فيديو على التيك بوك!'}
+              </p>
+            </div>
+            <div className="flex flex-col items-center gap-2">
+              {feedFilter === 'following' ? (
+                <button
+                  type="button"
+                  onClick={() => setFeedFilter('for_you')}
+                  className="min-h-[42px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white transition-colors"
+                >
+                  {copy.tikbook.switchToForYou}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openPublishModal}
+                  className="min-h-[42px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white transition-colors"
+                >
+                  نشر أول فيديو
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div
+            ref={feedContainerRef}
+            onScroll={handleFeedScroll}
+            className="flex-1 min-h-0 overflow-y-auto snap-y snap-mandatory overscroll-y-contain scroll-smooth no-scrollbar"
+          >
+            {activeVideos.map((vid, idx) => {
+              const author = profiles.find((p) => p.id === vid.authorId);
+              if (!author) return null;
+              const vidLikes = likes.filter((l) => l.targetId === vid.id);
+              const vidCommentCount = comments.filter((c) => c.targetId === vid.id).length;
+              const actingProfileId = myProfile?.id ?? ownerId;
+              const isLiked = vidLikes.some((l) => l.userId === actingProfileId);
+              const isFollowing = followingSet.has(author.id);
+              const isSelf = myProfile ? author.id === myProfile.id : false;
+              return (
+                <div
+                  key={vid.id}
+                  data-slide-index={idx}
+                  className="h-full w-full snap-start snap-always shrink-0"
+                >
+                  <TikbookVideoSlide
+                    video={vid}
+                    author={author}
+                    isActive={idx === activeIndex && !showSearchOverlay && !showCreateSheet}
+                    muted={muted}
+                    isLiked={isLiked}
+                    likeCount={vidLikes.length}
+                    commentCount={vidCommentCount}
+                    isFollowing={isFollowing}
+                    isSelf={isSelf || !myProfile}
+                    canDelete={isAdminSession || isSelf}
+                    onToggleMute={() => setMuted((m) => !m)}
+                    onToggleLike={() => onToggleLike(vid.id, actingProfileId)}
+                    onOpenComments={() => {
+                      setVideoCommentText('');
+                      setCommentingVideoId(vid.id);
+                    }}
+                    onToggleFollow={() => {
+                      if (myProfile) onToggleFollow(myProfile.id, author.id);
+                    }}
+                    onOpenAuthor={() => setViewingProfileId(author.id)}
+                    onOpenShare={() => {
+                      setShareSearch('');
+                      setSharingVideo(vid);
+                    }}
+                    onRequestDelete={() => setConfirmDeleteVideoId(vid.id)}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Authentic 5-Item Bottom Tab Bar (Home, Discover, +, Inbox, Profile) */}
+      <div className="h-14 px-1 bg-[#070709]/95 border-t border-white/10 grid grid-cols-5 items-center shrink-0 z-20">
+        <button
+          type="button"
+          onClick={() => {
+            setFeedTab('videos');
+            setBottomNav('home');
+          }}
+          className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
+            bottomNav === 'home' && feedTab === 'videos'
+              ? 'text-white'
+              : 'text-white/55 hover:text-white/85'
+          }`}
+        >
+          <Home className="w-[18px] h-[18px]" />
+          <span className="text-[9.5px] font-bold">{copy.tikbook.home}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setFeedTab('videos');
+            setBottomNav('discover');
+          }}
+          className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
+            bottomNav === 'discover' ? 'text-white' : 'text-white/55 hover:text-white/85'
+          }`}
+        >
+          <Compass className="w-[18px] h-[18px]" />
+          <span className="text-[9.5px] font-bold">{copy.tikbook.discover}</span>
+        </button>
+
+        <div className="flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => setShowCreateSheet(true)}
+            className="w-11 h-7 rounded-lg bg-gradient-to-r from-cyan-400 via-white to-rose-500 p-[2px] shadow-md active:scale-95 transition-transform"
+            aria-label={copy.tikbook.createTitle}
+          >
+            <span className="w-full h-full rounded-[6px] bg-white text-slate-950 flex items-center justify-center">
+              <Plus className="w-4 h-4 stroke-[2.75]" />
+            </span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setFeedTab('videos');
+            setBottomNav('inbox');
+          }}
+          className={`relative flex flex-col items-center justify-center gap-0.5 transition-colors ${
+            bottomNav === 'inbox' ? 'text-white' : 'text-white/55 hover:text-white/85'
+          }`}
+        >
+          <div className="relative">
+            <Bell className="w-[18px] h-[18px]" />
+            {(activeLiveStreams.length > 0 || inboxItems.length > 0) && (
+              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-rose-500" />
+            )}
+          </div>
+          <span className="text-[9.5px] font-bold">{copy.tikbook.inbox}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (myProfile) {
+              setViewingProfileId(myProfile.id);
+            } else if (!isAdminSession) {
+              setEditingProfile(true);
+            }
+          }}
+          className="flex flex-col items-center justify-center gap-0.5 text-white/55 hover:text-white/85 transition-colors"
+        >
+          <User className="w-[18px] h-[18px]" />
+          <span className="text-[9.5px] font-bold">{copy.tikbook.profile}</span>
+        </button>
+      </div>
+
+      {/* Create Action Sheet (Post Video or Go Live) */}
+      {showCreateSheet && (
+        <div
+          className="absolute inset-0 z-30 bg-black/70 backdrop-blur-xs flex items-end justify-center"
+          onClick={() => setShowCreateSheet(false)}
+        >
+          <div
+            className="w-full rounded-t-3xl bg-[#111827] border-t border-white/15 p-4 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-extrabold text-white">{copy.tikbook.createTitle}</h3>
+              <button
+                type="button"
+                onClick={() => setShowCreateSheet(false)}
+                className="w-8 h-8 rounded-full bg-white/5 text-slate-300 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreateSheet(false);
+                  openPublishModal();
+                }}
+                className="p-3.5 rounded-2xl bg-[#0B0F19] border border-white/10 hover:border-pink-500/45 flex flex-col items-center gap-2 text-center transition-all"
+              >
+                <span className="w-10 h-10 rounded-full bg-pink-500/15 text-pink-400 flex items-center justify-center">
+                  <Clapperboard className="w-5 h-5" />
+                </span>
+                <span className="text-xs font-bold text-white">{copy.tikbook.postVideo}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreateSheet(false);
+                  openStartLiveModal();
+                }}
+                className="p-3.5 rounded-2xl bg-[#0B0F19] border border-white/10 hover:border-rose-500/45 flex flex-col items-center gap-2 text-center transition-all"
+              >
+                <span className="w-10 h-10 rounded-full bg-rose-500/15 text-rose-400 flex items-center justify-center">
+                  <Radio className="w-5 h-5" />
+                </span>
+                <span className="text-xs font-bold text-white">{copy.tikbook.goLive}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Search Overlay (Videos & Creators) */}
+      {showSearchOverlay && (
+        <div className="absolute inset-0 z-30 bg-[#090C14]/98 backdrop-blur-xl flex flex-col">
+          <div className="p-3 border-b border-white/10 flex items-center gap-2 shrink-0">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={copy.tikbook.searchPlaceholder}
+                className="w-full h-10 pr-9 pl-3 rounded-full bg-[#141A26] border border-white/10 text-xs text-white focus:outline-none focus:border-rose-400"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowSearchOverlay(false);
+                setSearchQuery('');
+              }}
+              className="px-2.5 h-10 text-xs font-bold text-slate-300 hover:text-white shrink-0"
+            >
+              {copy.cancel}
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-3 space-y-4">
+            {(() => {
+              const q = searchQuery.trim().toLowerCase();
+              const matchedProfiles = profiles.filter((p) =>
+                !q
+                  ? true
+                  : p.displayName.toLowerCase().includes(q) ||
+                    p.username.toLowerCase().includes(q)
+              );
+              const matchedVideos = sortedVideos.filter((v) => {
+                if (!q) return true;
+                const a = profiles.find((p) => p.id === v.authorId);
+                return (
+                  v.caption.toLowerCase().includes(q) ||
+                  (a?.displayName.toLowerCase().includes(q) ?? false) ||
+                  (a?.username.toLowerCase().includes(q) ?? false)
+                );
+              });
+
+              return (
+                <>
+                  <div className="space-y-2">
+                    <h4 className="text-[11px] font-bold text-slate-400">الحسابات</h4>
+                    <div className="space-y-1.5">
+                      {matchedProfiles.slice(0, 6).map((prof) => (
+                        <button
+                          key={prof.id}
+                          type="button"
+                          onClick={() => {
+                            setShowSearchOverlay(false);
+                            setViewingProfileId(prof.id);
+                          }}
+                          className="w-full p-2 rounded-xl bg-[#111827] border border-white/10 flex items-center gap-2.5 text-right"
+                        >
+                          <AvatarBadge
+                            avatarUrl={prof.avatarUrl}
+                            name={prof.displayName}
+                            sizeClass="w-9 h-9"
+                            textClass="text-xs"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-white truncate flex items-center gap-1">
+                              <span>{prof.displayName}</span>
+                              {prof.verified && <BadgeCheck className="w-3.5 h-3.5 text-sky-400" />}
+                            </p>
+                            <p className="text-[10px] text-slate-400 font-mono-tabular truncate" dir="ltr">
+                              @{prof.username}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <h4 className="text-[11px] font-bold text-slate-400">المقاطع</h4>
+                    <div className="space-y-1.5">
+                      {matchedVideos.slice(0, 10).map((vid) => {
+                        const globalIdx = sortedVideos.findIndex((sv) => sv.id === vid.id);
+                        const author = profiles.find((p) => p.id === vid.authorId);
+                        return (
+                          <button
+                            key={vid.id}
+                            type="button"
+                            onClick={() => {
+                              setShowSearchOverlay(false);
+                              setFeedFilter('for_you');
+                              setFeedTab('videos');
+                              setBottomNav('home');
+                              setTimeout(() => {
+                                setActiveIndex(Math.max(0, globalIdx));
+                                const c = feedContainerRef.current;
+                                if (c && globalIdx >= 0) {
+                                  c.scrollTo({
+                                    top: globalIdx * c.clientHeight,
+                                    behavior: 'smooth',
+                                  });
+                                }
+                              }, 50);
+                            }}
+                            className="w-full p-2.5 rounded-xl bg-[#111827] border border-white/10 flex items-center gap-2.5 text-right"
+                          >
+                            <div className="w-10 h-12 rounded-lg bg-slate-800 flex items-center justify-center text-rose-400 shrink-0">
+                              <Play className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold text-white line-clamp-1">
+                                {vid.caption}
+                              </p>
+                              <p className="text-[10px] text-slate-400 truncate">
+                                @{author?.username ?? 'creator'}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
         </div>
       )}
 
@@ -2085,7 +2803,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
-                  اختر الشخصية (6 شخصيات)
+                  اختر الشخصية (10 شخصيات)
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {TIKBOOK_LIVE_CHARACTERS.map((ch) => (
@@ -2112,7 +2830,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
-                  اختر الخلفية (6 خلفيات)
+                  اختر الخلفية (9 خلفيات)
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {TIKBOOK_LIVE_BACKDROPS.map((bg) => (

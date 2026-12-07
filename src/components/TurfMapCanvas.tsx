@@ -17,13 +17,16 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { Gang, TurfPoint, TurfShapeType, TurfZone } from '../types/mdt';
+import { Gang, MapPin as CityMapPin, TurfPoint, TurfShapeType, TurfZone } from '../types/mdt';
+import { getMapCategoryMeta } from '../utils/mapCategories';
 
 export const CITY_MAP_IMAGE_URL = `${import.meta.env.BASE_URL}assets/aistudio/city-map.png`;
 
 interface TurfMapCanvasProps {
   gangs: Gang[];
   turfZones: TurfZone[];
+  cityMapUrl?: string;
+  mapPins?: CityMapPin[];
   adminMode?: boolean;
   actorName?: string;
   onSaveZone?: (zone: TurfZone, isNew: boolean) => Promise<void> | void;
@@ -61,6 +64,8 @@ function hexToRgba(hex: string, alpha: number): string {
 export const TurfMapCanvas: React.FC<TurfMapCanvasProps> = ({
   gangs,
   turfZones,
+  cityMapUrl,
+  mapPins = [],
   adminMode = false,
   actorName = 'الأدمن',
   onSaveZone,
@@ -593,7 +598,7 @@ export const TurfMapCanvas: React.FC<TurfMapCanvasProps> = ({
             }`}
           >
             <img
-              src={CITY_MAP_IMAGE_URL}
+              src={cityMapUrl?.trim() ? cityMapUrl.trim() : CITY_MAP_IMAGE_URL}
               alt="خريطة المدينة التفاعلية"
               draggable={false}
               className="w-full h-auto block select-none pointer-events-none"
@@ -707,6 +712,31 @@ export const TurfMapCanvas: React.FC<TurfMapCanvasProps> = ({
                 )}
                 <span className="max-w-[90px] truncate">{zone.name}</span>
               </button>
+            );
+          })}
+
+          {/* Subtle Landmark Pins */}
+          {mapPins.map((pin) => {
+            const meta = getMapCategoryMeta(pin.category);
+            const Icon = meta.Icon;
+            return (
+              <div
+                key={`cpin-${pin.id}`}
+                title={`${pin.name} (${meta.labelAr})`}
+                style={{
+                  left: `${pin.x}%`,
+                  top: `${pin.y}%`,
+                  transform: 'translate(-50%, -100%)',
+                }}
+                className="pointer-events-none absolute z-[5] flex flex-col items-center opacity-85"
+              >
+                <div
+                  className="w-5 h-5 rounded-full border border-white flex items-center justify-center shadow"
+                  style={{ backgroundColor: meta.hex }}
+                >
+                  <Icon className="w-2.5 h-2.5 text-white" />
+                </div>
+              </div>
             );
           })}
           </div>

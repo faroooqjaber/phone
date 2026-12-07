@@ -56,9 +56,13 @@ import {
   InstallableAppId,
   JobDefinition,
   JudgeRank,
+  MapPin,
   MAX_PROVINCES,
   MDTDatabase,
+  MinistryAnnouncement,
   OperationLog,
+  PhoneLanguage,
+  PhoneThemeMode,
   PhoneWallpaperId,
   PoliceOfficer,
   PoliceRank,
@@ -73,6 +77,7 @@ import {
   TikbookLiveMessage,
   TikbookLiveSpeechLog,
   TikbookLiveStream,
+  TikbookLiveViewer,
   TikbookVideo,
   TurfZone,
   Tweet,
@@ -168,6 +173,18 @@ function sanitizeSettings(s: SystemSettings): Record<string, unknown> {
   }
   if (s.jobsInitialized !== undefined) {
     base.jobsInitialized = Boolean(s.jobsInitialized);
+  }
+  if (s.cityMapUrl !== undefined) {
+    base.cityMapUrl = clampStr(s.cityMapUrl, 449000);
+  }
+  if (s.adminPhonePin !== undefined) {
+    base.adminPhonePin = clampStr(s.adminPhonePin, 10);
+  }
+  if (s.adminPhoneTheme === 'dark' || s.adminPhoneTheme === 'light') {
+    base.adminPhoneTheme = s.adminPhoneTheme;
+  }
+  if (s.adminPhoneLanguage === 'ar' || s.adminPhoneLanguage === 'en') {
+    base.adminPhoneLanguage = s.adminPhoneLanguage;
   }
   return base;
 }
@@ -281,6 +298,18 @@ function sanitizeCitizen(c: Citizen): Record<string, unknown> {
   }
   base.jobId = clampStr(c.jobId ?? '', 64);
   base.jobTitle = clampStr(c.jobTitle?.trim() || DEFAULT_JOB_TITLE, 120);
+  if (c.phonePin !== undefined) {
+    base.phonePin = clampStr(c.phonePin, 10);
+  }
+  if (c.phoneTheme === 'dark' || c.phoneTheme === 'light') {
+    base.phoneTheme = c.phoneTheme;
+  }
+  if (c.phoneLanguage === 'ar' || c.phoneLanguage === 'en') {
+    base.phoneLanguage = c.phoneLanguage;
+  }
+  if (c.phoneSetupCompleted !== undefined) {
+    base.phoneSetupCompleted = Boolean(c.phoneSetupCompleted);
+  }
   return base;
 }
 
@@ -303,6 +332,10 @@ function normalizeCitizenDoc(raw: Partial<Citizen>): Citizen {
     installedApps,
     jobId: raw.jobId ?? '',
     jobTitle: raw.jobTitle?.trim() || DEFAULT_JOB_TITLE,
+    phonePin: raw.phonePin,
+    phoneTheme: raw.phoneTheme,
+    phoneLanguage: raw.phoneLanguage,
+    phoneSetupCompleted: raw.phoneSetupCompleted,
   };
 }
 
@@ -463,6 +496,8 @@ function sanitizeChatMessage(m: ChatMessage): Record<string, unknown> {
   if (m.isDeleted !== undefined) base.isDeleted = Boolean(m.isDeleted);
   if (m.deletedAt !== undefined) base.deletedAt = clampStr(m.deletedAt, 64);
   if (m.deletedBy !== undefined) base.deletedBy = clampStr(m.deletedBy, 120);
+  if (m.readAt !== undefined) base.readAt = clampStr(m.readAt, 64);
+  if (m.readBy !== undefined) base.readBy = clampStr(m.readBy, 64);
   return base;
 }
 
@@ -606,6 +641,51 @@ function sanitizeTikbookLiveBan(b: TikbookLiveBan): Record<string, unknown> {
     reason: clampStr((b.reason ?? '').trim(), 300),
     bannedBy: clampStr(b.bannedBy, 120),
     createdAt: clampStr(b.createdAt, 64),
+  };
+}
+
+function sanitizeTikbookLiveViewer(v: TikbookLiveViewer): Record<string, unknown> {
+  return {
+    id: clampStr(v.id, 140),
+    streamId: clampStr(v.streamId, 64),
+    viewerOwnerId: clampStr(v.viewerOwnerId, 64),
+    viewerName: clampStr(v.viewerName, 120),
+    lastSeenAt: clampStr(v.lastSeenAt, 64),
+  };
+}
+
+function normalizeMapCoordinate(val: unknown, fallback = 50): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.round(Math.max(0, Math.min(100, n)) * 100) / 100;
+}
+
+function sanitizeMapPin(p: MapPin): Record<string, unknown> {
+  return {
+    id: clampStr(p.id, 64),
+    name: clampStr((p.name ?? '').trim() || 'موقع', 120),
+    description: clampStr(p.description ?? '', 500),
+    category: p.category,
+    x: normalizeMapCoordinate(p.x, 50),
+    y: normalizeMapCoordinate(p.y, 50),
+    createdBy: clampStr((p.createdBy ?? '').trim() || 'الإدارة', 120),
+    createdAt: clampStr(p.createdAt, 64),
+    updatedAt: clampStr(p.updatedAt, 64),
+  };
+}
+
+function sanitizeMinistryAnnouncement(a: MinistryAnnouncement): Record<string, unknown> {
+  return {
+    id: clampStr(a.id, 64),
+    agency: a.agency,
+    audience: a.audience,
+    title: clampStr(a.title.trim(), 160),
+    content: clampStr(a.content.trim(), 2000),
+    isUrgent: Boolean(a.isUrgent),
+    senderName: clampStr(a.senderName, 120),
+    senderRank: clampStr(a.senderRank, 120),
+    senderAgency: a.senderAgency,
+    createdAt: clampStr(a.createdAt, 64),
   };
 }
 
@@ -1193,6 +1273,7 @@ export function subscribeToMdtDatabase(
     tikbookLiveSpeechLogs: TikbookLiveSpeechLog[];
     tikbookLiveGiftRecords: TikbookLiveGiftRecord[];
     tikbookLiveBans: TikbookLiveBan[];
+    tikbookLiveViewers: TikbookLiveViewer[];
     gangs: Gang[];
     gangRanks: GangRank[];
     gangMembers: GangMember[];
@@ -1201,11 +1282,13 @@ export function subscribeToMdtDatabase(
     gangSupervisors: GangSupervisor[];
     gangBroadcastLogs: GangBroadcastLog[];
     turfZones: TurfZone[];
+    mapPins: MapPin[];
     darkWebPosts: DarkWebPost[];
     darkWebComments: DarkWebComment[];
     darkWebReactions: DarkWebReaction[];
     entityAccounts: EntityAccount[];
     entityTransactions: EntityTransaction[];
+    ministryAnnouncements: MinistryAnnouncement[];
   } = {
     settings: { ...INITIAL_SEED_DATA.settings },
     provinceDocs: DEFAULT_PROVINCES.map((name, idx) => ({ id: `prov-${idx + 1}`, name, order: idx })),
@@ -1246,6 +1329,7 @@ export function subscribeToMdtDatabase(
     tikbookLiveSpeechLogs: [],
     tikbookLiveGiftRecords: [],
     tikbookLiveBans: [],
+    tikbookLiveViewers: [],
     gangs: [],
     gangRanks: [],
     gangMembers: [],
@@ -1254,15 +1338,17 @@ export function subscribeToMdtDatabase(
     gangSupervisors: [],
     gangBroadcastLogs: [],
     turfZones: [],
+    mapPins: [],
     darkWebPosts: [],
     darkWebComments: [],
     darkWebReactions: [],
     entityAccounts: [],
     entityTransactions: [],
+    ministryAnnouncements: [],
   };
 
   const readyKeys = new Set<string>();
-  const TOTAL_STREAMS = 52;
+  const TOTAL_STREAMS = 55;
   let notifiedReady = false;
 
   const emit = (key: string) => {
@@ -1311,6 +1397,7 @@ export function subscribeToMdtDatabase(
         tikbookLiveSpeechLogs: state.tikbookLiveSpeechLogs,
         tikbookLiveGiftRecords: state.tikbookLiveGiftRecords,
         tikbookLiveBans: state.tikbookLiveBans,
+        tikbookLiveViewers: state.tikbookLiveViewers,
         gangs: state.gangs,
         gangRanks: state.gangRanks,
         gangMembers: state.gangMembers,
@@ -1319,11 +1406,13 @@ export function subscribeToMdtDatabase(
         gangSupervisors: state.gangSupervisors,
         gangBroadcastLogs: state.gangBroadcastLogs,
         turfZones: state.turfZones,
+        mapPins: state.mapPins,
         darkWebPosts: state.darkWebPosts,
         darkWebComments: state.darkWebComments,
         darkWebReactions: state.darkWebReactions,
         entityAccounts: state.entityAccounts,
         entityTransactions: state.entityTransactions,
+        ministryAnnouncements: state.ministryAnnouncements,
       },
       provinceDocs: state.provinceDocs,
     });
@@ -2002,6 +2091,43 @@ export function subscribeToMdtDatabase(
     )
   );
 
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'tikbookLiveViewers'),
+      (snap) => {
+        state.tikbookLiveViewers = snap.docs.map((d) => d.data() as TikbookLiveViewer);
+        emit('tikbookLiveViewers');
+      },
+      onSnapError('tikbookLiveViewers')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'mapPins'),
+      (snap) => {
+        state.mapPins = snap.docs
+          .map((d) => d.data() as MapPin)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        emit('mapPins');
+      },
+      onSnapError('mapPins')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'ministryAnnouncements'),
+      (snap) => {
+        state.ministryAnnouncements = snap.docs
+          .map((d) => d.data() as MinistryAnnouncement)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('ministryAnnouncements');
+      },
+      onSnapError('ministryAnnouncements')
+    )
+  );
+
   return () => {
     unsubs.forEach((u) => u());
   };
@@ -2052,6 +2178,10 @@ export async function fsUpdateCitizen(
       | 'installedApps'
       | 'jobId'
       | 'jobTitle'
+      | 'phonePin'
+      | 'phoneTheme'
+      | 'phoneLanguage'
+      | 'phoneSetupCompleted'
     >
   >,
   log?: OperationLog,
@@ -2080,6 +2210,18 @@ export async function fsUpdateCitizen(
   }
   if (updates.jobTitle !== undefined) {
     sanitized.jobTitle = clampStr(updates.jobTitle.trim() || DEFAULT_JOB_TITLE, 120);
+  }
+  if (updates.phonePin !== undefined) {
+    sanitized.phonePin = clampStr(updates.phonePin, 10);
+  }
+  if (updates.phoneTheme === 'dark' || updates.phoneTheme === 'light') {
+    sanitized.phoneTheme = updates.phoneTheme;
+  }
+  if (updates.phoneLanguage === 'ar' || updates.phoneLanguage === 'en') {
+    sanitized.phoneLanguage = updates.phoneLanguage;
+  }
+  if (updates.phoneSetupCompleted !== undefined) {
+    sanitized.phoneSetupCompleted = Boolean(updates.phoneSetupCompleted);
   }
 
   const ops: BatchOp[] = [{ type: 'update', col: 'citizens', id: citizenId, data: sanitized }];
@@ -3084,6 +3226,9 @@ export async function fsReplaceEntireDatabase(
     tikbookLiveSpeechLogIds?: string[];
     tikbookLiveGiftRecordIds?: string[];
     tikbookLiveBanIds?: string[];
+    tikbookLiveViewerIds?: string[];
+    mapPinIds?: string[];
+    ministryAnnouncementIds?: string[];
     adminAccountId: string;
   }
 ): Promise<void> {
@@ -3226,6 +3371,15 @@ export async function fsReplaceEntireDatabase(
   );
   (existingState.entityTransactionIds ?? []).forEach((id) =>
     deleteOps.push({ type: 'delete', col: 'entityTransactions', id })
+  );
+  (existingState.tikbookLiveViewerIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'tikbookLiveViewers', id })
+  );
+  (existingState.mapPinIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'mapPins', id })
+  );
+  (existingState.ministryAnnouncementIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'ministryAnnouncements', id })
   );
 
   if (deleteOps.length > 0) {
@@ -3469,6 +3623,30 @@ export async function fsReplaceEntireDatabase(
       col: 'entityTransactions',
       id: tx.id,
       data: sanitizeEntityTransaction(tx),
+    })
+  );
+  (targetDb.tikbookLiveViewers ?? []).forEach((v) =>
+    createOps.push({
+      type: 'set',
+      col: 'tikbookLiveViewers',
+      id: v.id,
+      data: sanitizeTikbookLiveViewer(v),
+    })
+  );
+  (targetDb.mapPins ?? []).forEach((p) =>
+    createOps.push({
+      type: 'set',
+      col: 'mapPins',
+      id: p.id,
+      data: sanitizeMapPin(p),
+    })
+  );
+  (targetDb.ministryAnnouncements ?? []).forEach((a) =>
+    createOps.push({
+      type: 'set',
+      col: 'ministryAnnouncements',
+      id: a.id,
+      data: sanitizeMinistryAnnouncement(a),
     })
   );
 
@@ -4300,3 +4478,100 @@ export async function fsSetTikbookLiveBan(
   if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
   await commitBatchOps(ops);
 }
+
+// ==================== CHAT READ RECEIPTS, LIVE VIEWERS, CITY MAP PINS & MINISTRY ANNOUNCEMENTS ====================
+
+export async function fsMarkDirectMessagesRead(
+  messageIds: string[],
+  readBy: string,
+  readAt: string
+): Promise<void> {
+  if (!messageIds.length) return;
+  const ops: BatchOp[] = messageIds.map((id) => ({
+    type: 'update',
+    col: 'messages',
+    id,
+    data: {
+      readAt: clampStr(readAt, 64),
+      readBy: clampStr(readBy, 64),
+    },
+  }));
+  await commitBatchOps(ops);
+}
+
+export async function fsUpsertLiveViewer(viewer: TikbookLiveViewer): Promise<void> {
+  try {
+    await setDoc(doc(db, 'tikbookLiveViewers', viewer.id), sanitizeTikbookLiveViewer(viewer));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `tikbookLiveViewers/${viewer.id}`);
+  }
+}
+
+export async function fsRemoveLiveViewer(viewerId: string): Promise<void> {
+  if (!viewerId) return;
+  try {
+    await deleteDoc(doc(db, 'tikbookLiveViewers', viewerId));
+  } catch {
+    // Ignore stale viewer cleanup errors
+  }
+}
+
+export async function fsSaveMapPin(
+  pin: MapPin,
+  isNew: boolean,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [
+    isNew
+      ? { type: 'set', col: 'mapPins', id: pin.id, data: sanitizeMapPin(pin) }
+      : {
+          type: 'update',
+          col: 'mapPins',
+          id: pin.id,
+          data: {
+            name: clampStr((pin.name ?? '').trim() || 'موقع', 120),
+            description: clampStr(pin.description ?? '', 500),
+            category: pin.category,
+            x: normalizeMapCoordinate(pin.x, 50),
+            y: normalizeMapCoordinate(pin.y, 50),
+            updatedAt: clampStr(pin.updatedAt, 64),
+          },
+        },
+  ];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsDeleteMapPin(pinId: string, log?: OperationLog): Promise<void> {
+  const ops: BatchOp[] = [{ type: 'delete', col: 'mapPins', id: pinId }];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsCreateMinistryAnnouncement(
+  ann: MinistryAnnouncement,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'set',
+      col: 'ministryAnnouncements',
+      id: ann.id,
+      data: sanitizeMinistryAnnouncement(ann),
+    },
+  ];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsDeleteMinistryAnnouncement(
+  annId: string,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [{ type: 'delete', col: 'ministryAnnouncements', id: annId }];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export type { PhoneLanguage, PhoneThemeMode };
+

@@ -67,6 +67,7 @@ interface PhoneMessagesAppProps {
   onToggleGroupReaction?: (messageId: string, emoji: string) => void | Promise<void>;
   onDeleteGroupMessage?: (messageId: string) => void | Promise<void>;
   onTypingActivity?: (targetId: string, targetType: 'direct' | 'group' | '') => void;
+  onMarkMessagesRead?: (messageIds: string[]) => void;
   onOpenTikbookVideo?: (videoId: string) => void;
 }
 
@@ -171,6 +172,7 @@ export const PhoneMessagesApp: React.FC<PhoneMessagesAppProps> = ({
   onToggleGroupReaction,
   onDeleteGroupMessage,
   onTypingActivity,
+  onMarkMessagesRead,
   onOpenTikbookVideo,
 }) => {
   const [selectedChat, setSelectedChat] = useState<SelectedChat | null>(null);
@@ -372,6 +374,22 @@ export const PhoneMessagesApp: React.FC<PhoneMessagesAppProps> = ({
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeMessageCount, selectedChat]);
+
+  const onMarkMessagesReadRef = useRef(onMarkMessagesRead);
+  useEffect(() => {
+    onMarkMessagesReadRef.current = onMarkMessagesRead;
+  }, [onMarkMessagesRead]);
+
+  // Mark incoming direct messages as read when conversation is open
+  useEffect(() => {
+    if (!currentCitizen || selectedChat?.kind !== 'direct' || !onMarkMessagesReadRef.current) return;
+    const unreadIds = directThreadMessages
+      .filter((m) => m.senderId !== currentCitizen.id && !m.readAt && !m.isDeleted)
+      .map((m) => m.id);
+    if (unreadIds.length > 0) {
+      onMarkMessagesReadRef.current(unreadIds);
+    }
+  }, [currentCitizen, directThreadMessages, selectedChat]);
 
   // Clear temporary UI & typing indicator when switching chats
   useEffect(() => {
@@ -864,7 +882,26 @@ export const PhoneMessagesApp: React.FC<PhoneMessagesAppProps> = ({
                         <span className="text-[10px] font-mono-tabular text-white/70">
                           {formatTimeOnly(msg.createdAt)}
                         </span>
-                        {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#53BDEB]" />}
+                        {isMine &&
+                          (() => {
+                            if (isGroupThread) {
+                              return <CheckCheck className="w-3.5 h-3.5 text-white/60" />;
+                            }
+                            const chatMsg = msg as ChatMessage;
+                            if (chatMsg.readAt) {
+                              return <CheckCheck className="w-3.5 h-3.5 text-[#53BDEB]" />;
+                            }
+                            const peerPres = activePeer ? presenceMap.get(activePeer.id) : undefined;
+                            const isDelivered = Boolean(
+                              peerPres?.isOnline ||
+                                (peerPres?.lastSeenAt && peerPres.lastSeenAt >= chatMsg.createdAt)
+                            );
+                            return isDelivered ? (
+                              <CheckCheck className="w-3.5 h-3.5 text-white/65" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5 text-white/65" />
+                            );
+                          })()}
                       </div>
                     </div>
                   ) : (
@@ -904,7 +941,26 @@ export const PhoneMessagesApp: React.FC<PhoneMessagesAppProps> = ({
                         <span className="text-[9.5px] font-mono-tabular text-white/65">
                           {formatTimeOnly(msg.createdAt)}
                         </span>
-                        {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#53BDEB]" />}
+                        {isMine &&
+                          (() => {
+                            if (isGroupThread) {
+                              return <CheckCheck className="w-3.5 h-3.5 text-white/60" />;
+                            }
+                            const chatMsg = msg as ChatMessage;
+                            if (chatMsg.readAt) {
+                              return <CheckCheck className="w-3.5 h-3.5 text-[#53BDEB]" />;
+                            }
+                            const peerPres = activePeer ? presenceMap.get(activePeer.id) : undefined;
+                            const isDelivered = Boolean(
+                              peerPres?.isOnline ||
+                                (peerPres?.lastSeenAt && peerPres.lastSeenAt >= chatMsg.createdAt)
+                            );
+                            return isDelivered ? (
+                              <CheckCheck className="w-3.5 h-3.5 text-white/65" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5 text-white/65" />
+                            );
+                          })()}
                       </div>
                     </div>
                   )}

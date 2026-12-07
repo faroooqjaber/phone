@@ -74,8 +74,7 @@ export const WarrantsView: React.FC<WarrantsViewProps> = ({
     return matchesSearch && matchesStatus && matchesAgency && matchesSeverity;
   });
 
-  const canCreateWarrant =
-    currentAgency === 'admin' || canIssuePoliceWarrant || canManageWarrants;
+  const canCreateWarrant = canIssuePoliceWarrant || canManageWarrants;
 
   const openCreate = () => {
     setSelectedCitizenId(citizens[0]?.id ?? '');
@@ -175,10 +174,8 @@ export const WarrantsView: React.FC<WarrantsViewProps> = ({
         ) : (
           filtered.map((w) => {
             const citizen = citizens.find((c) => c.id === w.citizenId);
-            const canCapture =
-              currentAgency === 'admin' || currentAgency === 'police' || canManageWarrants;
+            const canCapture = currentAgency === 'police' || canManageWarrants;
             const canCancel =
-              currentAgency === 'admin' ||
               canManageWarrants ||
               (currentAgency === 'police' && w.requestingAgency === 'مطلوب للشرطة');
 
@@ -360,7 +357,7 @@ export const WarrantsView: React.FC<WarrantsViewProps> = ({
                   <select
                     value={reqAgency}
                     onChange={(e) => setReqAgency(e.target.value as WarrantAgency)}
-                    disabled={currentAgency !== 'admin'}
+                    disabled={true}
                     className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2.5 rounded-lg bg-[#0B0F19] border border-slate-700 text-sm text-white disabled:opacity-70"
                   >
                     <option value="مطلوب للشرطة">مطلوب للشرطة</option>

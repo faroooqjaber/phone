@@ -28,7 +28,7 @@ service cloud.firestore {
 
     function isValidSystemSettings(data) {
       return data.keys().hasAll(['cityName', 'commandPin', 'googleSheetsCsvUrl']) &&
-        data.keys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized']) &&
+        data.keys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized', 'cityMapUrl', 'adminPhonePin', 'adminPhoneTheme', 'adminPhoneLanguage']) &&
         isNonEmptyStr(data.cityName, 120) &&
         (!('cityLogoUrl' in data) || isBoundedStr(data.cityLogoUrl, 90000)) &&
         isNonEmptyStr(data.commandPin, 32) &&
@@ -37,7 +37,11 @@ service cloud.firestore {
         (!('citizenCreateAgencies' in data) || (data.citizenCreateAgencies is list && data.citizenCreateAgencies.size() <= 5 && data.citizenCreateAgencies.hasOnly(['police', 'justice', 'health']))) &&
         (!('adminAvatarUrl' in data) || isBoundedStr(data.adminAvatarUrl, 65000)) &&
         (!('adminWallpaperId' in data) || isBoundedStr(data.adminWallpaperId, 40)) &&
-        (!('jobsInitialized' in data) || data.jobsInitialized is bool);
+        (!('jobsInitialized' in data) || data.jobsInitialized is bool) &&
+        (!('cityMapUrl' in data) || isBoundedStr(data.cityMapUrl, 450000)) &&
+        (!('adminPhonePin' in data) || isBoundedStr(data.adminPhonePin, 10)) &&
+        (!('adminPhoneTheme' in data) || data.adminPhoneTheme in ['dark', 'light']) &&
+        (!('adminPhoneLanguage' in data) || data.adminPhoneLanguage in ['ar', 'en']);
     }
 
     function isValidProvinceItem(data) {
@@ -106,7 +110,7 @@ service cloud.firestore {
 
     function isValidCitizen(data) {
       return data.keys().hasAll(['id', 'firstName', 'secondName', 'age', 'province', 'nationalId', 'generalStatus', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'firstName', 'secondName', 'age', 'province', 'nationalId', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps', 'jobId', 'jobTitle', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'firstName', 'secondName', 'age', 'province', 'nationalId', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps', 'jobId', 'jobTitle', 'phonePin', 'phoneTheme', 'phoneLanguage', 'phoneSetupCompleted', 'createdAt']) &&
         isValidId(data.id) &&
         isNonEmptyStr(data.firstName, 80) &&
         isNonEmptyStr(data.secondName, 80) &&
@@ -122,6 +126,10 @@ service cloud.firestore {
         (!('installedApps' in data) || (data.installedApps is list && data.installedApps.size() <= 15 && data.installedApps.hasOnly(['taghreeda', 'tikbook', 'mdt', 'gang_tablet']))) &&
         (!('jobId' in data) || isBoundedStr(data.jobId, 64)) &&
         (!('jobTitle' in data) || isBoundedStr(data.jobTitle, 120)) &&
+        (!('phonePin' in data) || isBoundedStr(data.phonePin, 10)) &&
+        (!('phoneTheme' in data) || data.phoneTheme in ['dark', 'light']) &&
+        (!('phoneLanguage' in data) || data.phoneLanguage in ['ar', 'en']) &&
+        (!('phoneSetupCompleted' in data) || data.phoneSetupCompleted is bool) &&
         isNonEmptyStr(data.createdAt, 64);
     }
 
@@ -255,7 +263,7 @@ service cloud.firestore {
 
     function isValidChatMessage(data) {
       return data.keys().hasAll(['id', 'conversationId', 'senderId', 'senderName', 'senderNationalId', 'receiverId', 'receiverName', 'receiverNationalId', 'text', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'conversationId', 'senderId', 'senderName', 'senderNationalId', 'receiverId', 'receiverName', 'receiverNationalId', 'text', 'replyToId', 'replyToSenderName', 'replyToText', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'conversationId', 'senderId', 'senderName', 'senderNationalId', 'receiverId', 'receiverName', 'receiverNationalId', 'text', 'replyToId', 'replyToSenderName', 'replyToText', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy', 'readAt', 'readBy', 'createdAt']) &&
         isValidId(data.id) &&
         isNonEmptyStr(data.conversationId, 140) &&
         isNonEmptyStr(data.senderId, 64) &&
@@ -274,6 +282,8 @@ service cloud.firestore {
         (!('isDeleted' in data) || data.isDeleted is bool) &&
         (!('deletedAt' in data) || isBoundedStr(data.deletedAt, 64)) &&
         (!('deletedBy' in data) || isBoundedStr(data.deletedBy, 120)) &&
+        (!('readAt' in data) || isBoundedStr(data.readAt, 64)) &&
+        (!('readBy' in data) || isBoundedStr(data.readBy, 64)) &&
         isNonEmptyStr(data.createdAt, 64);
     }
 
@@ -333,8 +343,8 @@ service cloud.firestore {
         isNonEmptyStr(data.broadcasterUsername, 32) &&
         isNonEmptyStr(data.broadcasterNationalId, 24) &&
         isNonEmptyStr(data.title, 120) &&
-        data.characterId in ['classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter'] &&
-        data.backdropId in ['studio', 'courtroom', 'city_night', 'emergency', 'facility', 'vip_lounge'] &&
+        data.characterId in ['classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter', 'medic', 'judge', 'gang_boss', 'pilot'] &&
+        data.backdropId in ['studio', 'courtroom', 'city_night', 'emergency', 'facility', 'vip_lounge', 'rooftop', 'police_hq', 'arena'] &&
         data.status in ['live', 'ended'] &&
         (!('endedReason' in data) || data.endedReason in ['owner_ended', 'admin_stopped']) &&
         isBoundedStr(data.currentSpeech, 200) &&
@@ -344,6 +354,46 @@ service cloud.firestore {
         data.totalGiftsValue is number && data.totalGiftsValue >= 0 && data.totalGiftsValue <= 10000000000 &&
         isNonEmptyStr(data.startedAt, 64) &&
         (!('endedAt' in data) || isBoundedStr(data.endedAt, 64));
+    }
+
+    function isValidTikbookLiveViewer(data) {
+      return data.keys().hasAll(['id', 'streamId', 'viewerOwnerId', 'viewerName', 'lastSeenAt']) &&
+        data.keys().hasOnly(['id', 'streamId', 'viewerOwnerId', 'viewerName', 'lastSeenAt']) &&
+        isNonEmptyStr(data.id, 140) &&
+        data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.streamId) &&
+        isNonEmptyStr(data.viewerOwnerId, 64) &&
+        isNonEmptyStr(data.viewerName, 120) &&
+        isNonEmptyStr(data.lastSeenAt, 64);
+    }
+
+    function isValidMapPin(data) {
+      return data.keys().hasAll(['id', 'name', 'description', 'category', 'x', 'y', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'description', 'category', 'x', 'y', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.name, 120) &&
+        isBoundedStr(data.description, 500) &&
+        data.category in ['bank', 'casino', 'jewelry', 'betting', 'hospital', 'stadium', 'airport', 'beach', 'mansion', 'military', 'gas_station', 'residential', 'parking', 'police_station', 'ev_charging', 'courthouse'] &&
+        data.x is number && data.x >= 0 && data.x <= 100 &&
+        data.y is number && data.y >= 0 && data.y <= 100 &&
+        isNonEmptyStr(data.createdBy, 120) &&
+        isNonEmptyStr(data.createdAt, 64) &&
+        isNonEmptyStr(data.updatedAt, 64);
+    }
+
+    function isValidMinistryAnnouncement(data) {
+      return data.keys().hasAll(['id', 'agency', 'audience', 'title', 'content', 'isUrgent', 'senderName', 'senderRank', 'senderAgency', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'agency', 'audience', 'title', 'content', 'isUrgent', 'senderName', 'senderRank', 'senderAgency', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.agency in ['police', 'health', 'justice'] &&
+        data.audience in ['internal', 'public'] &&
+        isNonEmptyStr(data.title, 160) &&
+        isNonEmptyStr(data.content, 2000) &&
+        data.isUrgent is bool &&
+        isNonEmptyStr(data.senderName, 120) &&
+        isNonEmptyStr(data.senderRank, 120) &&
+        data.senderAgency in ['police', 'health', 'justice', 'admin'] &&
+        isNonEmptyStr(data.createdAt, 64);
     }
 
     function isValidTikbookLiveMessage(data) {
@@ -707,7 +757,7 @@ service cloud.firestore {
       allow get: if settingId == 'main';
       allow create: if settingId == 'main' && isValidSystemSettings(incoming());
       allow update: if settingId == 'main' && isValidSystemSettings(incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized', 'cityMapUrl', 'adminPhonePin', 'adminPhoneTheme', 'adminPhoneLanguage']);
     }
 
     match /provinces/{provinceId} {
@@ -789,7 +839,7 @@ service cloud.firestore {
         incoming().id == existing().id &&
         incoming().nationalId == existing().nationalId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['firstName', 'secondName', 'age', 'province', 'jobId', 'jobTitle', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['firstName', 'secondName', 'age', 'province', 'jobId', 'jobTitle', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps', 'phonePin', 'phoneTheme', 'phoneLanguage', 'phoneSetupCompleted']);
       allow delete: if isValidId(citizenId);
     }
 
@@ -889,7 +939,7 @@ service cloud.firestore {
         incoming().senderId == existing().senderId &&
         incoming().receiverId == existing().receiverId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['text', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['text', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy', 'readAt', 'readBy']);
       allow delete: if isValidId(msgId);
     }
 
@@ -1210,6 +1260,37 @@ service cloud.firestore {
         incoming().ownerId == existing().ownerId &&
         incoming().diff(existing()).affectedKeys().hasOnly(['nationalId', 'displayName', 'reason', 'bannedBy', 'createdAt']);
       allow delete: if isValidId(banId);
+    }
+
+    match /tikbookLiveViewers/{viewerId} {
+      allow get: if viewerId is string && viewerId.size() >= 1 && viewerId.size() <= 140 && viewerId.matches('^[a-zA-Z0-9_\\-]+$');
+      allow list: if request.time != null;
+      allow create: if viewerId is string && viewerId.size() >= 1 && viewerId.size() <= 140 && viewerId.matches('^[a-zA-Z0-9_\\-]+$') && isValidTikbookLiveViewer(incoming()) && incoming().id == viewerId;
+      allow update: if viewerId is string && viewerId.size() >= 1 && viewerId.size() <= 140 && viewerId.matches('^[a-zA-Z0-9_\\-]+$') && isValidTikbookLiveViewer(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().streamId == existing().streamId &&
+        incoming().viewerOwnerId == existing().viewerOwnerId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['viewerName', 'lastSeenAt']);
+      allow delete: if viewerId is string && viewerId.size() >= 1 && viewerId.size() <= 140 && viewerId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    match /mapPins/{pinId} {
+      allow get: if isValidId(pinId);
+      allow list: if request.time != null;
+      allow create: if isValidId(pinId) && isValidMapPin(incoming()) && incoming().id == pinId;
+      allow update: if isValidId(pinId) && isValidMapPin(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'category', 'x', 'y', 'updatedAt']);
+      allow delete: if isValidId(pinId);
+    }
+
+    match /ministryAnnouncements/{annId} {
+      allow get: if isValidId(annId);
+      allow list: if request.time != null;
+      allow create: if isValidId(annId) && isValidMinistryAnnouncement(incoming()) && incoming().id == annId;
+      allow delete: if isValidId(annId);
     }
   }
 }

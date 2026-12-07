@@ -35,14 +35,14 @@ import {
 export type MdtNavTab =
   | 'dashboard'
   | 'reports'
+  | 'announcements'
   | 'citizens'
   | 'records'
   | 'warrants'
   | 'roster'
   | 'health_roster'
   | 'health_reports'
-  | 'live_support_ledger'
-  | 'admin';
+  | 'live_support_ledger';
 
 interface DashboardViewProps {
   cityName: string;
@@ -105,7 +105,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const ministryAccounts = entityAccounts.filter((acc) => {
     if (acc.type !== 'ministry') return false;
-    if (currentAgency === 'admin') return true;
     return acc.linkedAgency === currentAgency;
   });
 
@@ -344,7 +343,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             نظرة شاملة وفورية على البلاغات النشطة، السجلات الجنائية، وحالة الانتشار الأمني
           </p>
         </div>
-        {(currentAgency === 'police' || currentAgency === 'admin') && (
+        {currentAgency === 'police' && (
           <button
             type="button"
             onClick={() => onNavigate('reports')}
@@ -451,7 +450,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               priorityWarrants.slice(0, 6).map((w) => {
                 const citizen = citizens.find((c) => c.id === w.citizenId);
                 const canResolve =
-                  currentAgency === 'admin' ||
                   (w.requestingAgency === 'مطلوب للشرطة' && currentAgency === 'police') ||
                   (w.requestingAgency === 'مطلوب للقضاء' &&
                     (canManageWarrants || currentAgency === 'police'));
@@ -502,9 +500,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <Check className="w-3.5 h-3.5" />
                           <span>تم القبض</span>
                         </button>
-                        {(currentAgency === 'admin' ||
-                          canManageWarrants ||
-                          w.requestingAgency === 'مطلوب للشرطة') && (
+                        {(canManageWarrants || w.requestingAgency === 'مطلوب للشرطة') && (
                           <button
                             type="button"
                             onClick={() => onUpdateWarrantStatus(w.id, 'ملغى')}

@@ -22,6 +22,7 @@ import {
   GangMember,
   GangRank,
   GangRankPermissions,
+  MapPin,
   TurfZone,
 } from '../types/mdt';
 import { copyTextToClipboard, generateId, getCitizenFullName } from '../utils/mdtHelpers';
@@ -33,6 +34,8 @@ interface AdminGangsManagerProps {
   gangRanks: GangRank[];
   gangMembers: GangMember[];
   turfZones: TurfZone[];
+  cityMapUrl?: string;
+  mapPins?: MapPin[];
   citizens: Citizen[];
   actorName: string;
   onSaveGang: (gang: Gang, isNew: boolean) => Promise<void> | void;
@@ -88,6 +91,8 @@ export const AdminGangsManager: React.FC<AdminGangsManagerProps> = ({
   gangRanks,
   gangMembers,
   turfZones,
+  cityMapUrl,
+  mapPins = [],
   citizens,
   actorName,
   onSaveGang,
@@ -712,6 +717,8 @@ export const AdminGangsManager: React.FC<AdminGangsManagerProps> = ({
           <TurfMapCanvas
             gangs={gangs}
             turfZones={turfZones}
+            cityMapUrl={cityMapUrl}
+            mapPins={mapPins}
             adminMode
             actorName={actorName}
             onSaveZone={onSaveTurfZone}

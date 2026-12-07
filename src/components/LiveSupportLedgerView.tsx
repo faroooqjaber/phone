@@ -56,7 +56,7 @@ export const LiveSupportLedgerView: React.FC<LiveSupportLedgerViewProps> = ({ gi
           <span>سجل دعم وهدايا بثوث التيك بوك</span>
         </h1>
         <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
-          كشف مالي ورقابي كامل لوزارة العدل والمسؤول العام يوثق كافة تحويلات الهدايا بين الداعمين والمذيعين
+          كشف مالي ورقابي كامل لوزارة العدل يوثق كافة تحويلات الهدايا بين الداعمين والمذيعين
         </p>
       </div>
 

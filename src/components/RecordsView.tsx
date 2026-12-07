@@ -104,7 +104,6 @@ export const RecordsView: React.FC<RecordsViewProps> = ({
   };
 
   const canEditStatus = (rec: CriminalRecord) => {
-    if (currentAgency === 'admin') return true;
     if (canManageVerdicts) return true;
     if (currentAgency === 'police' && rec.type === 'citation') return true;
     return false;
@@ -453,7 +452,7 @@ export const RecordsView: React.FC<RecordsViewProps> = ({
                 </select>
               </div>
 
-              {(currentAgency === 'admin' || (canIssueCitations && canManageVerdicts)) && (
+              {canIssueCitations && canManageVerdicts && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                     نوع الإجراء

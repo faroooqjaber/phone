@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { UserPlus, Search, Eye, Edit3, Trash2, X, RefreshCw, KeyRound, CheckCircle2, Copy } from 'lucide-react';
+import { UserPlus, Search, Eye, Edit3, Trash2, X, RefreshCw, KeyRound, CheckCircle2 } from 'lucide-react';
 import { Citizen, CitizenStatus, DEFAULT_JOB_TITLE, JobDefinition, Province } from '../types/mdt';
 import { formatDateTime, generateCitizenPassword, getCitizenFullName } from '../utils/mdtHelpers';
 import { getCitizenStatusStyle } from '../utils/statusStyles';
@@ -9,10 +9,8 @@ interface CitizensViewProps {
   citizens: Citizen[];
   provinces: string[];
   jobs: JobDefinition[];
-  isAdmin: boolean;
   canManageCitizens: boolean;
   onOpenCitizen: (citizenId: string) => void;
-  onCopyCitizenCredentials: (citizen: Citizen) => void;
   onCreateCitizen: (payload: {
     firstName: string;
     secondName: string;
@@ -42,10 +40,8 @@ export const CitizensView: React.FC<CitizensViewProps> = ({
   citizens,
   provinces,
   jobs,
-  isAdmin,
   canManageCitizens,
   onOpenCitizen,
-  onCopyCitizenCredentials,
   onCreateCitizen,
   onUpdateCitizen,
   onDeleteCitizen,
@@ -344,18 +340,6 @@ export const CitizensView: React.FC<CitizensViewProps> = ({
                   <Eye className="w-4 h-4" />
                   <span>فتح الملف</span>
                 </button>
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => onCopyCitizenCredentials(c)}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-semibold text-emerald-300 transition-colors shrink-0"
-                    title="نسخ الرقم الوطني وكلمة السر"
-                    aria-label="نسخ بيانات دخول المواطن"
-                  >
-                    <Copy className="w-4 h-4" />
-                    <span>نسخ الدخول</span>
-                  </button>
-                )}
                 {canManageCitizens && (
                   <>
                     <button
@@ -443,18 +427,6 @@ export const CitizensView: React.FC<CitizensViewProps> = ({
                           <Eye className="w-3.5 h-3.5" />
                           <span>فتح الملف</span>
                         </button>
-                        {isAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => onCopyCitizenCredentials(c)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-semibold text-emerald-300 transition-colors whitespace-nowrap"
-                            title="نسخ الرقم الوطني وكلمة السر"
-                            aria-label="نسخ بيانات دخول المواطن"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>نسخ الدخول</span>
-                          </button>
-                        )}
                         {canManageCitizens && (
                           <>
                             <button

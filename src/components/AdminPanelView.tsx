@@ -51,6 +51,7 @@ import {
   JobDefinition,
   JudgePermissions,
   JudgeRank,
+  MapPin as CityMapPin,
   MAX_PROVINCES,
   OperationLog,
   PoliceRank,
@@ -78,8 +79,9 @@ import { ImageCropperModal } from './ImageCropperModal';
 import { AdminGangsManager } from './AdminGangsManager';
 import { AdminGangSupervisorsManager } from './AdminGangSupervisorsManager';
 import { AdminEntityAccountsManager } from './AdminEntityAccountsManager';
+import { AdminCityMapManager } from './AdminCityMapManager';
 
-interface AdminPanelViewProps {
+export interface AdminPanelViewProps {
   settings: SystemSettings;
   provinces: string[];
   policeRanks: PoliceRank[];
@@ -241,9 +243,18 @@ interface AdminPanelViewProps {
     },
     banActive: boolean
   ) => void;
+  // City Map & Pins + Citizen Tech-Support PIN
+  mapPins: CityMapPin[];
+  onUpdateCityMapUrl: (url: string) => Promise<void> | void;
+  onSaveMapPin: (pin: CityMapPin, isNew: boolean) => Promise<void> | void;
+  onDeleteMapPin: (pinId: string) => Promise<void> | void;
+  onAdminUpdateCitizenPin: (citizenId: string, newPin: string) => string | null;
+  controlledSubTab?: AdminSubTab;
+  onSubTabChange?: (tab: AdminSubTab) => void;
+  hideHeaderAndTabs?: boolean;
 }
 
-type AdminSubTab =
+export type AdminSubTab =
   | 'settings'
   | 'provinces'
   | 'jobs'
@@ -254,6 +265,7 @@ type AdminSubTab =
   | 'depts_citizens'
   | 'bank_admin'
   | 'entity_accounts'
+  | 'city_map'
   | 'gangs_turf'
   | 'gang_supervisors'
   | 'social_verify'
@@ -345,8 +357,21 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   tikbookLiveBans,
   onAdminStopLiveStream,
   onToggleTikbookLiveBan,
+  mapPins,
+  onUpdateCityMapUrl,
+  onSaveMapPin,
+  onDeleteMapPin,
+  onAdminUpdateCitizenPin,
+  controlledSubTab,
+  onSubTabChange,
+  hideHeaderAndTabs = false,
 }) => {
-  const [subTab, setSubTab] = useState<AdminSubTab>('settings');
+  const [internalSubTab, setInternalSubTab] = useState<AdminSubTab>('settings');
+  const subTab = controlledSubTab ?? internalSubTab;
+  const setSubTab = (next: AdminSubTab) => {
+    setInternalSubTab(next);
+    onSubTabChange?.(next);
+  };
   const [showResetConfirm, setShowResetConfirm] = useState(false);
 
   // Settings form
@@ -448,6 +473,9 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [editBalReason, setEditBalReason] = useState('تعديل إداري من البنك المركزي');
   const [resetPassCitizen, setResetPassCitizen] = useState<Citizen | null>(null);
   const [resetPassVal, setResetPassVal] = useState('');
+  const [resetPinCitizen, setResetPinCitizen] = useState<Citizen | null>(null);
+  const [resetPinVal, setResetPinVal] = useState('');
+  const [resetPinErr, setResetPinErr] = useState<string | null>(null);
 
   // TikBook Live Admin Moderation state
   const [liveSpeechSearch, setLiveSpeechSearch] = useState('');
@@ -583,6 +611,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     { id: 'depts_citizens', label: 'الأقسام والمواطنون', icon: <Building2 className="w-4 h-4" /> },
     { id: 'bank_admin', label: 'البنك والرواتب والهواتف', icon: <Landmark className="w-4 h-4" /> },
     { id: 'entity_accounts', label: 'الحسابات المالية', icon: <Landmark className="w-4 h-4" /> },
+    { id: 'city_map', label: 'خريطة المدينة والمعالم', icon: <MapPin className="w-4 h-4" /> },
     { id: 'gangs_turf', label: 'إدارة العصابات والخريطة', icon: <Skull className="w-4 h-4" /> },
     { id: 'gang_supervisors', label: 'مسؤولو العصابات', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'social_verify', label: 'توثيق تغريدة وتيك بوك', icon: <BadgeCheck className="w-4 h-4" /> },
@@ -592,31 +621,35 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <div>
-        <h1 className="text-lg sm:text-xl font-bold text-white">لوحة تحكم المسؤول العام (Admin)</h1>
-        <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
-          التحكم الكامل في هوية المدينة، رمز القيادة الموحد، الهيكلة الوظيفية، الحسابات، والنسخ الاحتياطي
-        </p>
-      </div>
+      {!hideHeaderAndTabs && (
+        <>
+          <div>
+            <h1 className="text-lg sm:text-xl font-bold text-white">لوحة تحكم المسؤول العام (Admin)</h1>
+            <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
+              التحكم الكامل في هوية المدينة، رمز القيادة الموحد، الهيكلة الوظيفية، الحسابات، والنسخ الاحتياطي
+            </p>
+          </div>
 
-      {/* Sub Navigation Tabs */}
-      <div className="flex items-center gap-1.5 p-1.5 rounded-xl bg-[#111827] border border-slate-800 overflow-x-auto">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setSubTab(tab.id)}
-            className={`min-h-[42px] sm:min-h-0 inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              subTab === tab.id
-                ? 'bg-violet-600 text-white'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
-            }`}
-          >
-            {tab.icon}
-            <span>{tab.label}</span>
-          </button>
-        ))}
-      </div>
+          {/* Sub Navigation Tabs */}
+          <div className="flex items-center gap-1.5 p-1.5 rounded-xl bg-[#111827] border border-slate-800 overflow-x-auto">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSubTab(tab.id)}
+                className={`min-h-[42px] sm:min-h-0 inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  subTab === tab.id
+                    ? 'bg-violet-600 text-white'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       {/* 1. Settings & Backup */}
       {subTab === 'settings' && (
@@ -2331,10 +2364,21 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                       <p className="text-[11px] text-slate-500 mt-0.5">
                         الحساب البنكي: ACC-{c.nationalId} · كلمة السر الموحدة:{' '}
                         <span className="font-mono-tabular text-slate-300">{c.password ?? '—'}</span>
+                        {' · '}رمز قفل الهاتف (PIN):{' '}
+                        <span
+                          dir="ltr"
+                          className={`inline-block font-mono-tabular font-bold px-1.5 py-0.5 rounded ${
+                            c.phonePin
+                              ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                              : 'bg-slate-800 text-slate-400'
+                          }`}
+                        >
+                          {c.phonePin ? c.phonePin : 'غير مُعيّن'}
+                        </span>
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() => {
@@ -2356,6 +2400,18 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                       >
                         <KeyRound className="w-3.5 h-3.5" />
                         <span>كلمة السر الموحدة</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetPinCitizen(c);
+                          setResetPinVal(c.phonePin ?? '');
+                          setResetPinErr(null);
+                        }}
+                        className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-sky-500/30 bg-sky-600/10 hover:bg-sky-600/20 text-xs font-semibold text-sky-300"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        <span>تعديل PIN الهاتف</span>
                       </button>
                     </div>
                   </div>
@@ -2510,6 +2566,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         />
       )}
 
+      {/* City Map & Landmarks Manager */}
+      {subTab === 'city_map' && (
+        <AdminCityMapManager
+          cityName={settings.cityName}
+          cityMapUrl={settings.cityMapUrl}
+          mapPins={mapPins}
+          actorName={actorName}
+          onUpdateCityMapUrl={onUpdateCityMapUrl}
+          onSaveMapPin={onSaveMapPin}
+          onDeleteMapPin={onDeleteMapPin}
+        />
+      )}
+
       {/* Gangs & Interactive Turf Map */}
       {subTab === 'gangs_turf' && (
         <AdminGangsManager
@@ -2517,6 +2586,8 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           gangRanks={gangRanks}
           gangMembers={gangMembers}
           turfZones={turfZones}
+          cityMapUrl={settings.cityMapUrl}
+          mapPins={mapPins}
           citizens={citizens}
           actorName={actorName}
           onSaveGang={onSaveGang}
@@ -3166,6 +3237,93 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   className="px-5 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white"
                 >
                   تحديث كلمة السر
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Reset Citizen 4-Digit Phone Lock PIN Modal (Tech Support) */}
+      {resetPinCitizen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-md rounded-xl bg-[#111827] border border-slate-800 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 bg-[#0B0F19] border-b border-slate-800">
+              <h3 className="text-sm font-bold text-white">
+                تعديل رمز قفل الهاتف (PIN): {getCitizenFullName(resetPinCitizen)}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setResetPinCitizen(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setResetPinErr(null);
+                const clean = resetPinVal.trim();
+                if (!/^\d{4}$/.test(clean)) {
+                  setResetPinErr('يجب أن يتكون رمز قفل الهاتف من 4 أرقام بالضبط.');
+                  return;
+                }
+                const err = onAdminUpdateCitizenPin(resetPinCitizen.id, clean);
+                if (err) {
+                  setResetPinErr(err);
+                  return;
+                }
+                setResetPinCitizen(null);
+              }}
+              className="p-5 space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  الرمز السري الجديد لشاشة القفل (4 أرقام — المواطن #{resetPinCitizen.nationalId})
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    required
+                    maxLength={4}
+                    inputMode="numeric"
+                    value={resetPinVal}
+                    onChange={(e) => setResetPinVal(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="مثال: 1234"
+                    dir="ltr"
+                    className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#0B0F19] border border-slate-700 text-sm font-mono-tabular text-white text-center tracking-[0.4em]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setResetPinVal(String(Math.floor(1000 + Math.random() * 9000)))
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-2.5 rounded-lg border border-slate-700 bg-slate-800/70 hover:bg-slate-700 text-xs font-semibold text-slate-200 shrink-0"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>توليد</span>
+                  </button>
+                </div>
+              </div>
+              {resetPinErr && (
+                <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">
+                  {resetPinErr}
+                </p>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setResetPinCitizen(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-700 text-xs text-slate-300"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white"
+                >
+                  حفظ رمز PIN
                 </button>
               </div>
             </form>

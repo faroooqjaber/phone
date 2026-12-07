@@ -357,8 +357,7 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
     setShowAssetForm(false);
   };
 
-  const canChangeRecordStatus =
-    currentAgency === 'admin' || canManageVerdicts || currentAgency === 'police';
+  const canChangeRecordStatus = canManageVerdicts || currentAgency === 'police';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-6">
@@ -1256,7 +1255,7 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        {canManageVerdicts || currentAgency === 'admin' ? (
+                        {canManageVerdicts ? (
                           <select
                             value={item.status}
                             onChange={(e) =>
@@ -1307,7 +1306,6 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
                 ) : (
                   citizenWarrants.map((w) => {
                     const canResolve =
-                      currentAgency === 'admin' ||
                       (w.requestingAgency === 'مطلوب للشرطة' && currentAgency === 'police') ||
                       (w.requestingAgency === 'مطلوب للقضاء' &&
                         (canManageWarrants || currentAgency === 'police'));
@@ -1351,9 +1349,7 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
                                 <Check className="w-3.5 h-3.5" />
                                 <span>تم القبض</span>
                               </button>
-                              {(currentAgency === 'admin' ||
-                                canManageWarrants ||
-                                w.requestingAgency === 'مطلوب للشرطة') && (
+                              {(canManageWarrants || w.requestingAgency === 'مطلوب للشرطة') && (
                                 <button
                                   type="button"
                                   onClick={() => onUpdateWarrantStatus(w.id, 'ملغى')}

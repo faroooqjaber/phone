@@ -12,7 +12,6 @@ import {
   AgencyType,
   Citizen,
   EmergencyReport,
-  EmergencyReportAgency,
   EmergencyReportStatus,
 } from '../types/mdt';
 import { formatDateTime } from '../utils/mdtHelpers';
@@ -35,22 +34,14 @@ export const IncomingReportsView: React.FC<IncomingReportsViewProps> = ({
   onUpdateReportStatus,
 }) => {
   const [statusFilter, setStatusFilter] = useState<EmergencyReportStatus | 'all'>('all');
-  const [agencyFilter, setAgencyFilter] = useState<EmergencyReportAgency | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   const agencyScopedReports = useMemo(() => {
-    if (currentAgency === 'police') {
-      return reports.filter((r) => r.agency === 'police');
-    }
     if (currentAgency === 'health') {
       return reports.filter((r) => r.agency === 'health');
     }
-    // Admin sees both with optional filter
-    if (agencyFilter !== 'all') {
-      return reports.filter((r) => r.agency === agencyFilter);
-    }
-    return reports;
-  }, [reports, currentAgency, agencyFilter]);
+    return reports.filter((r) => r.agency === 'police');
+  }, [reports, currentAgency]);
 
   const filteredReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -76,9 +67,7 @@ export const IncomingReportsView: React.FC<IncomingReportsViewProps> = ({
   const headerTitle =
     currentAgency === 'health'
       ? 'قسم البلاغات الواردة — وزارة الصحة (الإسعاف والطوارئ)'
-      : currentAgency === 'police'
-      ? 'قسم البلاغات الواردة — الأمن العام (الشرطة)'
-      : 'قسم البلاغات الواردة الموحد (911)';
+      : 'قسم البلاغات الواردة — الأمن العام (الشرطة)';
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -125,25 +114,6 @@ export const IncomingReportsView: React.FC<IncomingReportsViewProps> = ({
               </button>
             ))}
           </div>
-
-          {currentAgency === 'admin' && (
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-[#0B0F19] border border-slate-800">
-              {(['all', 'police', 'health'] as const).map((ag) => (
-                <button
-                  key={ag}
-                  type="button"
-                  onClick={() => setAgencyFilter(ag)}
-                  className={`px-3 min-h-[36px] sm:min-h-0 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
-                    agencyFilter === ag
-                      ? 'bg-violet-600 text-white'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {ag === 'all' ? 'كل الجهات' : ag === 'police' ? 'الشرطة' : 'الصحة'}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         <div className="relative lg:w-80">
