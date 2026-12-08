@@ -4,6 +4,8 @@ import {
   BadgeCheck,
   Briefcase,
   Building2,
+  CandlestickChart,
+  CarTaxiFront,
   CheckCircle2,
   Crown,
   History,
@@ -166,6 +168,13 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
             label: 'الحسابات المالية للكيانات',
             icon: <Wallet className="w-4 h-4" />,
           },
+          {
+            id: 'investments_admin',
+            label: language === 'en' ? 'Crypto Market' : 'إدارة سوق الاستثمار',
+            icon: <CandlestickChart className="w-4 h-4" />,
+            badge: adminProps.cryptoSettings.tradingEnabled ? 'مفتوح' : 'متوقف',
+            badgeTone: adminProps.cryptoSettings.tradingEnabled ? 'emerald' : 'rose',
+          },
         ],
       },
       {
@@ -204,8 +213,25 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
           },
           {
             id: 'jobs',
-            label: 'الوظائف المعتمدة',
+            label: language === 'en' ? 'Jobs & Entities' : 'الوظائف والجهات والتوظيف',
             icon: <Briefcase className="w-4 h-4" />,
+            badge:
+              adminProps.jobs.filter((j) => j.isOpen !== false).length > 0
+                ? adminProps.jobs.filter((j) => j.isOpen !== false).length
+                : undefined,
+            badgeTone: 'emerald',
+          },
+          {
+            id: 'taxi_drivers',
+            label: language === 'en' ? 'Taxi Driver Requests' : 'طلبات سائقي التاكسي',
+            icon: <CarTaxiFront className="w-4 h-4" />,
+            badge: (() => {
+              const cnt = (adminProps.taxiDriverApplications ?? []).filter(
+                (a) => a.status === 'pending'
+              ).length;
+              return cnt > 0 ? cnt : undefined;
+            })(),
+            badgeTone: 'amber',
           },
           {
             id: 'social_verify',
@@ -234,7 +260,15 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
         ],
       },
     ],
-    [language, stats, adminProps.mapPins.length, adminProps.logs.length]
+    [
+      language,
+      stats,
+      adminProps.mapPins.length,
+      adminProps.logs.length,
+      adminProps.cryptoSettings.tradingEnabled,
+      adminProps.jobs,
+      adminProps.taxiDriverApplications,
+    ]
   );
 
   const filteredPinCitizens = useMemo(() => {
@@ -599,6 +633,20 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                         desc: 'متابعة البثوث المباشرة، إيقاف البثوث المخالفة، وحظر الحسابات.',
                         icon: <Radio className="w-5 h-5 text-rose-400" />,
                         accent: 'border-rose-500/25 hover:border-rose-400/50',
+                      },
+                      {
+                        id: 'investments_admin',
+                        title: 'إدارة سوق الاستثمار والعملات',
+                        desc: 'التحكم بأسعار العملات، موجات الصعود والانهيار، الضرائب، وأخبار السوق.',
+                        icon: <CandlestickChart className="w-5 h-5 text-emerald-400" />,
+                        accent: 'border-emerald-500/30 hover:border-emerald-400/60',
+                      },
+                      {
+                        id: 'taxi_drivers',
+                        title: 'طلبات سائقي التاكسي',
+                        desc: 'مراجعة طلبات الانضمام لسائقي التاكسي، الموافقة، الرفض، أو سحب الصلاحية.',
+                        icon: <CarTaxiFront className="w-5 h-5 text-amber-400" />,
+                        accent: 'border-amber-500/30 hover:border-amber-400/60',
                       },
                     ] as const
                   ).map((card) => (

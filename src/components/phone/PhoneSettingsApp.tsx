@@ -9,7 +9,7 @@ import {
   Link2,
   Moon,
   Palette,
-  Settings,
+  ShieldCheck,
   Sun,
   Trash2,
   Upload,
@@ -62,8 +62,9 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
 }) => {
   const copy = getPhoneCopy(currentLanguage);
   const isDark = currentTheme === 'dark';
+  const isEn = currentLanguage === 'en';
   const displayName = isAdminSession
-    ? adminAccount?.fullName ?? (currentLanguage === 'en' ? 'System Admin' : 'المسؤول العام')
+    ? adminAccount?.fullName ?? (isEn ? 'System Admin' : 'المسؤول العام')
     : getCitizenFullName(citizen);
 
   const [avatarInput, setAvatarInput] = useState(
@@ -94,7 +95,7 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
     if (!trimmed) return;
     if (!/^https?:\/\/.+/i.test(trimmed)) {
       setUploadError(
-        currentLanguage === 'en'
+        isEn
           ? 'Enter a valid http:// or https:// image URL'
           : 'أدخل رابط صورة يبدأ بـ http:// أو https://'
       );
@@ -115,208 +116,284 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
       await onSavePreferences({ phonePin: pinInput });
       setPinStatus({ type: 'ok', text: copy.settings.pinSaved });
     } catch {
-      setPinStatus({ type: 'err', text: 'Failed to update PIN' });
+      setPinStatus({ type: 'err', text: isEn ? 'Failed to update PIN' : 'تعذر تحديث الرمز' });
     } finally {
       setSavingPref(false);
     }
   };
 
-  const cardClass = isDark
-    ? 'p-4 rounded-2xl bg-[#111827] border border-slate-800 space-y-3.5'
-    : 'p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3.5';
+  const groupCardClass = isDark
+    ? 'rounded-2xl bg-[#1C1C1E] border border-white/[0.08] overflow-hidden'
+    : 'rounded-2xl bg-white border border-slate-200/80 shadow-[0_1px_4px_rgba(15,23,42,0.04)] overflow-hidden';
+
+  const rowDividerClass = isDark ? 'border-white/[0.08]' : 'border-slate-200/80';
+
+  const sectionLabelClass = `px-1.5 text-[11px] font-bold uppercase tracking-wider ${
+    isDark ? 'text-slate-400' : 'text-slate-500'
+  }`;
 
   return (
     <div
       className={`flex-1 flex flex-col overflow-hidden ${
-        isDark ? 'bg-[#090D16] text-white' : 'bg-[#F2F2F7] text-slate-900'
+        isDark ? 'bg-[#000000] text-white' : 'bg-[#F2F2F7] text-slate-900'
       }`}
     >
-      {/* App Header */}
+      {/* iOS Frosted Navigation Bar */}
       <div
-        className={`px-4 py-3 border-b flex items-center justify-between shrink-0 ${
-          isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200'
+        className={`px-4 py-3 border-b flex items-center justify-between shrink-0 backdrop-blur-xl ${
+          isDark
+            ? 'bg-[#1C1C1E]/85 border-white/10'
+            : 'bg-white/85 border-slate-200/90'
         }`}
       >
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={onBack}
-            className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border ${
+            className={`w-8 h-8 flex items-center justify-center rounded-full transition-colors ${
               isDark
-                ? 'bg-[#090D16] border-slate-800 text-slate-300 hover:text-white'
-                : 'bg-slate-100 border-slate-200 text-slate-700 hover:text-slate-900'
+                ? 'bg-white/10 text-slate-200 hover:bg-white/20'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
-            aria-label="Back"
+            aria-label={isEn ? 'Back' : 'رجوع'}
           >
-            <ArrowRight className={`w-4 h-4 ${currentLanguage === 'en' ? 'rotate-180' : ''}`} />
+            <ArrowRight className={`w-4 h-4 ${isEn ? 'rotate-180' : ''}`} />
           </button>
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-slate-600/20 text-slate-400">
-              <Settings className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold">{copy.settings.title}</h2>
-              <p className="text-[10px] opacity-60">{copy.settings.profileCardTitle}</p>
-            </div>
+          <div>
+            <h2 className="text-[15px] font-black tracking-tight leading-tight">
+              {copy.settings.title}
+            </h2>
+            <p className="text-[10px] opacity-55 font-medium">{copy.settings.profileCardTitle}</p>
           </div>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {/* Theme & Language Section */}
-        <section className={cardClass}>
-          <div className="flex items-center gap-2 text-xs font-bold">
-            <Globe className="w-4 h-4 text-blue-500" />
-            <span>{copy.settings.appearanceSection}</span>
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-[11px] opacity-65 font-semibold">{copy.settings.themeLabel}</p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={savingPref}
-                onClick={() => onSavePreferences({ phoneTheme: 'dark' })}
-                className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-colors ${
-                  currentTheme === 'dark'
-                    ? 'bg-blue-600 border-blue-500 text-white'
-                    : isDark
-                    ? 'bg-[#090D16] border-slate-800 text-slate-300'
-                    : 'bg-slate-100 border-slate-200 text-slate-700'
-                }`}
-              >
-                <Moon className="w-3.5 h-3.5" />
-                <span>{copy.settings.darkMode}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={savingPref}
-                onClick={() => onSavePreferences({ phoneTheme: 'light' })}
-                className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-colors ${
-                  currentTheme === 'light'
-                    ? 'bg-blue-600 border-blue-500 text-white'
-                    : isDark
-                    ? 'bg-[#090D16] border-slate-800 text-slate-300'
-                    : 'bg-slate-100 border-slate-200 text-slate-700'
-                }`}
-              >
-                <Sun className="w-3.5 h-3.5" />
-                <span>{copy.settings.lightMode}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-2 border-t border-black/10 dark:border-white/10">
-            <p className="text-[11px] opacity-65 font-semibold">{copy.settings.languageLabel}</p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={savingPref}
-                onClick={() => onSavePreferences({ phoneLanguage: 'ar' })}
-                className={`py-2.5 px-3 rounded-xl border text-xs font-bold transition-colors ${
-                  currentLanguage === 'ar'
-                    ? 'bg-blue-600 border-blue-500 text-white'
-                    : isDark
-                    ? 'bg-[#090D16] border-slate-800 text-slate-300'
-                    : 'bg-slate-100 border-slate-200 text-slate-700'
-                }`}
-              >
-                العربية (AR)
-              </button>
-
-              <button
-                type="button"
-                disabled={savingPref}
-                onClick={() => onSavePreferences({ phoneLanguage: 'en' })}
-                className={`py-2.5 px-3 rounded-xl border text-xs font-bold transition-colors ${
-                  currentLanguage === 'en'
-                    ? 'bg-blue-600 border-blue-500 text-white'
-                    : isDark
-                    ? 'bg-[#090D16] border-slate-800 text-slate-300'
-                    : 'bg-slate-100 border-slate-200 text-slate-700'
-                }`}
-              >
-                English (EN)
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Passcode PIN Section */}
-        <section className={cardClass}>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs font-bold">
-              <KeyRound className="w-4 h-4 text-amber-500" />
-              <span>{copy.settings.securitySection}</span>
-            </div>
-            <span className="text-[11px] font-mono-tabular opacity-60">
-              {currentPin ? '••••' : '----'}
-            </span>
-          </div>
-
-          <form onSubmit={handleSavePin} className="flex items-center gap-2">
-            <input
-              type="tel"
-              inputMode="numeric"
-              maxLength={4}
-              value={pinInput}
-              onChange={(e) => {
-                setPinStatus(null);
-                setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
-              }}
-              placeholder="0000"
-              dir="ltr"
-              className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-xl border text-center font-mono-tabular tracking-[0.4em] text-sm font-bold focus:outline-none focus:border-blue-500 ${
-                isDark
-                  ? 'bg-[#090D16] border-slate-800 text-white'
-                  : 'bg-slate-100 border-slate-200 text-slate-900'
-              }`}
-            />
-            <button
-              type="submit"
-              disabled={savingPref}
-              className="min-h-[40px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-bold text-white shrink-0"
-            >
-              {copy.settings.updatePinBtn}
-            </button>
-          </form>
-
-          {pinStatus && (
-            <p
-              className={`text-[11px] font-semibold ${
-                pinStatus.type === 'ok' ? 'text-emerald-500' : 'text-rose-500'
-              }`}
-            >
-              {pinStatus.text}
-            </p>
-          )}
-        </section>
-
-        {/* Profile Photo Section */}
-        <section className={cardClass}>
-          <div className="flex items-center gap-2 text-xs font-bold">
-            <Camera className="w-4 h-4 text-sky-500" />
-            <span>{copy.settings.avatarSection}</span>
-          </div>
-
-          <div className="flex items-center gap-3.5">
+      <div className="flex-1 overflow-y-auto p-4 space-y-5">
+        {/* Apple ID / Citizen Profile Hero Card */}
+        <section
+          className={`${groupCardClass} p-3.5 flex items-center justify-between gap-3`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
             <AvatarBadge
               avatarUrl={currentAvatarUrl}
               name={displayName}
-              sizeClass="w-16 h-16"
-              textClass="text-lg"
+              sizeClass="w-14 h-14"
+              textClass="text-base"
             />
-            <div className="min-w-0 flex-1 space-y-1">
-              <p className="text-sm font-bold truncate">{displayName}</p>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
+            <div className="min-w-0">
+              <p className="text-sm font-black truncate">{displayName}</p>
+              <p className="text-[11px] opacity-65 font-mono-tabular truncate mt-0.5">
+                {isAdminSession
+                  ? `${isEn ? 'System Administrator' : 'المسؤول العام'} · @${adminAccount?.username ?? 'admin'}`
+                  : `${isEn ? 'National ID' : 'الرقم الوطني'}: #${citizen?.nationalId ?? '000000'}`}
+              </p>
+              <p className="text-[10px] text-blue-500 font-bold mt-0.5">
+                {isEn ? 'iCloud Sync Active' : 'المزامنة السحابية مفعّلة'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className={`px-3 py-1.5 rounded-full text-[11px] font-bold shrink-0 transition-colors ${
+              isDark
+                ? 'bg-white/10 hover:bg-white/15 text-sky-400'
+                : 'bg-blue-50 hover:bg-blue-100 text-blue-600'
+            }`}
+          >
+            {isEn ? 'Edit' : 'تعديل'}
+          </button>
+        </section>
+
+        {/* Display, Appearance & Language Group */}
+        <div className="space-y-1.5">
+          <p className={sectionLabelClass}>{copy.settings.appearanceSection}</p>
+          <section className={groupCardClass}>
+            {/* Theme Row */}
+            <div className={`p-3.5 space-y-2.5 border-b ${rowDividerClass}`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-blue-600 text-white flex items-center justify-center shadow-sm">
+                    {isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+                  </span>
+                  <span className="text-xs font-bold">{copy.settings.themeLabel}</span>
+                </div>
+              </div>
+
+              {/* iOS Segmented Pill Control */}
+              <div
+                className={`grid grid-cols-2 p-1 rounded-xl ${
+                  isDark ? 'bg-black/60' : 'bg-slate-100'
+                }`}
+              >
+                <button
+                  type="button"
+                  disabled={savingPref}
+                  onClick={() => onSavePreferences({ phoneTheme: 'dark' })}
+                  className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                    currentTheme === 'dark'
+                      ? isDark
+                        ? 'bg-[#2C2C2E] text-white shadow'
+                        : 'bg-white text-slate-900 shadow-sm'
+                      : 'opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  <Moon className="w-3.5 h-3.5" />
+                  <span>{copy.settings.darkMode}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={savingPref}
+                  onClick={() => onSavePreferences({ phoneTheme: 'light' })}
+                  className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                    currentTheme === 'light'
+                      ? isDark
+                        ? 'bg-[#2C2C2E] text-white shadow'
+                        : 'bg-white text-slate-900 shadow-sm'
+                      : 'opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  <Sun className="w-3.5 h-3.5" />
+                  <span>{copy.settings.lightMode}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Language Row */}
+            <div className="p-3.5 space-y-2.5">
+              <div className="flex items-center gap-2.5">
+                <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-500 to-cyan-500 text-white flex items-center justify-center shadow-sm">
+                  <Globe className="w-3.5 h-3.5" />
+                </span>
+                <span className="text-xs font-bold">{copy.settings.languageLabel}</span>
+              </div>
+
+              <div
+                className={`grid grid-cols-2 p-1 rounded-xl ${
+                  isDark ? 'bg-black/60' : 'bg-slate-100'
+                }`}
+              >
+                <button
+                  type="button"
+                  disabled={savingPref}
+                  onClick={() => onSavePreferences({ phoneLanguage: 'ar' })}
+                  className={`py-2 px-3 rounded-lg text-xs font-bold transition-all ${
+                    currentLanguage === 'ar'
+                      ? isDark
+                        ? 'bg-[#2C2C2E] text-white shadow'
+                        : 'bg-white text-slate-900 shadow-sm'
+                      : 'opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  العربية (AR)
+                </button>
+
+                <button
+                  type="button"
+                  disabled={savingPref}
+                  onClick={() => onSavePreferences({ phoneLanguage: 'en' })}
+                  className={`py-2 px-3 rounded-lg text-xs font-bold transition-all ${
+                    currentLanguage === 'en'
+                      ? isDark
+                        ? 'bg-[#2C2C2E] text-white shadow'
+                        : 'bg-white text-slate-900 shadow-sm'
+                      : 'opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  English (EN)
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* Passcode PIN Group */}
+        <div className="space-y-1.5">
+          <p className={sectionLabelClass}>{copy.settings.securitySection}</p>
+          <section className={`${groupCardClass} p-3.5 space-y-3`}>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 text-white flex items-center justify-center shadow-sm">
+                  <KeyRound className="w-3.5 h-3.5" />
+                </span>
+                <div>
+                  <p className="text-xs font-bold">
+                    {isEn ? 'Screen Passcode (PIN)' : 'رمز قفل الشاشة (PIN)'}
+                  </p>
+                  <p className="text-[10px] opacity-55">
+                    {isEn ? '4-digit security code' : 'رمز حماية رباعي الأرقام'}
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-bold">
+                <ShieldCheck className="w-3 h-3" />
+                <span>{currentPin ? '••••' : '----'}</span>
+              </span>
+            </div>
+
+            <form onSubmit={handleSavePin} className="flex items-center gap-2">
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={4}
+                value={pinInput}
+                onChange={(e) => {
+                  setPinStatus(null);
+                  setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                }}
+                placeholder="0000"
+                dir="ltr"
+                className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-xl border text-center font-mono-tabular tracking-[0.4em] text-sm font-bold focus:outline-none focus:border-blue-500 ${
+                  isDark
+                    ? 'bg-black/60 border-white/10 text-white'
+                    : 'bg-slate-100 border-slate-200 text-slate-900'
+                }`}
+              />
+              <button
+                type="submit"
+                disabled={savingPref}
+                className="min-h-[40px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-bold text-white shrink-0 shadow-sm"
+              >
+                {copy.settings.updatePinBtn}
+              </button>
+            </form>
+
+            {pinStatus && (
+              <p
+                className={`text-[11px] font-semibold ${
+                  pinStatus.type === 'ok' ? 'text-emerald-500' : 'text-rose-500'
+                }`}
+              >
+                {pinStatus.text}
+              </p>
+            )}
+          </section>
+        </div>
+
+        {/* Profile Photo & Avatar Presets Group */}
+        <div className="space-y-1.5">
+          <p className={sectionLabelClass}>{copy.settings.avatarSection}</p>
+          <section className={groupCardClass}>
+            <div className={`p-3.5 flex items-center justify-between gap-3 border-b ${rowDividerClass}`}>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-500 text-white flex items-center justify-center shadow-sm shrink-0">
+                  <Camera className="w-3.5 h-3.5" />
+                </span>
+                <span className="text-xs font-bold truncate">
+                  {isEn ? 'Profile Photo' : 'صورة الملف الشخصي'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-[11px] font-bold text-white transition-colors"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-[11px] font-bold text-white transition-colors"
                 >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{currentLanguage === 'en' ? 'Upload' : 'رفع صورة'}</span>
+                  <Upload className="w-3 h-3" />
+                  <span>{isEn ? 'Upload' : 'رفع صورة'}</span>
                 </button>
                 {currentAvatarUrl && (
                   <button
@@ -325,10 +402,10 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
                       setAvatarInput('');
                       onSaveAvatar('');
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-700/30 text-[11px] text-rose-500 hover:bg-rose-500/10"
+                    className="p-1.5 rounded-full text-rose-500 hover:bg-rose-500/10"
+                    title={copy.remove}
                   >
-                    <Trash2 className="w-3 h-3" />
-                    <span>{copy.remove}</span>
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
@@ -340,134 +417,145 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
                 className="hidden"
               />
             </div>
-          </div>
 
-          <div className="grid grid-cols-6 gap-2 pt-2 border-t border-black/10 dark:border-white/10">
-            {AVATAR_PRESETS.map((preset) => {
-              const selected = currentAvatarUrl === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onSaveAvatar(preset.id)}
-                  className={`flex flex-col items-center gap-1 p-1 rounded-xl border transition-all ${
-                    selected
-                      ? 'border-sky-400 bg-sky-500/10'
-                      : isDark
-                      ? 'border-slate-800 bg-[#090D16]'
-                      : 'border-slate-200 bg-slate-100'
-                  }`}
-                  title={preset.label}
-                >
-                  <span
-                    className={`w-8 h-8 rounded-full ${preset.bgClass} border border-white/15 flex items-center justify-center text-[10px] font-bold text-white`}
-                  >
-                    {selected ? <Check className="w-4 h-4" /> : displayName.slice(0, 1)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <form
-            onSubmit={handleUrlSubmit}
-            className="space-y-2 pt-2 border-t border-black/10 dark:border-white/10"
-          >
-            <label className="flex items-center gap-1.5 text-[11px] font-semibold opacity-70">
-              <Link2 className="w-3.5 h-3.5" />
-              <span>{currentLanguage === 'en' ? 'Or paste image URL' : 'أو رابط صورة مباشر'}</span>
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                type="url"
-                value={avatarInput}
-                onChange={(e) => setAvatarInput(e.target.value)}
-                placeholder="https://..."
-                dir="ltr"
-                className={`flex-1 min-h-[38px] px-3 py-1.5 rounded-xl border text-xs focus:outline-none focus:border-sky-500 ${
-                  isDark
-                    ? 'bg-[#090D16] border-slate-800 text-white'
-                    : 'bg-slate-100 border-slate-200 text-slate-900'
-                }`}
-              />
-              <button
-                type="submit"
-                className="min-h-[38px] px-3.5 rounded-xl bg-slate-800 text-xs font-bold text-white shrink-0"
-              >
-                {currentLanguage === 'en' ? 'Save' : 'حفظ'}
-              </button>
+            <div className={`p-3.5 border-b ${rowDividerClass}`}>
+              <div className="grid grid-cols-6 gap-2">
+                {AVATAR_PRESETS.map((preset) => {
+                  const selected = currentAvatarUrl === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => onSaveAvatar(preset.id)}
+                      className={`flex flex-col items-center justify-center p-1.5 rounded-xl border transition-all ${
+                        selected
+                          ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/40'
+                          : isDark
+                            ? 'border-white/[0.07] bg-black/40 hover:border-white/20'
+                            : 'border-slate-200 bg-slate-50 hover:border-slate-300'
+                      }`}
+                      title={preset.label}
+                    >
+                      <span
+                        className={`w-8 h-8 rounded-full ${preset.bgClass} border border-white/15 flex items-center justify-center text-[10px] font-bold text-white`}
+                      >
+                        {selected ? <Check className="w-4 h-4" /> : displayName.slice(0, 1)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            {uploadError && <p className="text-[11px] text-rose-500">{uploadError}</p>}
-          </form>
-        </section>
+
+            <form onSubmit={handleUrlSubmit} className="p-3.5 space-y-2">
+              <label className="flex items-center gap-1.5 text-[11px] font-semibold opacity-65">
+                <Link2 className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Or paste direct image URL' : 'أو رابط صورة مباشر'}</span>
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="url"
+                  value={avatarInput}
+                  onChange={(e) => setAvatarInput(e.target.value)}
+                  placeholder="https://..."
+                  dir="ltr"
+                  className={`flex-1 min-h-[38px] px-3 py-1.5 rounded-xl border text-xs focus:outline-none focus:border-blue-500 ${
+                    isDark
+                      ? 'bg-black/60 border-white/10 text-white'
+                      : 'bg-slate-100 border-slate-200 text-slate-900'
+                  }`}
+                />
+                <button
+                  type="submit"
+                  className={`min-h-[38px] px-3.5 rounded-xl text-xs font-bold shrink-0 ${
+                    isDark
+                      ? 'bg-white/15 hover:bg-white/20 text-white'
+                      : 'bg-slate-900 hover:bg-slate-800 text-white'
+                  }`}
+                >
+                  {isEn ? 'Save' : 'حفظ'}
+                </button>
+              </div>
+              {uploadError && <p className="text-[11px] text-rose-500">{uploadError}</p>}
+            </form>
+          </section>
+        </div>
 
         {/* Wallpapers Section (2-Column Photorealistic Gallery) */}
-        <section className={cardClass}>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs font-bold">
-              <Palette className="w-4 h-4 text-indigo-500" />
-              <span>{copy.settings.wallpaperSection}</span>
-            </div>
-            <span className="text-[10px] font-mono-tabular opacity-60">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between px-1.5">
+            <p className={sectionLabelClass}>{copy.settings.wallpaperSection}</p>
+            <span className="text-[10px] font-mono-tabular opacity-55">
               {PHONE_WALLPAPERS.length}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            {PHONE_WALLPAPERS.map((wp) => {
-              const active = currentWallpaperId === wp.id;
-              const label = currentLanguage === 'en' ? wp.nameEn : wp.name;
-              const sub = currentLanguage === 'en' ? wp.subtitleEn : wp.subtitle;
-              return (
-                <button
-                  key={wp.id}
-                  type="button"
-                  onClick={() => onSaveWallpaper(wp.id)}
-                  className={`group rounded-2xl border overflow-hidden text-start transition-all ${
-                    active
-                      ? 'border-blue-500 ring-2 ring-blue-500/40'
-                      : isDark
-                        ? 'bg-[#090D16]/70 border-slate-800 hover:border-slate-700'
-                        : 'bg-slate-50 border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  <div className={`relative h-28 w-full overflow-hidden ${wp.previewClass}`}>
-                    {wp.imageUrl ? (
-                      <img
-                        src={wp.imageUrl}
-                        alt={label}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center">
-                        <ImageIcon className="w-5 h-5 text-white/40" />
-                      </div>
-                    )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25 pointer-events-none" />
-                    <span className="absolute top-2 inset-x-0 text-center text-[11px] font-bold text-white/90 tracking-tight font-mono-tabular drop-shadow">
-                      09:41
-                    </span>
-                    {active && (
-                      <span className="absolute bottom-2 left-2 w-5 h-5 rounded-full bg-blue-500 text-white flex items-center justify-center shadow">
-                        <Check className="w-3 h-3" />
+          <section className={`${groupCardClass} p-3.5 space-y-3`}>
+            <div className="flex items-center gap-2.5">
+              <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-fuchsia-500 to-purple-600 text-white flex items-center justify-center shadow-sm">
+                <Palette className="w-3.5 h-3.5" />
+              </span>
+              <span className="text-xs font-bold">
+                {isEn ? 'Lock & Home Screen Wallpapers' : 'خلفيات الشاشة الرئيسية وشاشة القفل'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              {PHONE_WALLPAPERS.map((wp) => {
+                const active = currentWallpaperId === wp.id;
+                const label = isEn ? wp.nameEn : wp.name;
+                const sub = isEn ? wp.subtitleEn : wp.subtitle;
+                return (
+                  <button
+                    key={wp.id}
+                    type="button"
+                    onClick={() => onSaveWallpaper(wp.id)}
+                    className={`group rounded-2xl border overflow-hidden text-start transition-all ${
+                      active
+                        ? 'border-blue-500 ring-2 ring-blue-500/40'
+                        : isDark
+                          ? 'bg-black/40 border-white/[0.08] hover:border-white/20'
+                          : 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className={`relative h-28 w-full overflow-hidden ${wp.previewClass}`}>
+                      {wp.imageUrl ? (
+                        <img
+                          src={wp.imageUrl}
+                          alt={label}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center">
+                          <ImageIcon className="w-5 h-5 text-white/40" />
+                        </div>
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25 pointer-events-none" />
+                      <span className="absolute top-2 inset-x-0 text-center text-[11px] font-bold text-white/90 tracking-tight font-mono-tabular drop-shadow">
+                        09:41
                       </span>
-                    )}
-                  </div>
-                  <div className="p-2">
-                    <p className="text-[11px] font-extrabold truncate">{label}</p>
-                    <p className="text-[9.5px] opacity-60 truncate">{sub}</p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+                      {active && (
+                        <span className="absolute bottom-2 left-2 w-5 h-5 rounded-full bg-blue-500 text-white flex items-center justify-center shadow">
+                          <Check className="w-3 h-3" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-2">
+                      <p className="text-[11px] font-extrabold truncate">{label}</p>
+                      <p className="text-[9.5px] opacity-60 truncate">{sub}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
       </div>
 
       <ImageCropperModal
         file={cropFile}
-        title={currentLanguage === 'en' ? 'Crop Avatar' : 'ضبط وقص الصورة الشخصية'}
+        title={isEn ? 'Crop Avatar' : 'ضبط وقص الصورة الشخصية'}
         shape="circle"
         maxDataUrlLength={63000}
         onCancel={() => setCropFile(null)}

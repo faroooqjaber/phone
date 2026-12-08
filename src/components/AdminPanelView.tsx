@@ -34,10 +34,26 @@ import {
   MessageSquareText,
   Gift,
   StopCircle,
+  CandlestickChart,
+  Receipt,
+  CheckCircle2,
+  ExternalLink,
+  Lock,
+  CarTaxiFront,
+  UserCheck,
+  XCircle,
 } from 'lucide-react';
 import {
   Citizen,
   CitizenStatus,
+  CityBill,
+  CityBillCategory,
+  CryptoAsset,
+  CryptoHolding,
+  CryptoMarketSettings,
+  CryptoNewsImpact,
+  CryptoNewsItem,
+  CryptoTransaction,
   DEFAULT_JOB_TITLE,
   Department,
   EntityAccount,
@@ -48,7 +64,12 @@ import {
   GangRank,
   GangSupervisor,
   HealthRank,
+  JobApplication,
+  JobApplicationStatus,
+  JobCardColor,
+  JobCardIcon,
   JobDefinition,
+  JobEntityType,
   JudgePermissions,
   JudgeRank,
   MapPin as CityMapPin,
@@ -64,6 +85,8 @@ import {
   TikbookLiveStream,
   TurfZone,
   UserAccount,
+  TaxiDriverApplication,
+  TaxiDriverStatus,
 } from '../types/mdt';
 import {
   formatCurrency,
@@ -80,6 +103,16 @@ import { AdminGangsManager } from './AdminGangsManager';
 import { AdminGangSupervisorsManager } from './AdminGangSupervisorsManager';
 import { AdminEntityAccountsManager } from './AdminEntityAccountsManager';
 import { AdminCityMapManager } from './AdminCityMapManager';
+import { AdminCryptoMarketManager } from './AdminCryptoMarketManager';
+import {
+  getJobEntityTypeLabel,
+  JOB_CARD_COLORS,
+  JOB_CARD_ICON_OPTIONS,
+  JOB_ENTITY_TYPES,
+  renderJobCardIcon,
+  resolveJobDiscordUrl,
+  resolveJobVisuals,
+} from '../utils/jobCardTheme';
 
 export interface AdminPanelViewProps {
   settings: SystemSettings;
@@ -165,14 +198,57 @@ export interface AdminPanelViewProps {
     }
   ) => void;
   onOpenCitizen: (citizenId: string) => void;
-  // Jobs
+  // Jobs & Applications
   jobs: JobDefinition[];
-  onAddJob: (payload: { name: string; sector: string; description: string }) => string | null;
+  jobApplications?: JobApplication[];
+  onAddJob: (payload: {
+    name: string;
+    sector: string;
+    description: string;
+    entityType?: JobEntityType;
+    entityIcon?: JobCardIcon;
+    cardColor?: JobCardColor;
+    discordChannelUrl?: string;
+    requirements?: string;
+    isOpen?: boolean;
+    discordGuildId?: string;
+    discordChannelId?: string;
+    discordWebhookUrl?: string;
+  }) => string | null;
   onUpdateJob: (
     jobId: string,
-    payload: { name: string; sector: string; description: string }
+    payload: {
+      name: string;
+      sector: string;
+      description: string;
+      entityType?: JobEntityType;
+      entityIcon?: JobCardIcon;
+      cardColor?: JobCardColor;
+      discordChannelUrl?: string;
+      requirements?: string;
+      isOpen?: boolean;
+      discordGuildId?: string;
+      discordChannelId?: string;
+      discordWebhookUrl?: string;
+    }
   ) => string | null;
   onDeleteJob: (jobId: string) => void;
+  onUpdateJobApplicationStatus?: (params: {
+    appId: string;
+    status: JobApplicationStatus;
+    adminNote?: string;
+    assignJobToCitizen?: boolean;
+  }) => Promise<string | null> | string | null;
+  onDeleteJobApplication?: (appId: string) => Promise<void> | void;
+  // City Bills
+  cityBills?: CityBill[];
+  onAdminCreateCityBill?: (payload: {
+    citizenId: string;
+    category: CityBillCategory;
+    amount: number;
+    reason: string;
+  }) => Promise<string | null> | string | null;
+  onAdminDeleteCityBill?: (billId: string) => Promise<void> | void;
   // Provinces
   onAddProvince: (name: string) => string | null;
   onUpdateProvince: (oldName: string, newName: string) => string | null;
@@ -249,6 +325,33 @@ export interface AdminPanelViewProps {
   onSaveMapPin: (pin: CityMapPin, isNew: boolean) => Promise<void> | void;
   onDeleteMapPin: (pinId: string) => Promise<void> | void;
   onAdminUpdateCitizenPin: (citizenId: string, newPin: string) => string | null;
+  // Crypto & Investments Market Admin
+  cryptoAssets: CryptoAsset[];
+  cryptoSettings: CryptoMarketSettings;
+  cryptoNews: CryptoNewsItem[];
+  cryptoHoldings: CryptoHolding[];
+  cryptoTransactions: CryptoTransaction[];
+  onAdminSetCryptoPrice: (assetId: string, newPrice: number) => Promise<void> | void;
+  onAdminTriggerCryptoWave: (
+    targetAssetId: string | 'all',
+    wave: 'rally' | 'drop' | 'crash'
+  ) => Promise<void> | void;
+  onAdminUpdateCryptoSettings: (next: CryptoMarketSettings) => Promise<void> | void;
+  onAdminCreateCryptoNews: (payload: {
+    title: string;
+    body: string;
+    impact: CryptoNewsImpact;
+    targetAssetId: string;
+  }) => Promise<void> | void;
+  onAdminDeleteCryptoNews: (newsId: string) => Promise<void> | void;
+  // Taxi Driver Applications
+  taxiDriverApplications?: TaxiDriverApplication[];
+  onReviewTaxiDriverApplication?: (params: {
+    appId: string;
+    status: TaxiDriverStatus;
+    adminNote?: string;
+  }) => Promise<string | null> | string | null;
+  onDeleteTaxiDriverApplication?: (appId: string) => Promise<void> | void;
   controlledSubTab?: AdminSubTab;
   onSubTabChange?: (tab: AdminSubTab) => void;
   hideHeaderAndTabs?: boolean;
@@ -265,11 +368,13 @@ export type AdminSubTab =
   | 'depts_citizens'
   | 'bank_admin'
   | 'entity_accounts'
+  | 'investments_admin'
   | 'city_map'
   | 'gangs_turf'
   | 'gang_supervisors'
   | 'social_verify'
   | 'tikbook_live'
+  | 'taxi_drivers'
   | 'logs';
 
 const PERMISSION_LABELS: { key: keyof JudgePermissions; label: string }[] = [
@@ -319,6 +424,9 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   onAddJob,
   onUpdateJob,
   onDeleteJob,
+  cityBills = [],
+  onAdminCreateCityBill,
+  onAdminDeleteCityBill,
   onAddProvince,
   onUpdateProvince,
   onDeleteProvince,
@@ -362,6 +470,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   onSaveMapPin,
   onDeleteMapPin,
   onAdminUpdateCitizenPin,
+  cryptoAssets,
+  cryptoSettings,
+  cryptoNews,
+  cryptoHoldings,
+  cryptoTransactions,
+  onAdminSetCryptoPrice,
+  onAdminTriggerCryptoWave,
+  onAdminUpdateCryptoSettings,
+  onAdminCreateCryptoNews,
+  onAdminDeleteCryptoNews,
+  taxiDriverApplications = [],
+  onReviewTaxiDriverApplication,
+  onDeleteTaxiDriverApplication,
   controlledSubTab,
   onSubTabChange,
   hideHeaderAndTabs = false,
@@ -450,17 +571,35 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [citPassword, setCitPassword] = useState(() => generateCitizenPassword());
   const [createdCitBanner, setCreatedCitBanner] = useState<Citizen | null>(null);
 
-  // Jobs management state
+  // Jobs & Entities management state
   const [jobSearch, setJobSearch] = useState('');
+  const [jobTypeFilter, setJobTypeFilter] = useState<'all' | JobEntityType>('all');
   const [newJobName, setNewJobName] = useState('');
+  const [newJobEntityType, setNewJobEntityType] = useState<JobEntityType>('job');
   const [newJobSector, setNewJobSector] = useState('');
+  const [newJobIcon, setNewJobIcon] = useState<JobCardIcon>('briefcase');
+  const [newJobColor, setNewJobColor] = useState<JobCardColor>('indigo');
   const [newJobDesc, setNewJobDesc] = useState('');
+  const [newJobIsOpen, setNewJobIsOpen] = useState(true);
+  const [newJobDiscordChannelUrl, setNewJobDiscordChannelUrl] = useState('');
   const [jobError, setJobError] = useState<string | null>(null);
   const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const [editJobName, setEditJobName] = useState('');
+  const [editJobEntityType, setEditJobEntityType] = useState<JobEntityType>('job');
   const [editJobSector, setEditJobSector] = useState('');
+  const [editJobIcon, setEditJobIcon] = useState<JobCardIcon>('briefcase');
+  const [editJobColor, setEditJobColor] = useState<JobCardColor>('indigo');
   const [editJobDesc, setEditJobDesc] = useState('');
+  const [editJobIsOpen, setEditJobIsOpen] = useState(true);
+  const [editJobDiscordChannelUrl, setEditJobDiscordChannelUrl] = useState('');
   const [deleteJobTarget, setDeleteJobTarget] = useState<JobDefinition | null>(null);
+
+  // Admin City Bills state
+  const [billCitizenId, setBillCitizenId] = useState('');
+  const [billCategory, setBillCategory] = useState<CityBillCategory>('gov');
+  const [billAmount, setBillAmount] = useState('');
+  const [billReason, setBillReason] = useState('');
+  const [billMsg, setBillMsg] = useState<string | null>(null);
 
   // Bank & Phone Admin state
   const [bankSearch, setBankSearch] = useState('');
@@ -482,6 +621,13 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [banProfileId, setBanProfileId] = useState('');
   const [banReasonInput, setBanReasonInput] = useState('مخالفة ضوابط البث العام في التيك بوك');
   const [confirmStopStreamId, setConfirmStopStreamId] = useState<string | null>(null);
+
+  // Taxi Driver Applications Management state
+  const [taxiSearch, setTaxiSearch] = useState('');
+  const [taxiFilter, setTaxiFilter] = useState<'all' | 'pending' | 'approved' | 'rejected_revoked'>('all');
+  const [taxiNotesDraft, setTaxiNotesDraft] = useState<Record<string, string>>({});
+  const [taxiBusyId, setTaxiBusyId] = useState<string | null>(null);
+  const [taxiFeedback, setTaxiFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
   const sortedPoliceRanks = [...policeRanks].sort((a, b) => a.order - b.order);
   const sortedHealthRanks = [...healthRanks].sort((a, b) => a.order - b.order);
@@ -611,11 +757,13 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     { id: 'depts_citizens', label: 'الأقسام والمواطنون', icon: <Building2 className="w-4 h-4" /> },
     { id: 'bank_admin', label: 'البنك والرواتب والهواتف', icon: <Landmark className="w-4 h-4" /> },
     { id: 'entity_accounts', label: 'الحسابات المالية', icon: <Landmark className="w-4 h-4" /> },
+    { id: 'investments_admin', label: 'سوق الاستثمار والعملات', icon: <CandlestickChart className="w-4 h-4" /> },
     { id: 'city_map', label: 'خريطة المدينة والمعالم', icon: <MapPin className="w-4 h-4" /> },
     { id: 'gangs_turf', label: 'إدارة العصابات والخريطة', icon: <Skull className="w-4 h-4" /> },
     { id: 'gang_supervisors', label: 'مسؤولو العصابات', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'social_verify', label: 'توثيق تغريدة وتيك بوك', icon: <BadgeCheck className="w-4 h-4" /> },
     { id: 'tikbook_live', label: 'بثوث التيك بوك والرقابة', icon: <Radio className="w-4 h-4" /> },
+    { id: 'taxi_drivers', label: 'طلبات سائقي التاكسي', icon: <CarTaxiFront className="w-4 h-4" /> },
     { id: 'logs', label: 'سجل العمليات', icon: <History className="w-4 h-4" /> },
   ];
 
@@ -1033,268 +1181,592 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         </div>
       )}
 
-      {/* Jobs Management (Admin Only) */}
+      {/* Jobs & Entities Management (Admin Only) */}
       {subTab === 'jobs' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
-          {/* Add Job Form */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setJobError(null);
-              if (!newJobName.trim()) {
-                setJobError('يرجى إدخال اسم الوظيفة.');
-                return;
-              }
-              const err = onAddJob({
-                name: newJobName.trim(),
-                sector: newJobSector.trim(),
-                description: newJobDesc.trim(),
-              });
-              if (err) {
-                setJobError(err);
-                return;
-              }
-              setNewJobName('');
-              setNewJobSector('');
-              setNewJobDesc('');
-            }}
-            className="lg:col-span-5 p-4 sm:p-6 rounded-xl bg-[#111827] border border-slate-800 space-y-4 h-fit"
-          >
-            <div className="flex items-center gap-2">
-              <Briefcase className="w-5 h-5 text-amber-400 shrink-0" />
-              <div>
-                <h2 className="text-base font-bold text-white">إضافة وظيفة جديدة</h2>
-                <p className="text-xs text-slate-400">
-                  تظهر تلقائياً في نموذج إضافة وتعديل المواطنين
-                </p>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                اسم الوظيفة
-              </label>
-              <input
-                type="text"
-                required
-                value={newJobName}
-                onChange={(e) => setNewJobName(e.target.value)}
-                placeholder="مثال: ضابط شرطة، محامي، صحفي، تاجر..."
-                className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-lg bg-[#0B0F19] border border-slate-700 text-sm text-white focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                القطاع / التصنيف (اختياري)
-              </label>
-              <input
-                type="text"
-                value={newJobSector}
-                onChange={(e) => setNewJobSector(e.target.value)}
-                placeholder="مثال: حكومي، أمني، قطاع خاص، أعمال حرة"
-                className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-lg bg-[#0B0F19] border border-slate-700 text-sm text-white focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                وصف مختصر (اختياري)
-              </label>
-              <input
-                type="text"
-                value={newJobDesc}
-                onChange={(e) => setNewJobDesc(e.target.value)}
-                placeholder="نبذة مختصرة عن مهام الوظيفة..."
-                className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-lg bg-[#0B0F19] border border-slate-700 text-sm text-white focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            {jobError && (
-              <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300">
-                {jobError}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className="w-full min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white transition-colors"
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+            {/* Add Entity / Job Form */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setJobError(null);
+                if (!newJobName.trim()) {
+                  setJobError('يرجى إدخال اسم الجهة أو الوظيفة.');
+                  return;
+                }
+                const err = onAddJob({
+                  name: newJobName.trim(),
+                  entityType: newJobEntityType,
+                  sector: newJobSector.trim(),
+                  entityIcon: newJobIcon,
+                  cardColor: newJobColor,
+                  description: newJobDesc.trim(),
+                  discordChannelUrl: newJobDiscordChannelUrl.trim(),
+                  isOpen: newJobIsOpen,
+                });
+                if (err) {
+                  setJobError(err);
+                  return;
+                }
+                setNewJobName('');
+                setNewJobSector('');
+                setNewJobDesc('');
+                setNewJobDiscordChannelUrl('');
+                setNewJobIsOpen(true);
+              }}
+              className="lg:col-span-5 p-4 sm:p-6 rounded-xl bg-[#111827] border border-slate-800 space-y-4 h-fit"
             >
-              <Plus className="w-4 h-4" />
-              <span>إضافة الوظيفة للقائمة المعتمدة</span>
-            </button>
-
-            <div className="p-3 rounded-lg bg-[#0B0F19] border border-slate-800 text-xs text-slate-400 leading-relaxed">
-              الحالة الافتراضية لأي مواطن لم تُحدد له وظيفة هي:{' '}
-              <strong className="text-amber-300">{DEFAULT_JOB_TITLE}</strong>.
-            </div>
-          </form>
-
-          {/* Jobs Catalog List */}
-          <div className="lg:col-span-7 p-4 sm:p-6 rounded-xl bg-[#111827] border border-slate-800 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-white">
-                  الوظائف المعتمدة في النظام ({jobs.length})
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  تعديل اسم الوظيفة ينعكس تلقائياً على المواطنين المرتبطين بها
-                </p>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className={`w-10 h-10 rounded-xl bg-gradient-to-br ${JOB_CARD_COLORS[newJobColor].gradient} flex items-center justify-center text-white shadow-md shrink-0`}
+                  >
+                    {renderJobCardIcon(newJobIcon, 'w-5 h-5')}
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-white">إضافة جهة أو وظيفة</h2>
+                    <p className="text-xs text-slate-400">
+                      تظهر كمربع تفاعلي في تطبيق التوظيف مع رابط روم الديسكورد
+                    </p>
+                  </div>
+                </div>
               </div>
-              <div className="relative w-full sm:w-56">
-                <Search className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2" />
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  اسم الجهة / الوظيفة
+                </label>
                 <input
                   type="text"
-                  value={jobSearch}
-                  onChange={(e) => setJobSearch(e.target.value)}
-                  placeholder="بحث في الوظائف..."
-                  className="w-full min-h-[40px] pr-9 pl-3 py-1.5 rounded-lg bg-[#0B0F19] border border-slate-700 text-xs text-white"
+                  required
+                  value={newJobName}
+                  onChange={(e) => setNewJobName(e.target.value)}
+                  placeholder="مثال: الأمن العام، مطعم المدينة، ورشة لوس سانتوس، عصابة فاغوس..."
+                  className="w-full min-h-[40px] px-3.5 py-2 rounded-lg bg-[#0B0F19] border border-slate-700 text-xs text-white focus:outline-none focus:border-violet-500"
                 />
               </div>
-            </div>
 
-            {(() => {
-              const q = jobSearch.trim().toLowerCase();
-              const visibleJobs = jobs.filter(
-                (j) =>
-                  !q ||
-                  j.name.toLowerCase().includes(q) ||
-                  (j.sector ?? '').toLowerCase().includes(q) ||
-                  (j.description ?? '').toLowerCase().includes(q)
-              );
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  نوع الجهة
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {JOB_ENTITY_TYPES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setNewJobEntityType(t.id)}
+                      className={`min-h-[36px] rounded-lg text-xs font-bold border transition-colors ${
+                        newJobEntityType === t.id
+                          ? 'bg-violet-600 border-violet-500 text-white'
+                          : 'bg-[#0B0F19] border-slate-700 text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      {t.labelAr}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-              if (visibleJobs.length === 0) {
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    تصنيف فرعي (اختياري)
+                  </label>
+                  <input
+                    type="text"
+                    value={newJobSector}
+                    onChange={(e) => setNewJobSector(e.target.value)}
+                    placeholder="حكومي، مطاعم، ورش، شركات..."
+                    className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[#0B0F19] border border-slate-700 text-xs text-white"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    onClick={() => setNewJobIsOpen((prev) => !prev)}
+                    className={`w-full min-h-[40px] px-3 rounded-lg border flex items-center justify-between text-xs font-bold transition-colors ${
+                      newJobIsOpen
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                    }`}
+                  >
+                    <span>الحالة: {newJobIsOpen ? 'مفتوح للتقديم' : 'مغلق حالياً'}</span>
+                    {newJobIsOpen ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <Lock className="w-4 h-4 shrink-0" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Icon Selector */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  أيقونة البطاقة
+                </label>
+                <div className="grid grid-cols-6 gap-1.5">
+                  {JOB_CARD_ICON_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setNewJobIcon(opt.id)}
+                      title={opt.labelAr}
+                      aria-label={opt.labelAr}
+                      className={`h-10 rounded-lg border flex items-center justify-center transition-all ${
+                        newJobIcon === opt.id
+                          ? 'bg-violet-600/25 border-violet-400 text-white'
+                          : 'bg-[#0B0F19] border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {renderJobCardIcon(opt.id, 'w-4 h-4')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Color Selector */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  لون الشعار
+                </label>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {(Object.keys(JOB_CARD_COLORS) as JobCardColor[]).map((cKey) => (
+                    <button
+                      key={cKey}
+                      type="button"
+                      onClick={() => setNewJobColor(cKey)}
+                      title={JOB_CARD_COLORS[cKey].labelAr}
+                      aria-label={JOB_CARD_COLORS[cKey].labelAr}
+                      className={`w-7 h-7 rounded-full ${JOB_CARD_COLORS[cKey].swatch} transition-transform ${
+                        newJobColor === cKey
+                          ? 'ring-2 ring-white ring-offset-2 ring-offset-[#111827] scale-110'
+                          : 'opacity-75 hover:opacity-100'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  وصف مختصر (اختياري)
+                </label>
+                <textarea
+                  rows={2}
+                  value={newJobDesc}
+                  onChange={(e) => setNewJobDesc(e.target.value)}
+                  placeholder="نبذة مختصرة عن الجهة أو الوظيفة تظهر للمواطن عند الضغط..."
+                  className="w-full px-3 py-2 rounded-lg bg-[#0B0F19] border border-slate-700 text-xs text-white resize-none"
+                />
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#0B0F19] border border-indigo-500/30 space-y-1.5">
+                <label className="block text-xs font-bold text-indigo-300">
+                  رابط روم التقديم في الديسكورد
+                </label>
+                <input
+                  type="url"
+                  value={newJobDiscordChannelUrl}
+                  onChange={(e) => setNewJobDiscordChannelUrl(e.target.value)}
+                  placeholder="https://discord.com/channels/SERVER_ID/CHANNEL_ID"
+                  dir="ltr"
+                  className="w-full min-h-[38px] px-3 rounded-lg bg-[#111827] border border-slate-700 text-[11px] font-mono-tabular text-white focus:outline-none focus:border-indigo-400"
+                />
+                <p className="text-[11px] text-slate-400">
+                  عند فتح التقديم سيظهر للمواطن زر مباشر ينقله إلى هذا الروم في الديسكورد.
+                </p>
+              </div>
+
+              {jobError && (
+                <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+                  {jobError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                <span>إضافة الجهة / الوظيفة للقائمة</span>
+              </button>
+
+              <div className="p-3 rounded-lg bg-[#0B0F19] border border-slate-800 text-xs text-slate-400 leading-relaxed">
+                المسمى الافتراضي للمواطن قبل التعيين هو:{' '}
+                <strong className="text-amber-300">{DEFAULT_JOB_TITLE}</strong>.
+              </div>
+            </form>
+
+            {/* Jobs & Entities Catalog List */}
+            <div className="lg:col-span-7 p-4 sm:p-6 rounded-xl bg-[#111827] border border-slate-800 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-white">
+                    الجهات والوظائف المعتمدة ({jobs.length})
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    إدارة التقديم السريع (فتح/إغلاق) وروابط رومات الديسكورد ومظهر المربعات
+                  </p>
+                </div>
+                <div className="relative w-full sm:w-56">
+                  <Search className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={jobSearch}
+                    onChange={(e) => setJobSearch(e.target.value)}
+                    placeholder="بحث في الجهات والوظائف..."
+                    className="w-full min-h-[40px] pr-9 pl-3 py-1.5 rounded-lg bg-[#0B0F19] border border-slate-700 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setJobTypeFilter('all')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    jobTypeFilter === 'all'
+                      ? 'bg-violet-600 text-white'
+                      : 'bg-[#0B0F19] border border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  الكل ({jobs.length})
+                </button>
+                {JOB_ENTITY_TYPES.map((t) => {
+                  const count = jobs.filter((j) => resolveJobVisuals(j).entityType === t.id).length;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setJobTypeFilter(t.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                        jobTypeFilter === t.id
+                          ? 'bg-violet-600 text-white'
+                          : 'bg-[#0B0F19] border border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {t.labelAr} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(() => {
+                const q = jobSearch.trim().toLowerCase();
+                const visibleJobs = [...jobs]
+                  .sort((a, b) => a.order - b.order)
+                  .filter((j) => {
+                    const visuals = resolveJobVisuals(j);
+                    if (jobTypeFilter !== 'all' && visuals.entityType !== jobTypeFilter) {
+                      return false;
+                    }
+                    if (!q) return true;
+                    return (
+                      j.name.toLowerCase().includes(q) ||
+                      (j.sector ?? '').toLowerCase().includes(q) ||
+                      (j.description ?? '').toLowerCase().includes(q)
+                    );
+                  });
+
+                if (visibleJobs.length === 0) {
+                  return (
+                    <div className="p-8 rounded-xl bg-[#0B0F19] border border-slate-800 text-center text-xs text-slate-400">
+                      {jobs.length === 0
+                        ? 'لا توجد جهات أو وظائف مضافة بعد. أضف جهة جديدة من النموذج المجاور.'
+                        : 'لا توجد نتائج مطابقة للبحث أو الفلتر الحالي.'}
+                    </div>
+                  );
+                }
+
                 return (
-                  <div className="p-8 rounded-xl bg-[#0B0F19] border border-slate-800 text-center text-xs text-slate-400">
-                    {jobs.length === 0
-                      ? 'لا توجد وظائف مضافة بعد. أضف وظيفة جديدة من النموذج المجاور.'
-                      : 'لا توجد وظائف مطابقة للبحث الحالي.'}
+                  <div className="divide-y divide-slate-800 border border-slate-800 rounded-xl overflow-hidden">
+                    {visibleJobs.map((job) => {
+                      const assignedCount = citizens.filter(
+                        (c) =>
+                          c.jobId === job.id ||
+                          (!c.jobId && c.jobTitle?.trim() === job.name)
+                      ).length;
+                      const isEditing = editingJobId === job.id;
+                      const isOpen = job.isOpen !== false;
+                      const visuals = resolveJobVisuals(job);
+                      const colorStyle = JOB_CARD_COLORS[visuals.color];
+                      const discordUrl = resolveJobDiscordUrl(job);
+
+                      return (
+                        <div key={job.id} className="p-3.5 sm:p-4 bg-[#0B0F19]">
+                          {isEditing ? (
+                            <div className="space-y-3">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <input
+                                  type="text"
+                                  required
+                                  value={editJobName}
+                                  onChange={(e) => setEditJobName(e.target.value)}
+                                  placeholder="اسم الجهة / الوظيفة"
+                                  className="min-h-[40px] px-3 py-1.5 rounded-lg bg-[#111827] border border-violet-500 text-xs text-white"
+                                />
+                                <input
+                                  type="text"
+                                  value={editJobSector}
+                                  onChange={(e) => setEditJobSector(e.target.value)}
+                                  placeholder="تصنيف فرعي (اختياري)"
+                                  className="min-h-[40px] px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-xs text-white"
+                                />
+                              </div>
+
+                              <div className="grid grid-cols-4 gap-1.5">
+                                {JOB_ENTITY_TYPES.map((t) => (
+                                  <button
+                                    key={t.id}
+                                    type="button"
+                                    onClick={() => setEditJobEntityType(t.id)}
+                                    className={`min-h-[34px] rounded-lg text-xs font-bold border ${
+                                      editJobEntityType === t.id
+                                        ? 'bg-violet-600 border-violet-500 text-white'
+                                        : 'bg-[#111827] border-slate-700 text-slate-300'
+                                    }`}
+                                  >
+                                    {t.labelAr}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="grid grid-cols-6 gap-1.5">
+                                {JOB_CARD_ICON_OPTIONS.map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => setEditJobIcon(opt.id)}
+                                    title={opt.labelAr}
+                                    className={`h-9 rounded-lg border flex items-center justify-center ${
+                                      editJobIcon === opt.id
+                                        ? 'bg-violet-600/25 border-violet-400 text-white'
+                                        : 'bg-[#111827] border-slate-800 text-slate-400'
+                                    }`}
+                                  >
+                                    {renderJobCardIcon(opt.id, 'w-4 h-4')}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="flex items-center gap-2 flex-wrap">
+                                {(Object.keys(JOB_CARD_COLORS) as JobCardColor[]).map((cKey) => (
+                                  <button
+                                    key={cKey}
+                                    type="button"
+                                    onClick={() => setEditJobColor(cKey)}
+                                    title={JOB_CARD_COLORS[cKey].labelAr}
+                                    className={`w-6 h-6 rounded-full ${JOB_CARD_COLORS[cKey].swatch} ${
+                                      editJobColor === cKey
+                                        ? 'ring-2 ring-white ring-offset-2 ring-offset-[#0B0F19]'
+                                        : 'opacity-70'
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+
+                              <textarea
+                                rows={2}
+                                value={editJobDesc}
+                                onChange={(e) => setEditJobDesc(e.target.value)}
+                                placeholder="وصف مختصر (اختياري)"
+                                className="w-full px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-xs text-white resize-none"
+                              />
+
+                              <input
+                                type="url"
+                                value={editJobDiscordChannelUrl}
+                                onChange={(e) => setEditJobDiscordChannelUrl(e.target.value)}
+                                placeholder="https://discord.com/channels/SERVER_ID/CHANNEL_ID"
+                                dir="ltr"
+                                className="w-full min-h-[38px] px-3 rounded-lg bg-[#111827] border border-indigo-500/40 text-[11px] font-mono-tabular text-white"
+                              />
+
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditJobIsOpen((prev) => !prev)}
+                                  className={`min-h-[36px] px-3 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 ${
+                                    editJobIsOpen
+                                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                      : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                                  }`}
+                                >
+                                  {editJobIsOpen ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Lock className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>{editJobIsOpen ? 'مفتوح للتقديم' : 'التقديم مغلق'}</span>
+                                </button>
+
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingJobId(null)}
+                                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-300"
+                                  >
+                                    إلغاء
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setJobError(null);
+                                      const err = onUpdateJob(job.id, {
+                                        name: editJobName.trim(),
+                                        entityType: editJobEntityType,
+                                        sector: editJobSector.trim(),
+                                        entityIcon: editJobIcon,
+                                        cardColor: editJobColor,
+                                        description: editJobDesc.trim(),
+                                        discordChannelUrl: editJobDiscordChannelUrl.trim(),
+                                        isOpen: editJobIsOpen,
+                                        requirements: job.requirements ?? '',
+                                        discordGuildId: job.discordGuildId ?? '',
+                                        discordChannelId: job.discordChannelId ?? '',
+                                        discordWebhookUrl: job.discordWebhookUrl ?? '',
+                                      });
+                                      if (err) {
+                                        setJobError(err);
+                                        return;
+                                      }
+                                      setEditingJobId(null);
+                                    }}
+                                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
+                                  >
+                                    حفظ التعديل
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="flex items-start gap-3 min-w-0">
+                                <div
+                                  className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${colorStyle.gradient} flex items-center justify-center text-white shadow-sm shrink-0`}
+                                >
+                                  {renderJobCardIcon(visuals.icon, 'w-5 h-5')}
+                                </div>
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-sm font-bold text-white">{job.name}</span>
+                                    <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-bold">
+                                      {getJobEntityTypeLabel(visuals.entityType, 'ar')}
+                                    </span>
+                                    {job.sector && (
+                                      <span className="text-xs text-amber-300 font-medium">
+                                        · {job.sector}
+                                      </span>
+                                    )}
+                                    <span className="text-xs font-mono-tabular text-slate-400">
+                                      · {assignedCount} مواطن
+                                    </span>
+                                  </div>
+
+                                  {job.description && (
+                                    <p className="text-xs text-slate-400 break-words">
+                                      {job.description}
+                                    </p>
+                                  )}
+
+                                  <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                                    {discordUrl ? (
+                                      <a
+                                        href={discordUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/25 text-[11px] font-semibold"
+                                      >
+                                        <ExternalLink className="w-3 h-3" />
+                                        <span>فتح روم الديسكورد</span>
+                                      </a>
+                                    ) : (
+                                      <span className="text-[11px] text-amber-400/80">
+                                        لم يتم تعيين رابط روم الديسكورد بعد
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setJobError(null);
+                                    const err = onUpdateJob(job.id, {
+                                      name: job.name,
+                                      entityType: visuals.entityType,
+                                      sector: job.sector ?? '',
+                                      entityIcon: visuals.icon,
+                                      cardColor: visuals.color,
+                                      description: job.description ?? '',
+                                      discordChannelUrl: job.discordChannelUrl ?? '',
+                                      requirements: job.requirements ?? '',
+                                      discordGuildId: job.discordGuildId ?? '',
+                                      discordChannelId: job.discordChannelId ?? '',
+                                      discordWebhookUrl: job.discordWebhookUrl ?? '',
+                                      isOpen: !isOpen,
+                                    });
+                                    if (err) setJobError(err);
+                                  }}
+                                  className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                                    isOpen
+                                      ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
+                                      : 'bg-rose-500/15 border-rose-500/35 text-rose-300 hover:bg-rose-500/25'
+                                  }`}
+                                  title={isOpen ? 'انقر لإغلاق التقديم' : 'انقر لفتح التقديم'}
+                                >
+                                  {isOpen ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Lock className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>{isOpen ? 'مفتوح' : 'مغلق'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setJobError(null);
+                                    setEditingJobId(job.id);
+                                    setEditJobName(job.name ?? '');
+                                    setEditJobEntityType(visuals.entityType);
+                                    setEditJobSector(job.sector ?? '');
+                                    setEditJobIcon(visuals.icon);
+                                    setEditJobColor(visuals.color);
+                                    setEditJobDesc(job.description ?? '');
+                                    setEditJobIsOpen(isOpen);
+                                    setEditJobDiscordChannelUrl(
+                                      job.discordChannelUrl ?? resolveJobDiscordUrl(job) ?? ''
+                                    );
+                                  }}
+                                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-slate-800 text-blue-400 hover:bg-blue-500/10"
+                                  title="تعديل الجهة / الوظيفة"
+                                  aria-label="تعديل الجهة / الوظيفة"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteJobTarget(job)}
+                                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-slate-800 text-red-400 hover:bg-red-500/10"
+                                  title="حذف الجهة / الوظيفة"
+                                  aria-label="حذف الجهة / الوظيفة"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 );
-              }
-
-              return (
-                <div className="divide-y divide-slate-800 border border-slate-800 rounded-xl overflow-hidden">
-                  {visibleJobs.map((job) => {
-                    const assignedCount = citizens.filter(
-                      (c) =>
-                        c.jobId === job.id ||
-                        (!c.jobId && c.jobTitle?.trim() === job.name)
-                    ).length;
-                    const isEditing = editingJobId === job.id;
-
-                    return (
-                      <div key={job.id} className="p-3.5 sm:p-4 bg-[#0B0F19]">
-                        {isEditing ? (
-                          <div className="space-y-2.5">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <input
-                                type="text"
-                                required
-                                value={editJobName}
-                                onChange={(e) => setEditJobName(e.target.value)}
-                                placeholder="اسم الوظيفة"
-                                className="min-h-[40px] px-3 py-1.5 rounded-lg bg-[#111827] border border-violet-500 text-xs text-white"
-                              />
-                              <input
-                                type="text"
-                                value={editJobSector}
-                                onChange={(e) => setEditJobSector(e.target.value)}
-                                placeholder="القطاع (اختياري)"
-                                className="min-h-[40px] px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-xs text-white"
-                              />
-                            </div>
-                            <input
-                              type="text"
-                              value={editJobDesc}
-                              onChange={(e) => setEditJobDesc(e.target.value)}
-                              placeholder="وصف مختصر (اختياري)"
-                              className="w-full min-h-[40px] px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-xs text-white"
-                            />
-                            <div className="flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setEditingJobId(null)}
-                                className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-300"
-                              >
-                                إلغاء
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setJobError(null);
-                                  const err = onUpdateJob(job.id, {
-                                    name: editJobName.trim(),
-                                    sector: editJobSector.trim(),
-                                    description: editJobDesc.trim(),
-                                  });
-                                  if (err) {
-                                    setJobError(err);
-                                    return;
-                                  }
-                                  setEditingJobId(null);
-                                }}
-                                className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
-                              >
-                                حفظ التعديل
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-sm font-bold text-white">{job.name}</span>
-                                {job.sector && (
-                                  <span className="text-xs text-amber-300 font-medium">
-                                    · {job.sector}
-                                  </span>
-                                )}
-                                <span className="text-xs font-mono-tabular text-slate-400">
-                                  · {assignedCount} مواطن
-                                </span>
-                              </div>
-                              {job.description && (
-                                <p className="text-xs text-slate-400 break-words">
-                                  {job.description}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setJobError(null);
-                                  setEditingJobId(job.id);
-                                  setEditJobName(job.name ?? '');
-                                  setEditJobSector(job.sector ?? '');
-                                  setEditJobDesc(job.description ?? '');
-                                }}
-                                className="min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 sm:p-1.5 flex items-center justify-center rounded border border-slate-800 text-blue-400 hover:bg-blue-500/10"
-                                title="تعديل الوظيفة"
-                                aria-label="تعديل الوظيفة"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteJobTarget(job)}
-                                className="min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 sm:p-1.5 flex items-center justify-center rounded border border-slate-800 text-red-400 hover:bg-red-500/10"
-                                title="حذف الوظيفة"
-                                aria-label="حذف الوظيفة"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })()}
+              })()}
+            </div>
           </div>
         </div>
       )}
@@ -2418,6 +2890,145 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 ))}
             </div>
           </div>
+
+          {/* City Bills Issuer & Management */}
+          {onAdminCreateCityBill && (
+            <div className="p-4 sm:p-6 rounded-xl bg-[#111827] border border-slate-800 space-y-4">
+              <div className="flex items-center gap-2">
+                <Receipt className="w-5 h-5 text-sky-400" />
+                <div>
+                  <h2 className="text-base font-bold text-white">إصدار وإدارة الفواتير والغرامات</h2>
+                  <p className="text-xs text-slate-400">
+                    إرسال فاتورة مالية مباشرة إلى تطبيق الفواتير في هاتف المواطن
+                  </p>
+                </div>
+              </div>
+
+              {billMsg && (
+                <div className="p-3 rounded-lg bg-sky-500/10 border border-sky-500/30 text-xs text-sky-300">
+                  {billMsg}
+                </div>
+              )}
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setBillMsg(null);
+                  const targetCit = billCitizenId || citizens[0]?.id || '';
+                  const amt = Number(billAmount);
+                  if (!targetCit || !Number.isFinite(amt) || amt < 1 || !billReason.trim()) {
+                    setBillMsg('يرجى تحديد المواطن وإدخال مبلغ وسبب صحيحين.');
+                    return;
+                  }
+                  const err = await onAdminCreateCityBill({
+                    citizenId: targetCit,
+                    category: billCategory,
+                    amount: Math.round(amt),
+                    reason: billReason.trim(),
+                  });
+                  if (err) {
+                    setBillMsg(err);
+                  } else {
+                    setBillAmount('');
+                    setBillReason('');
+                    setBillMsg('تم إصدار الفاتورة بنجاح وإشعار المواطن.');
+                  }
+                }}
+                className="grid grid-cols-1 sm:grid-cols-4 gap-3"
+              >
+                <select
+                  value={billCitizenId || citizens[0]?.id || ''}
+                  onChange={(e) => setBillCitizenId(e.target.value)}
+                  className="min-h-[42px] px-3 rounded-lg bg-[#0B0F19] border border-slate-700 text-xs text-white"
+                >
+                  {citizens.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {getCitizenFullName(c)} (#{c.nationalId})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={billCategory}
+                  onChange={(e) => setBillCategory(e.target.value as CityBillCategory)}
+                  className="min-h-[42px] px-3 rounded-lg bg-[#0B0F19] border border-slate-700 text-xs text-white"
+                >
+                  <option value="traffic">مخالفة مرورية</option>
+                  <option value="workshop">فاتورة ورشة</option>
+                  <option value="hospital">فاتورة مستشفى</option>
+                  <option value="gov">رسوم حكومية</option>
+                  <option value="other">فاتورة أخرى</option>
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={billAmount}
+                  onChange={(e) => setBillAmount(e.target.value)}
+                  placeholder="المبلغ ($)"
+                  className="min-h-[42px] px-3 rounded-lg bg-[#0B0F19] border border-slate-700 text-xs font-mono-tabular text-white"
+                />
+                <input
+                  type="text"
+                  required
+                  value={billReason}
+                  onChange={(e) => setBillReason(e.target.value)}
+                  placeholder="سبب الفاتورة..."
+                  className="min-h-[42px] px-3 rounded-lg bg-[#0B0F19] border border-slate-700 text-xs text-white"
+                />
+                <button
+                  type="submit"
+                  className="sm:col-span-4 min-h-[42px] rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-bold text-white"
+                >
+                  إصدار الفاتورة الآن
+                </button>
+              </form>
+
+              {cityBills.length > 0 && (
+                <div className="divide-y divide-slate-800 border border-slate-800 rounded-xl overflow-hidden max-h-60 overflow-y-auto">
+                  {[...cityBills]
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                    .slice(0, 20)
+                    .map((b) => (
+                      <div
+                        key={b.id}
+                        className="p-3 bg-[#0B0F19] flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-white truncate">
+                            {b.citizenName} (#{b.citizenNationalId}) — {b.reason}
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            {b.issuerName} ·{' '}
+                            <span
+                              className={
+                                b.status === 'paid' ? 'text-emerald-400' : 'text-rose-400'
+                              }
+                            >
+                              {b.status === 'paid' ? 'مدفوعة' : 'غير مدفوعة'}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono-tabular font-bold text-sky-400">
+                            {formatCurrency(b.amount)}
+                          </span>
+                          {onAdminDeleteCityBill && (
+                            <button
+                              type="button"
+                              onClick={() => onAdminDeleteCityBill(b.id)}
+                              className="p-1.5 rounded border border-slate-800 text-rose-400 hover:bg-rose-500/10"
+                              aria-label="حذف الفاتورة"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -2563,6 +3174,22 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           onSaveEntityAccount={onSaveEntityAccount}
           onDeleteEntityAccount={onDeleteEntityAccount}
           onAdminAdjustEntityAccount={onAdminAdjustEntityAccount}
+        />
+      )}
+
+      {/* Crypto & Investments Market Control */}
+      {subTab === 'investments_admin' && (
+        <AdminCryptoMarketManager
+          cryptoAssets={cryptoAssets}
+          cryptoSettings={cryptoSettings}
+          cryptoNews={cryptoNews}
+          cryptoHoldings={cryptoHoldings}
+          cryptoTransactions={cryptoTransactions}
+          onSetCryptoPrice={onAdminSetCryptoPrice}
+          onTriggerCryptoWave={onAdminTriggerCryptoWave}
+          onUpdateCryptoSettings={onAdminUpdateCryptoSettings}
+          onCreateCryptoNews={onAdminCreateCryptoNews}
+          onDeleteCryptoNews={onAdminDeleteCryptoNews}
         />
       )}
 
@@ -2910,6 +3537,362 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   ))
                 )}
               </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 5.5 Taxi Driver Applications & Authorizations */}
+      {subTab === 'taxi_drivers' && (() => {
+        const pendingCount = taxiDriverApplications.filter((a) => a.status === 'pending').length;
+        const approvedCount = taxiDriverApplications.filter((a) => a.status === 'approved').length;
+        const rejectedRevokedCount = taxiDriverApplications.filter(
+          (a) => a.status === 'rejected' || a.status === 'revoked'
+        ).length;
+
+        const qTaxi = taxiSearch.trim().toLowerCase();
+        const statusOrder: Record<TaxiDriverStatus, number> = {
+          pending: 0,
+          approved: 1,
+          revoked: 2,
+          rejected: 3,
+        };
+
+        const filteredApps = [...taxiDriverApplications]
+          .filter((app) => {
+            if (taxiFilter === 'pending' && app.status !== 'pending') return false;
+            if (taxiFilter === 'approved' && app.status !== 'approved') return false;
+            if (
+              taxiFilter === 'rejected_revoked' &&
+              app.status !== 'rejected' &&
+              app.status !== 'revoked'
+            ) {
+              return false;
+            }
+            if (!qTaxi) return true;
+            return (
+              app.citizenName.toLowerCase().includes(qTaxi) ||
+              app.citizenNationalId.toLowerCase().includes(qTaxi)
+            );
+          })
+          .sort((a, b) => {
+            const diff = statusOrder[a.status] - statusOrder[b.status];
+            if (diff !== 0) return diff;
+            return b.updatedAt.localeCompare(a.updatedAt);
+          });
+
+        const handleReviewTaxiApp = async (
+          app: TaxiDriverApplication,
+          nextStatus: TaxiDriverStatus
+        ) => {
+          if (!onReviewTaxiDriverApplication) return;
+          setTaxiBusyId(app.id);
+          setTaxiFeedback(null);
+          const draftNote =
+            taxiNotesDraft[app.id] !== undefined ? taxiNotesDraft[app.id] : app.adminNote ?? '';
+          try {
+            const err = await onReviewTaxiDriverApplication({
+              appId: app.id,
+              status: nextStatus,
+              adminNote: draftNote.trim(),
+            });
+            if (err) {
+              setTaxiFeedback({ type: 'error', text: err });
+            } else {
+              const statusMsg =
+                nextStatus === 'approved'
+                  ? `تم اعتماد ${app.citizenName} كسائق تاكسي رسمي.`
+                  : nextStatus === 'rejected'
+                    ? `تم رفض طلب ${app.citizenName}.`
+                    : `تم سحب صلاحية السائق من ${app.citizenName}.`;
+              setTaxiFeedback({ type: 'success', text: statusMsg });
+            }
+          } finally {
+            setTaxiBusyId(null);
+          }
+        };
+
+        const statusBadge = (status: TaxiDriverStatus) => {
+          if (status === 'approved') {
+            return (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                <CheckCircle2 className="w-3 h-3" />
+                <span>معتمد كسائق</span>
+              </span>
+            );
+          }
+          if (status === 'pending') {
+            return (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                <AlertCircle className="w-3 h-3" />
+                <span>قيد المراجعة</span>
+              </span>
+            );
+          }
+          if (status === 'revoked') {
+            return (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                <Ban className="w-3 h-3" />
+                <span>مسحوبة الصلاحية</span>
+              </span>
+            );
+          }
+          return (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-500/15 text-red-300 border border-red-500/30">
+              <XCircle className="w-3 h-3" />
+              <span>مرفوض</span>
+            </span>
+          );
+        };
+
+        return (
+          <div className="space-y-5">
+            {/* Summary Metrics */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-4 rounded-xl bg-[#111827] border border-amber-500/25 flex items-center justify-between">
+                <div>
+                  <p className="text-xs text-slate-400">طلبات قيد المراجعة</p>
+                  <p className="text-2xl font-black text-amber-300 font-mono-tabular mt-1">
+                    {pendingCount}
+                  </p>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center text-amber-400">
+                  <CarTaxiFront className="w-5 h-5" />
+                </div>
+              </div>
+              <div className="p-4 rounded-xl bg-[#111827] border border-emerald-500/25 flex items-center justify-between">
+                <div>
+                  <p className="text-xs text-slate-400">سائقون معتمدون حالياً</p>
+                  <p className="text-2xl font-black text-emerald-300 font-mono-tabular mt-1">
+                    {approvedCount}
+                  </p>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-400">
+                  <UserCheck className="w-5 h-5" />
+                </div>
+              </div>
+              <div className="p-4 rounded-xl bg-[#111827] border border-slate-800 flex items-center justify-between">
+                <div>
+                  <p className="text-xs text-slate-400">مرفوض أو مسحوبة صلاحيته</p>
+                  <p className="text-2xl font-black text-rose-300 font-mono-tabular mt-1">
+                    {rejectedRevokedCount}
+                  </p>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-rose-500/15 flex items-center justify-center text-rose-400">
+                  <Ban className="w-5 h-5" />
+                </div>
+              </div>
+            </div>
+
+            {/* Filters & Search */}
+            <div className="p-4 rounded-xl bg-[#111827] border border-slate-800 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <CarTaxiFront className="w-5 h-5 text-amber-400" />
+                  <div>
+                    <h2 className="text-sm sm:text-base font-bold text-white">
+                      إدارة طلبات وصلاحيات سائقي التاكسي
+                    </h2>
+                    <p className="text-[11px] text-slate-400">
+                      مراجعة طلبات الانضمام لتطبيق سائقي التاكسي، الموافقة، الرفض، أو سحب الصلاحية في أي وقت.
+                    </p>
+                  </div>
+                </div>
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={taxiSearch}
+                    onChange={(e) => setTaxiSearch(e.target.value)}
+                    placeholder="بحث بالاسم أو الرقم الوطني..."
+                    className="w-full min-h-[38px] pr-9 pl-3 py-1.5 rounded-lg bg-[#0B0F19] border border-slate-800 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: `الكل (${taxiDriverApplications.length})` },
+                    { id: 'pending', label: `قيد المراجعة (${pendingCount})` },
+                    { id: 'approved', label: `سائقون معتمدون (${approvedCount})` },
+                    { id: 'rejected_revoked', label: `مرفوض / مسحوب (${rejectedRevokedCount})` },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setTaxiFilter(f.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      taxiFilter === f.id
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-[#0B0F19] text-slate-300 border border-slate-800 hover:bg-slate-800/70'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {taxiFeedback && (
+                <div
+                  className={`px-3.5 py-2.5 rounded-lg text-xs font-semibold border ${
+                    taxiFeedback.type === 'success'
+                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                      : 'bg-red-500/15 border-red-500/30 text-red-300'
+                  }`}
+                >
+                  {taxiFeedback.text}
+                </div>
+              )}
+            </div>
+
+            {/* Applications List */}
+            <div className="space-y-3">
+              {filteredApps.length === 0 ? (
+                <div className="p-10 rounded-xl bg-[#111827] border border-slate-800 text-center space-y-2">
+                  <CarTaxiFront className="w-8 h-8 text-slate-600 mx-auto" />
+                  <p className="text-sm font-semibold text-slate-300">
+                    لا توجد طلبات سائقي تاكسي مطابقة حالياً.
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    عند قيام أي مواطن بإرسال طلب من تطبيق "سائقي التاكسي" سيظهر هنا فوراً للمراجعة.
+                  </p>
+                </div>
+              ) : (
+                filteredApps.map((app) => {
+                  const matchedCitizen = citizens.find((c) => c.id === app.citizenId);
+                  const noteDraft =
+                    taxiNotesDraft[app.id] !== undefined
+                      ? taxiNotesDraft[app.id]
+                      : app.adminNote ?? '';
+                  const isBusy = taxiBusyId === app.id;
+
+                  return (
+                    <div
+                      key={app.id}
+                      className="p-4 rounded-xl bg-[#111827] border border-slate-800 space-y-3"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <AvatarBadge
+                            avatarUrl={matchedCitizen?.avatarUrl}
+                            name={app.citizenName}
+                            size={44}
+                          />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-white truncate">
+                                {app.citizenName}
+                              </span>
+                              <span className="text-xs font-mono-tabular text-sky-300 bg-sky-500/10 border border-sky-500/20 px-2 py-0.5 rounded-md">
+                                #{app.citizenNationalId}
+                              </span>
+                              {statusBadge(app.status)}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400 mt-1">
+                              <span>تاريخ التقديم: {formatDateTime(app.createdAt)}</span>
+                              {app.reviewedAt && (
+                                <span>
+                                  آخر مراجعة: {formatDateTime(app.reviewedAt)}
+                                  {app.reviewedBy ? ` (${app.reviewedBy})` : ''}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {matchedCitizen && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenCitizen(matchedCitizen.id)}
+                            className="self-start sm:self-center inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B0F19] border border-slate-700 hover:border-slate-500 text-xs font-semibold text-slate-200 shrink-0"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>ملف المواطن</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1 border-t border-slate-800/80">
+                        <input
+                          type="text"
+                          value={noteDraft}
+                          onChange={(e) =>
+                            setTaxiNotesDraft((prev) => ({
+                              ...prev,
+                              [app.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="ملاحظة إدارية اختيارية (تظهر للسائق عند الرفض أو السحب)..."
+                          className="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0B0F19] border border-slate-800 text-xs text-white"
+                        />
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {app.status === 'pending' && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleReviewTaxiApp(app, 'approved')}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-bold text-white"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>قبول واعتماد كسائق</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleReviewTaxiApp(app, 'rejected')}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-600/85 hover:bg-red-500 disabled:opacity-50 text-xs font-bold text-white"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                <span>رفض الطلب</span>
+                              </button>
+                            </>
+                          )}
+
+                          {app.status === 'approved' && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleReviewTaxiApp(app, 'revoked')}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-bold text-white"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>سحب صلاحية السائق</span>
+                            </button>
+                          )}
+
+                          {(app.status === 'rejected' || app.status === 'revoked') && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleReviewTaxiApp(app, 'approved')}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-bold text-white"
+                            >
+                              <UserCheck className="w-3.5 h-3.5" />
+                              <span>إعادة الاعتماد كسائق</span>
+                            </button>
+                          )}
+
+                          {onDeleteTaxiDriverApplication && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => onDeleteTaxiDriverApplication(app.id)}
+                              title="حذف السجل"
+                              className="inline-flex items-center justify-center p-2 rounded-lg border border-slate-700 hover:border-red-500/50 text-slate-400 hover:text-red-400 disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         );

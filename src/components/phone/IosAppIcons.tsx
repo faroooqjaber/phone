@@ -292,7 +292,214 @@ export const IosAppIcon: React.FC<IosAppIconProps> = ({ appId, size = 'md', clas
         </div>
       );
 
+    case 'investments':
+      return (
+        <div
+          className={`${frameClass} bg-gradient-to-b from-[#064E3B] via-[#062822] to-[#040D12] flex items-center justify-center`}
+        >
+          <svg viewBox="0 0 64 64" className="w-[74%] h-[74%]">
+            <defs>
+              <linearGradient id="iosInvestLine" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stopColor="#34D399" />
+                <stop offset="65%" stopColor="#10B981" />
+                <stop offset="100%" stopColor="#FDE047" />
+              </linearGradient>
+              <linearGradient id="iosInvestArea" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#10B981" stopOpacity="0.45" />
+                <stop offset="100%" stopColor="#10B981" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            {/* Subtle chart grid */}
+            <line x1="10" y1="22" x2="54" y2="22" stroke="#FFFFFF" strokeOpacity="0.1" strokeWidth="1" />
+            <line x1="10" y1="34" x2="54" y2="34" stroke="#FFFFFF" strokeOpacity="0.1" strokeWidth="1" />
+            <line x1="10" y1="46" x2="54" y2="46" stroke="#FFFFFF" strokeOpacity="0.1" strokeWidth="1" />
+            {/* Candlestick bars */}
+            <rect x="14" y="34" width="4" height="11" rx="1.5" fill="#F43F5E" fillOpacity="0.9" />
+            <rect x="24" y="27" width="4" height="14" rx="1.5" fill="#34D399" />
+            <rect x="34" y="30" width="4" height="10" rx="1.5" fill="#F43F5E" fillOpacity="0.85" />
+            <rect x="44" y="16" width="4" height="20" rx="1.5" fill="#34D399" />
+            {/* Gradient trend area & line */}
+            <path
+              d="M12 43 L23 32 L33 36 L47 17 L52 20 L52 50 L12 50 Z"
+              fill="url(#iosInvestArea)"
+            />
+            <path
+              d="M12 43 L23 32 L33 36 L47 17 L52 20"
+              fill="none"
+              stroke="url(#iosInvestLine)"
+              strokeWidth="3.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="47" cy="17" r="3.2" fill="#FEF08A" />
+          </svg>
+        </div>
+      );
+
+    case 'market':
+      return (
+        <div
+          className={`${frameClass} bg-gradient-to-b from-[#FB923C] via-[#EA580C] to-[#7C2D12] flex items-center justify-center`}
+        >
+          <svg viewBox="0 0 64 64" className="w-[72%] h-[72%]">
+            <defs>
+              <linearGradient id="iosMarketBag" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="100%" stopColor="#FFEDD5" />
+              </linearGradient>
+            </defs>
+            {/* Bag handle */}
+            <path
+              d="M23 24v-4a9 9 0 0 1 18 0v4"
+              fill="none"
+              stroke="#FEF08A"
+              strokeWidth="3.6"
+              strokeLinecap="round"
+            />
+            {/* Bag body */}
+            <path
+              d="M15 24h34l-3 26a4 4 0 0 1-4 3.5H22a4 4 0 0 1-4-3.5L15 24z"
+              fill="url(#iosMarketBag)"
+            />
+            {/* Auction gavel emblem */}
+            <g transform="translate(32 38) rotate(-32)">
+              <rect x="-8" y="-5" width="16" height="6" rx="2" fill="#C2410C" />
+              <rect x="-2" y="1" width="4" height="12" rx="1.8" fill="#7C2D12" />
+            </g>
+            <circle cx="47" cy="24" r="6" fill="#FACC15" stroke="#7C2D12" strokeWidth="1.5" />
+            <text x="47" y="27.5" textAnchor="middle" fontSize="8" fontWeight="900" fill="#7C2D12">
+              $
+            </text>
+          </svg>
+        </div>
+      );
+
+    case 'bills':
+      return (
+        <div
+          className={`${frameClass} bg-gradient-to-b from-[#38BDF8] via-[#2563EB] to-[#1E3A8A] flex items-center justify-center`}
+        >
+          <svg viewBox="0 0 64 64" className="w-[72%] h-[72%]">
+            {/* Crisp serrated receipt */}
+            <path
+              d="M16 12h32v40l-4-3-4 3-4-3-4 3-4-3-4 3-4-3-4 3V12z"
+              fill="#FFFFFF"
+            />
+            <rect x="21" y="19" width="22" height="3.5" rx="1.75" fill="#1D4ED8" />
+            <rect x="21" y="26.5" width="15" height="3" rx="1.5" fill="#93C5FD" />
+            <rect x="21" y="33" width="18" height="3" rx="1.5" fill="#93C5FD" />
+            {/* Payment badge */}
+            <circle cx="43" cy="41" r="9.5" fill="#10B981" stroke="#FFFFFF" strokeWidth="2.2" />
+            <path
+              d="M39 41l2.8 2.8 5.2-5.4"
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      );
+
+    case 'jobs_center':
+      return (
+        <div
+          className={`${frameClass} bg-gradient-to-b from-[#818CF8] via-[#4F46E5] to-[#1E1B4B] flex items-center justify-center`}
+        >
+          <svg viewBox="0 0 64 64" className="w-[72%] h-[72%]">
+            {/* Briefcase handle */}
+            <path
+              d="M24 21v-3a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v3"
+              fill="none"
+              stroke="#E0E7FF"
+              strokeWidth="3.5"
+              strokeLinecap="round"
+            />
+            {/* Briefcase main body */}
+            <rect x="11" y="21" width="42" height="29" rx="6" fill="#FFFFFF" />
+            {/* Briefcase top flap */}
+            <path
+              d="M11 27a6 6 0 0 1 6-6h30a6 6 0 0 1 6 6v5H11v-5z"
+              fill="#C7D2FE"
+            />
+            {/* Clasp */}
+            <rect x="28" y="29" width="8" height="6" rx="2" fill="#4338CA" />
+            {/* Discord-style chat pin badge */}
+            <circle cx="46" cy="44" r="9" fill="#5865F2" stroke="#FFFFFF" strokeWidth="2.2" />
+            <circle cx="43.2" cy="44" r="1.6" fill="#FFFFFF" />
+            <circle cx="48.8" cy="44" r="1.6" fill="#FFFFFF" />
+          </svg>
+        </div>
+      );
+
+    case 'rides':
+      return (
+        <div
+          className={`${frameClass} bg-gradient-to-b from-[#FDE047] via-[#FACC15] to-[#CA8A04] flex items-center justify-center`}
+        >
+          <svg viewBox="0 0 64 64" className="w-[74%] h-[74%]">
+            {/* Roof TAXI sign */}
+            <rect x="24" y="12" width="16" height="6.5" rx="2.5" fill="#18181B" />
+            <rect x="26.5" y="13.8" width="11" height="2.8" rx="1" fill="#FDE047" />
+            {/* Windshield & cabin */}
+            <path
+              d="M18 29l4-10.5a3 3 0 0 1 2.8-2h14.4a3 3 0 0 1 2.8 2L46 29H18z"
+              fill="#1E293B"
+            />
+            {/* Car chassis */}
+            <rect x="11" y="28" width="42" height="17" rx="5.5" fill="#18181B" />
+            {/* Headlights */}
+            <circle cx="18" cy="36.5" r="3.4" fill="#FEF08A" />
+            <circle cx="46" cy="36.5" r="3.4" fill="#FEF08A" />
+            {/* Checkered taxi stripe */}
+            <rect x="24" y="34" width="4" height="4" fill="#FACC15" />
+            <rect x="28" y="38" width="4" height="4" fill="#FACC15" />
+            <rect x="32" y="34" width="4" height="4" fill="#FACC15" />
+            <rect x="36" y="38" width="4" height="4" fill="#FACC15" />
+            {/* Wheels */}
+            <rect x="14" y="44" width="8" height="6" rx="2.5" fill="#09090B" />
+            <rect x="42" y="44" width="8" height="6" rx="2.5" fill="#09090B" />
+          </svg>
+        </div>
+      );
+
+    case 'taxi_driver':
+      return (
+        <div
+          className={`${frameClass} bg-gradient-to-b from-[#1E293B] via-[#0F172A] to-[#020617] flex items-center justify-center`}
+        >
+          <svg viewBox="0 0 64 64" className="w-[74%] h-[74%]">
+            {/* Top TAXI Captain Crown Badge */}
+            <rect x="20" y="9" width="24" height="8" rx="3" fill="#FACC15" />
+            <rect x="24" y="11.5" width="4" height="3" rx="0.8" fill="#0F172A" />
+            <rect x="30" y="11.5" width="4" height="3" rx="0.8" fill="#0F172A" />
+            <rect x="36" y="11.5" width="4" height="3" rx="0.8" fill="#0F172A" />
+            {/* Steering Wheel Outer Rim */}
+            <circle
+              cx="32"
+              cy="37"
+              r="17"
+              fill="none"
+              stroke="#FACC15"
+              strokeWidth="4.5"
+            />
+            {/* Spokes */}
+            <path
+              d="M16 35h32M32 37v17"
+              stroke="#E2E8F0"
+              strokeWidth="3.8"
+              strokeLinecap="round"
+            />
+            {/* Center Hub */}
+            <circle cx="32" cy="37" r="6" fill="#FACC15" stroke="#0F172A" strokeWidth="2.2" />
+            <circle cx="32" cy="37" r="2" fill="#0F172A" />
+          </svg>
+        </div>
+      );
+
     default:
       return null;
   }
 };
+

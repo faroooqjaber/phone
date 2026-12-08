@@ -282,7 +282,7 @@ export const SmartphoneFrame: React.FC<SmartphoneFrameProps> = ({
 
         {/* Minimal iOS Bottom Home Indicator Strip */}
         <footer
-          className={`px-4 h-6 flex items-center justify-between shrink-0 ${
+          className={`px-4 min-h-6 pb-[env(safe-area-inset-bottom)] sm:pb-0 flex items-center justify-between shrink-0 ${
             isDark ? 'bg-[#090D16]/95' : 'bg-[#F2F2F7]/95'
           }`}
         >

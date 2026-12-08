@@ -8,11 +8,46 @@ export const MAX_PROVINCES = 5;
 
 export const DEFAULT_JOB_TITLE = 'مواطن / بدون وظيفة';
 
+export type JobEntityType = 'job' | 'sector' | 'gang' | 'other';
+
+export type JobCardIcon =
+  | 'briefcase'
+  | 'shield'
+  | 'heart'
+  | 'gavel'
+  | 'wrench'
+  | 'utensils'
+  | 'building'
+  | 'skull'
+  | 'tv'
+  | 'car'
+  | 'store'
+  | 'sparkles';
+
+export type JobCardColor =
+  | 'indigo'
+  | 'emerald'
+  | 'rose'
+  | 'amber'
+  | 'sky'
+  | 'purple'
+  | 'orange'
+  | 'slate';
+
 export interface JobDefinition {
   id: string;
   name: string;
+  entityType?: JobEntityType;
   sector?: string;
+  entityIcon?: JobCardIcon;
+  cardColor?: JobCardColor;
   description?: string;
+  requirements?: string;
+  isOpen?: boolean;
+  discordChannelUrl?: string;
+  discordChannelId?: string;
+  discordGuildId?: string;
+  discordWebhookUrl?: string;
   order: number;
   createdAt: string;
 }
@@ -116,7 +151,17 @@ export type PhoneWallpaperId =
   | 'crimson-horizon'
   | 'cyber-violet';
 
-export type InstallableAppId = 'taghreeda' | 'tikbook' | 'mdt' | 'gang_tablet';
+export type InstallableAppId =
+  | 'taghreeda'
+  | 'tikbook'
+  | 'mdt'
+  | 'gang_tablet'
+  | 'investments'
+  | 'market'
+  | 'bills'
+  | 'jobs_center'
+  | 'rides'
+  | 'taxi_driver';
 
 export type PhoneThemeMode = 'dark' | 'light';
 
@@ -809,6 +854,16 @@ export interface MDTDatabase {
   darkWebReactions: DarkWebReaction[];
   entityAccounts: EntityAccount[];
   entityTransactions: EntityTransaction[];
+  cryptoAssets: CryptoAsset[];
+  cryptoSettings: CryptoMarketSettings;
+  cryptoHoldings: CryptoHolding[];
+  cryptoNews: CryptoNewsItem[];
+  cryptoTransactions: CryptoTransaction[];
+  marketListings: MarketListing[];
+  cityBills: CityBill[];
+  jobApplications: JobApplication[];
+  rideRequests: RideRequest[];
+  taxiDriverApplications: TaxiDriverApplication[];
 }
 
 export interface ToastMessage {
@@ -829,6 +884,198 @@ export type PhoneSession =
   | { kind: 'admin'; accountId: string }
   | null;
 
+export type CryptoMarketStatus = 'bullish' | 'volatile' | 'crash_risk';
+
+export type CryptoNewsImpact = 'bullish' | 'bearish' | 'crash' | 'neutral';
+
+export interface CryptoAsset {
+  id: string;
+  symbol: string;
+  nameAr: string;
+  nameEn: string;
+  accentColor: string;
+  currentPrice: number;
+  previousPrice: number;
+  changePercent: number;
+  marketStatus: CryptoMarketStatus;
+  rallyStreak: number;
+  priceHistory: number[];
+  updatedAt: string;
+}
+
+export interface CryptoMarketSettings {
+  id: string;
+  buySpreadPercent: number;
+  sellSpreadPercent: number;
+  buyFeePercent: number;
+  sellTaxPercent: number;
+  cooldownMinutes: number;
+  maxInvestmentPerCoin: number;
+  tradingEnabled: boolean;
+  updatedAt: string;
+}
+
+export interface CryptoHolding {
+  id: string;
+  citizenId: string;
+  assetId: string;
+  quantity: number;
+  avgBuyPrice: number;
+  totalInvestedAmount: number;
+  totalCostWithFees: number;
+  lastBuyAt: string;
+  cooldownUntil: string;
+  updatedAt: string;
+}
+
+export interface CryptoNewsItem {
+  id: string;
+  title: string;
+  body: string;
+  impact: CryptoNewsImpact;
+  targetAssetId: string;
+  authorName: string;
+  createdAt: string;
+}
+
+export interface CryptoTransaction {
+  id: string;
+  citizenId: string;
+  citizenName: string;
+  citizenNationalId: string;
+  assetId: string;
+  assetSymbol: string;
+  side: 'buy' | 'sell';
+  quantity: number;
+  marketPrice: number;
+  executedUnitPrice: number;
+  grossAmount: number;
+  feeOrTaxAmount: number;
+  netBankAmount: number;
+  createdAt: string;
+}
+
+// ==================== 4 NEW APPLICATIONS TYPES ====================
+
+export type MarketCategory = 'vehicle' | 'property' | 'rare';
+
+export type MarketSaleType = 'fixed' | 'auction';
+
+export type MarketListingStatus = 'active' | 'sold' | 'ended' | 'cancelled';
+
+export interface MarketBidEntry {
+  bidderId: string;
+  bidderName: string;
+  bidderNationalId: string;
+  amount: number;
+  createdAt: string;
+}
+
+export interface MarketListing {
+  id: string;
+  sellerId: string;
+  sellerName: string;
+  sellerNationalId: string;
+  category: MarketCategory;
+  saleType: MarketSaleType;
+  title: string;
+  description: string;
+  imageUrl?: string;
+  price: number;
+  minBidIncrement: number;
+  currentBid: number;
+  highestBidderId?: string;
+  highestBidderName?: string;
+  highestBidderNationalId?: string;
+  bids: MarketBidEntry[];
+  endsAt?: string;
+  status: MarketListingStatus;
+  buyerId?: string;
+  buyerName?: string;
+  buyerNationalId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CityBillCategory = 'traffic' | 'workshop' | 'hospital' | 'gov' | 'other';
+
+export type CityBillStatus = 'unpaid' | 'paid';
+
+export interface CityBill {
+  id: string;
+  citizenId: string;
+  citizenName: string;
+  citizenNationalId: string;
+  issuerCitizenId?: string;
+  issuerName: string;
+  issuerAgency: AgencyType | 'workshop' | 'city';
+  category: CityBillCategory;
+  reason: string;
+  amount: number;
+  status: CityBillStatus;
+  paidAt?: string;
+  createdAt: string;
+}
+
+export type JobApplicationStatus = 'pending' | 'reviewed' | 'accepted' | 'rejected';
+
+export interface JobApplication {
+  id: string;
+  jobId: string;
+  jobName: string;
+  citizenId: string;
+  citizenName: string;
+  citizenNationalId: string;
+  experience: string;
+  discordTag?: string;
+  status: JobApplicationStatus;
+  sentViaWebhook: boolean;
+  adminNote?: string;
+  createdAt: string;
+  reviewedAt?: string;
+}
+
+export type RideStatus =
+  | 'pending'
+  | 'accepted'
+  | 'en_route'
+  | 'in_progress'
+  | 'completed'
+  | 'cancelled';
+
+export interface RideRequest {
+  id: string;
+  passengerId: string;
+  passengerName: string;
+  passengerNationalId: string;
+  pickupLocation: string;
+  destination: string;
+  notes?: string;
+  suggestedPrice: number;
+  status: RideStatus;
+  driverId?: string;
+  driverName?: string;
+  driverNationalId?: string;
+  paidAmount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TaxiDriverStatus = 'pending' | 'approved' | 'rejected' | 'revoked';
+
+export interface TaxiDriverApplication {
+  id: string;
+  citizenId: string;
+  citizenName: string;
+  citizenNationalId: string;
+  status: TaxiDriverStatus;
+  adminNote?: string;
+  reviewedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+  reviewedAt?: string;
+}
+
 export type PhoneAppId =
   | 'home'
   | 'admin_app'
@@ -842,4 +1089,10 @@ export type PhoneAppId =
   | 'taghreeda'
   | 'tikbook'
   | 'gang_tablet'
+  | 'investments'
+  | 'market'
+  | 'bills'
+  | 'jobs_center'
+  | 'rides'
+  | 'taxi_driver'
   | 'settings';

@@ -188,6 +188,156 @@ export const PhoneStoreApp: React.FC<PhoneStoreAppProps> = ({
         featured: true,
       },
       {
+        id: 'investments',
+        installableId: 'investments',
+        phoneAppId: 'investments',
+        name: copy.appNames.investments,
+        developer: language === 'en' ? 'City Crypto Exchange' : 'بورصة المدينة الرقمية',
+        category: 'services',
+        categoryLabel: language === 'en' ? 'Finance' : 'خدمات',
+        tagline:
+          language === 'en'
+            ? 'High-risk server crypto market & portfolio'
+            : 'تداول العملات الرقمية والمحفظة الاستثمارية',
+        description:
+          language === 'en'
+            ? 'Trade 4 server cryptocurrencies synced with your bank account. Features live charts, spread/fee dynamics, cooldown locks, and breaking market alerts.'
+            : 'منصة الاستثمار وتداول العملات الرقمية المعتمدة في السيرفر والمرتبطة مباشرة بالبنك، مع رسوم بيانية حية وتنبيهات سوق عاجلة وتحديات اقتصادية متوازنة.',
+        highlights: [
+          language === 'en' ? 'Live charts & asymmetric market volatility' : 'رسوم بيانية حية وتقلبات سوقية واقعية',
+          language === 'en' ? 'Direct bank balance integration & net P&L tracking' : 'ربط مباشر مع الحساب البنكي وحساب صافي الربح والخسارة',
+        ],
+        rating: '4.7',
+        reviewsLabel: '1.3K',
+        size: '34 MB',
+        featured: true,
+      },
+      {
+        id: 'market',
+        installableId: 'market',
+        phoneAppId: 'market',
+        name: copy.appNames.market,
+        developer: language === 'en' ? 'City Exchange' : 'سوق المدينة المفتوح',
+        category: 'services',
+        categoryLabel: language === 'en' ? 'Commerce' : 'تجارة',
+        tagline:
+          language === 'en'
+            ? 'Direct sales & live timed auctions with bank escrow'
+            : 'بيع مباشر ومزادات زمنية محمية بالبنك',
+        description:
+          language === 'en'
+            ? 'List used vehicles, properties, and rare items for direct purchase or timed auctions with bank-verified escrow bids.'
+            : 'منصة التداول الأولى بين اللاعبين لبيع وشراء السيارات المستعملة والعقارات والأغراض النادرة بسعر ثابت أو بمزاد مؤقّت وحجز بنكي فوري.',
+        highlights: [
+          language === 'en' ? 'Direct Buy & Timed Auctions' : 'خيار البيع المباشر والمزاد الزمني',
+          language === 'en' ? 'Automatic bank hold & outbid refund' : 'حجز المبلغ واسترجاع فوري عند المزايدة الأعلى',
+        ],
+        rating: '4.9',
+        reviewsLabel: '1.8K',
+        size: '31 MB',
+        featured: true,
+      },
+      {
+        id: 'bills',
+        installableId: 'bills',
+        phoneAppId: 'bills',
+        name: copy.appNames.bills,
+        developer: language === 'en' ? 'City Treasury' : 'خزينة وفواتير المدينة',
+        category: 'gov',
+        categoryLabel: language === 'en' ? 'Finance' : 'حكومي',
+        tagline:
+          language === 'en'
+            ? 'Pay traffic fines, hospital & workshop bills instantly'
+            : 'سداد الغرامات والمخالفات وفواتير الورش والمستشفى',
+        description:
+          language === 'en'
+            ? 'View unpaid bills, official citations, workshop invoices, and hospital charges, and settle them immediately from your bank.'
+            : 'تصفح جميع الغرامات المرورية وفواتير الورش والمستشفيات والرسوم الحكومية وادفعها بضغطة زر مع تحديث الرصيد لحظياً.',
+        highlights: [
+          language === 'en' ? 'Synced official citations & agency bills' : 'مربوط بالمخالفات الرسمية وفواتير الجهات',
+          language === 'en' ? 'One-tap bank settlement' : 'دفع فوري وسجل مدفوعات كامل',
+        ],
+        rating: '4.8',
+        reviewsLabel: '1.5K',
+        size: '22 MB',
+        featured: true,
+      },
+      {
+        id: 'jobs_center',
+        installableId: 'jobs_center',
+        phoneAppId: 'jobs_center',
+        name: copy.appNames.jobs_center,
+        developer: language === 'en' ? 'Labor & Careers' : 'بوابة التوظيف والمهن',
+        category: 'services',
+        categoryLabel: language === 'en' ? 'Careers' : 'توظيف',
+        tagline:
+          language === 'en'
+            ? 'Browse open careers & submit Discord applications'
+            : 'استعرض الوظائف المتاحة وقدّم عبر الموقع والديسكورد',
+        description:
+          language === 'en'
+            ? 'Explore open roles, view job requirements, submit applications synced with Admin review, and jump straight to the Discord channel.'
+            : 'تصفح وظائف المطاعم والورش والشركات في المدينة، اطلع على الشروط، أرسل طلبك أو انسخه وتابع حالة قبولك مع ربط مباشر بالديسكورد.',
+        highlights: [
+          language === 'en' ? 'Discord channel link & webhook dispatch' : 'ربط مباشر مع روم وويبهوك الديسكورد',
+          language === 'en' ? 'Live application status tracking' : 'متابعة حالة القبول والرفض لحظياً',
+        ],
+        rating: '4.9',
+        reviewsLabel: '1.2K',
+        size: '26 MB',
+        featured: true,
+      },
+      {
+        id: 'rides',
+        installableId: 'rides',
+        phoneAppId: 'rides',
+        name: copy.appNames.rides,
+        developer: language === 'en' ? 'City Mobility' : 'نقل وتاكسي المدينة',
+        category: 'services',
+        categoryLabel: language === 'en' ? 'Transport' : 'خدمات',
+        tagline:
+          language === 'en'
+            ? 'Book a taxi & follow your captain live'
+            : 'اطلب سيارة تاكسي وتابع وصول السائق لحظياً',
+        description:
+          language === 'en'
+            ? 'Dedicated passenger taxi booking app: choose pickup, destination, and suggested fare, and pay automatically via Bank on arrival.'
+            : 'تطبيق طلب التاكسي المخصص للركاب: حدد نقطة الانطلاق والوجهة والسعر المقترح، وتابع حالة رحلتك مع السائق لحظة بلحظة.',
+        highlights: [
+          language === 'en' ? 'Quick ride request & live trip tracker' : 'طلب تاكسي فوري ومتابعة مسار الرحلة',
+          language === 'en' ? 'Automatic bank fare payment on drop-off' : 'دفع آلي للأجرة عبر البنك عند الوصول',
+        ],
+        rating: '4.8',
+        reviewsLabel: '1.4K',
+        size: '27 MB',
+        featured: true,
+      },
+      {
+        id: 'taxi_driver',
+        installableId: 'taxi_driver',
+        phoneAppId: 'taxi_driver',
+        name: copy.appNames.taxi_driver,
+        developer: language === 'en' ? 'City Taxi Syndicate' : 'هيئة سائقي تاكسي المدينة',
+        category: 'services',
+        categoryLabel: language === 'en' ? 'Transport' : 'عمل وخدمات',
+        tagline:
+          language === 'en'
+            ? 'Authorized Captain portal for passenger fares'
+            : 'تطبيق الكباتن المعتمدين لاستلام طلبات التوصيل',
+        description:
+          language === 'en'
+            ? 'Independent app for Taxi Captains: submit your driver application for Admin approval, accept passenger rides, update trip progress, and earn bank payouts.'
+            : 'تطبيق مستقل لسائقي التاكسي: قدّم طلب انضمام كسائق للإدارة، وبعد الموافقة استعرض طلبات الركاب، حدّث حالة الرحلة، واستلم الأجرة في حسابك البنكي.',
+        highlights: [
+          language === 'en' ? 'Admin-approved driver verification gate' : 'نظام اعتماد وموافقة الإدارة قبل القيادة',
+          language === 'en' ? 'Live fare board & instant bank earnings' : 'استلام رحلات الركاب وتحويل الأجرة بنكياً',
+        ],
+        rating: '4.9',
+        reviewsLabel: '920',
+        size: '30 MB',
+        featured: true,
+      },
+      {
         id: 'maps',
         phoneAppId: 'maps',
         name: copy.appNames.maps,
@@ -418,13 +568,13 @@ export const PhoneStoreApp: React.FC<PhoneStoreAppProps> = ({
   return (
     <div
       className={`flex-1 flex flex-col overflow-hidden relative ${
-        isDark ? 'bg-[#090D16] text-white' : 'bg-[#F2F2F7] text-slate-900'
+        isDark ? 'bg-[#000000] text-white' : 'bg-[#F2F2F7] text-slate-900'
       }`}
     >
       {/* Top Bar */}
       <div
-        className={`px-4 pt-3 pb-2.5 border-b space-y-2.5 shrink-0 ${
-          isDark ? 'bg-[#0F1624] border-slate-800/80' : 'bg-white border-slate-200'
+        className={`px-4 pt-3 pb-2.5 border-b space-y-2.5 shrink-0 backdrop-blur-xl ${
+          isDark ? 'bg-[#1C1C1E]/85 border-white/10' : 'bg-white/85 border-slate-200/90'
         }`}
       >
         <div className="flex items-center justify-between gap-2">
@@ -432,10 +582,10 @@ export const PhoneStoreApp: React.FC<PhoneStoreAppProps> = ({
             <button
               type="button"
               onClick={onBack}
-              className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl border shrink-0 ${
+              className={`w-8 h-8 flex items-center justify-center rounded-full shrink-0 transition-colors ${
                 isDark
-                  ? 'bg-[#090D16] border-slate-800 text-slate-300 hover:text-white'
-                  : 'bg-slate-100 border-slate-200 text-slate-700 hover:text-slate-900'
+                  ? 'bg-white/10 text-slate-200 hover:bg-white/20'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
               aria-label="Back"
             >

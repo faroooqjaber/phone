@@ -32,7 +32,13 @@ import {
   CitizenAsset,
   CitizenPresence,
   CitizenStatus,
+  CityBill,
   CriminalRecord,
+  CryptoAsset,
+  CryptoHolding,
+  CryptoMarketSettings,
+  CryptoNewsItem,
+  CryptoTransaction,
   DarkWebComment,
   DarkWebPost,
   DarkWebReaction,
@@ -54,9 +60,14 @@ import {
   HealthRank,
   HealthReport,
   InstallableAppId,
+  JobApplication,
+  JobApplicationStatus,
   JobDefinition,
   JudgeRank,
   MapPin,
+  MarketBidEntry,
+  MarketListing,
+  MarketListingStatus,
   MAX_PROVINCES,
   MDTDatabase,
   MinistryAnnouncement,
@@ -67,11 +78,15 @@ import {
   PoliceOfficer,
   PoliceRank,
   RecordStatus,
+  RideRequest,
+  RideStatus,
   SocialComment,
   SocialFollow,
   SocialLike,
   SocialProfile,
   SystemSettings,
+  TaxiDriverApplication,
+  TaxiDriverStatus,
   TikbookLiveBan,
   TikbookLiveGiftRecord,
   TikbookLiveMessage,
@@ -123,6 +138,12 @@ const VALID_INSTALLABLE_APPS = new Set<InstallableAppId>([
   'tikbook',
   'mdt',
   'gang_tablet',
+  'investments',
+  'market',
+  'bills',
+  'jobs_center',
+  'rides',
+  'taxi_driver',
 ]);
 
 function sanitizeCitizenCreateAgencies(
@@ -189,6 +210,32 @@ function sanitizeSettings(s: SystemSettings): Record<string, unknown> {
   return base;
 }
 
+const VALID_JOB_ENTITY_TYPES = new Set(['job', 'sector', 'gang', 'other']);
+const VALID_JOB_CARD_ICONS = new Set([
+  'briefcase',
+  'shield',
+  'heart',
+  'gavel',
+  'wrench',
+  'utensils',
+  'building',
+  'skull',
+  'tv',
+  'car',
+  'store',
+  'sparkles',
+]);
+const VALID_JOB_CARD_COLORS = new Set([
+  'indigo',
+  'emerald',
+  'rose',
+  'amber',
+  'sky',
+  'purple',
+  'orange',
+  'slate',
+]);
+
 function sanitizeJobDefinition(j: JobDefinition): Record<string, unknown> {
   const base: Record<string, unknown> = {
     id: clampStr(j.id, 64),
@@ -196,11 +243,38 @@ function sanitizeJobDefinition(j: JobDefinition): Record<string, unknown> {
     order: Math.max(0, Math.min(1000, Number(j.order) || 0)),
     createdAt: clampStr(j.createdAt, 64),
   };
+  if (j.entityType && VALID_JOB_ENTITY_TYPES.has(j.entityType)) {
+    base.entityType = j.entityType;
+  }
   if (j.sector !== undefined && j.sector.trim()) {
     base.sector = clampStr(j.sector.trim(), 80);
   }
+  if (j.entityIcon && VALID_JOB_CARD_ICONS.has(j.entityIcon)) {
+    base.entityIcon = j.entityIcon;
+  }
+  if (j.cardColor && VALID_JOB_CARD_COLORS.has(j.cardColor)) {
+    base.cardColor = j.cardColor;
+  }
   if (j.description !== undefined && j.description.trim()) {
     base.description = clampStr(j.description.trim(), 300);
+  }
+  if (j.requirements !== undefined && j.requirements.trim()) {
+    base.requirements = clampStr(j.requirements.trim(), 500);
+  }
+  if (j.isOpen !== undefined) {
+    base.isOpen = Boolean(j.isOpen);
+  }
+  if (j.discordChannelUrl !== undefined && j.discordChannelUrl.trim()) {
+    base.discordChannelUrl = clampStr(j.discordChannelUrl.trim(), 500);
+  }
+  if (j.discordChannelId !== undefined && j.discordChannelId.trim()) {
+    base.discordChannelId = clampStr(j.discordChannelId.trim(), 64);
+  }
+  if (j.discordGuildId !== undefined && j.discordGuildId.trim()) {
+    base.discordGuildId = clampStr(j.discordGuildId.trim(), 64);
+  }
+  if (j.discordWebhookUrl !== undefined && j.discordWebhookUrl.trim()) {
+    base.discordWebhookUrl = clampStr(j.discordWebhookUrl.trim(), 400);
   }
   return base;
 }
@@ -1053,6 +1127,237 @@ function sanitizeEntityTransaction(tx: EntityTransaction): Record<string, unknow
   };
 }
 
+function sanitizeCryptoAsset(a: CryptoAsset): Record<string, unknown> {
+  const cleanHistory = (Array.isArray(a.priceHistory) ? a.priceHistory : [a.currentPrice])
+    .map((p) => Math.max(0.01, Math.min(10000000, Number(p) || 0.01)))
+    .slice(-40);
+  const current = Math.max(0.01, Math.min(10000000, Number(a.currentPrice) || 1));
+  const previous = Math.max(0.01, Math.min(10000000, Number(a.previousPrice) || current));
+  return {
+    id: clampStr(a.id, 64),
+    symbol: clampStr(a.symbol.trim().toUpperCase(), 16),
+    nameAr: clampStr(a.nameAr.trim(), 60),
+    nameEn: clampStr(a.nameEn.trim(), 60),
+    accentColor: /^#[0-9a-fA-F]{6}$/.test(a.accentColor) ? a.accentColor : '#F59E0B',
+    currentPrice: Math.round(current * 100) / 100,
+    previousPrice: Math.round(previous * 100) / 100,
+    changePercent: Math.max(-99.9, Math.min(10000, Math.round((Number(a.changePercent) || 0) * 100) / 100)),
+    marketStatus:
+      a.marketStatus === 'bullish' || a.marketStatus === 'crash_risk' ? a.marketStatus : 'volatile',
+    rallyStreak: Math.max(0, Math.min(1000, Math.round(Number(a.rallyStreak) || 0))),
+    priceHistory: cleanHistory.length > 0 ? cleanHistory : [current],
+    updatedAt: clampStr(a.updatedAt, 64),
+  };
+}
+
+function sanitizeCryptoSettings(s: CryptoMarketSettings): Record<string, unknown> {
+  return {
+    id: 'main',
+    buySpreadPercent: Math.max(0, Math.min(50, Number(s.buySpreadPercent) || 0)),
+    sellSpreadPercent: Math.max(0, Math.min(50, Number(s.sellSpreadPercent) || 0)),
+    buyFeePercent: Math.max(0, Math.min(50, Number(s.buyFeePercent) || 0)),
+    sellTaxPercent: Math.max(0, Math.min(50, Number(s.sellTaxPercent) || 0)),
+    cooldownMinutes: Math.max(0, Math.min(1440, Number(s.cooldownMinutes) || 0)),
+    maxInvestmentPerCoin: Math.max(100, Math.min(100000000, Number(s.maxInvestmentPerCoin) || 50000)),
+    tradingEnabled: Boolean(s.tradingEnabled),
+    updatedAt: clampStr(s.updatedAt, 64),
+  };
+}
+
+function sanitizeCryptoHolding(h: CryptoHolding): Record<string, unknown> {
+  return {
+    id: clampStr(h.id, 128),
+    citizenId: clampStr(h.citizenId, 64),
+    assetId: clampStr(h.assetId, 64),
+    quantity: Math.max(0, Math.min(100000000, Number(h.quantity) || 0)),
+    avgBuyPrice: Math.max(0, Math.min(100000000, Number(h.avgBuyPrice) || 0)),
+    totalInvestedAmount: Math.max(0, Math.min(1000000000, Number(h.totalInvestedAmount) || 0)),
+    totalCostWithFees: Math.max(0, Math.min(1000000000, Number(h.totalCostWithFees) || 0)),
+    lastBuyAt: clampStr(h.lastBuyAt ?? '', 64),
+    cooldownUntil: clampStr(h.cooldownUntil ?? '', 64),
+    updatedAt: clampStr(h.updatedAt, 64),
+  };
+}
+
+function sanitizeCryptoNewsItem(n: CryptoNewsItem): Record<string, unknown> {
+  return {
+    id: clampStr(n.id, 64),
+    title: clampStr(n.title.trim(), 160),
+    body: clampStr(n.body.trim(), 500),
+    impact:
+      n.impact === 'bullish' || n.impact === 'bearish' || n.impact === 'crash'
+        ? n.impact
+        : 'neutral',
+    targetAssetId: clampStr(n.targetAssetId ?? '', 64),
+    authorName: clampStr(n.authorName || 'الإدارة الاقتصادية', 120),
+    createdAt: clampStr(n.createdAt, 64),
+  };
+}
+
+function sanitizeCryptoTransaction(tx: CryptoTransaction): Record<string, unknown> {
+  return {
+    id: clampStr(tx.id, 64),
+    citizenId: clampStr(tx.citizenId, 64),
+    citizenName: clampStr(tx.citizenName, 120),
+    citizenNationalId: clampStr(tx.citizenNationalId, 24),
+    assetId: clampStr(tx.assetId, 64),
+    assetSymbol: clampStr(tx.assetSymbol, 16),
+    side: tx.side === 'sell' ? 'sell' : 'buy',
+    quantity: Math.max(0.0001, Math.min(100000000, Number(tx.quantity) || 0.0001)),
+    marketPrice: Math.max(0.01, Math.min(10000000, Number(tx.marketPrice) || 0.01)),
+    executedUnitPrice: Math.max(0.01, Math.min(20000000, Number(tx.executedUnitPrice) || 0.01)),
+    grossAmount: Math.max(0.01, Math.min(1000000000, Number(tx.grossAmount) || 0.01)),
+    feeOrTaxAmount: Math.max(0, Math.min(1000000000, Number(tx.feeOrTaxAmount) || 0)),
+    netBankAmount: Math.max(0.01, Math.min(1000000000, Number(tx.netBankAmount) || 0.01)),
+    createdAt: clampStr(tx.createdAt, 64),
+  };
+}
+
+function sanitizeMarketBidEntry(b: MarketBidEntry): Record<string, unknown> {
+  return {
+    bidderId: clampStr(b.bidderId, 64),
+    bidderName: clampStr(b.bidderName, 120),
+    bidderNationalId: clampStr(b.bidderNationalId, 24),
+    amount: Math.max(1, Math.min(100000000, Number(b.amount) || 1)),
+    createdAt: clampStr(b.createdAt, 64),
+  };
+}
+
+function sanitizeMarketListing(l: MarketListing): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    id: clampStr(l.id, 64),
+    sellerId: clampStr(l.sellerId, 64),
+    sellerName: clampStr(l.sellerName, 120),
+    sellerNationalId: clampStr(l.sellerNationalId, 24),
+    category: l.category === 'property' || l.category === 'rare' ? l.category : 'vehicle',
+    saleType: l.saleType === 'auction' ? 'auction' : 'fixed',
+    title: clampStr(l.title, 160),
+    description: clampStr(l.description ?? '', 600),
+    price: Math.max(1, Math.min(100000000, Number(l.price) || 1)),
+    minBidIncrement: Math.max(0, Math.min(10000000, Number(l.minBidIncrement) || 0)),
+    currentBid: Math.max(0, Math.min(100000000, Number(l.currentBid) || 0)),
+    bids: Array.isArray(l.bids) ? l.bids.slice(0, 100).map(sanitizeMarketBidEntry) : [],
+    status:
+      l.status === 'sold' || l.status === 'ended' || l.status === 'cancelled'
+        ? l.status
+        : 'active',
+    createdAt: clampStr(l.createdAt, 64),
+    updatedAt: clampStr(l.updatedAt, 64),
+  };
+  if (l.imageUrl) base.imageUrl = clampStr(l.imageUrl, 120000);
+  if (l.highestBidderId) base.highestBidderId = clampStr(l.highestBidderId, 64);
+  if (l.highestBidderName) base.highestBidderName = clampStr(l.highestBidderName, 120);
+  if (l.highestBidderNationalId) base.highestBidderNationalId = clampStr(l.highestBidderNationalId, 24);
+  if (l.endsAt) base.endsAt = clampStr(l.endsAt, 64);
+  if (l.buyerId) base.buyerId = clampStr(l.buyerId, 64);
+  if (l.buyerName) base.buyerName = clampStr(l.buyerName, 120);
+  if (l.buyerNationalId) base.buyerNationalId = clampStr(l.buyerNationalId, 24);
+  return base;
+}
+
+function sanitizeCityBill(b: CityBill): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    id: clampStr(b.id, 64),
+    citizenId: clampStr(b.citizenId, 64),
+    citizenName: clampStr(b.citizenName, 120),
+    citizenNationalId: clampStr(b.citizenNationalId, 24),
+    issuerName: clampStr(b.issuerName, 120),
+    issuerAgency:
+      b.issuerAgency === 'police' ||
+      b.issuerAgency === 'justice' ||
+      b.issuerAgency === 'health' ||
+      b.issuerAgency === 'admin' ||
+      b.issuerAgency === 'workshop'
+        ? b.issuerAgency
+        : 'city',
+    category:
+      b.category === 'traffic' ||
+      b.category === 'workshop' ||
+      b.category === 'hospital' ||
+      b.category === 'gov'
+        ? b.category
+        : 'other',
+    reason: clampStr(b.reason, 400),
+    amount: Math.max(1, Math.min(10000000, Number(b.amount) || 1)),
+    status: b.status === 'paid' ? 'paid' : 'unpaid',
+    createdAt: clampStr(b.createdAt, 64),
+  };
+  if (b.issuerCitizenId) base.issuerCitizenId = clampStr(b.issuerCitizenId, 64);
+  if (b.paidAt) base.paidAt = clampStr(b.paidAt, 64);
+  return base;
+}
+
+function sanitizeJobApplication(a: JobApplication): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    id: clampStr(a.id, 64),
+    jobId: clampStr(a.jobId, 64),
+    jobName: clampStr(a.jobName, 120),
+    citizenId: clampStr(a.citizenId, 64),
+    citizenName: clampStr(a.citizenName, 120),
+    citizenNationalId: clampStr(a.citizenNationalId, 24),
+    experience: clampStr(a.experience, 800),
+    status:
+      a.status === 'reviewed' || a.status === 'accepted' || a.status === 'rejected'
+        ? a.status
+        : 'pending',
+    sentViaWebhook: Boolean(a.sentViaWebhook),
+    createdAt: clampStr(a.createdAt, 64),
+  };
+  if (a.discordTag) base.discordTag = clampStr(a.discordTag, 80);
+  if (a.adminNote) base.adminNote = clampStr(a.adminNote, 300);
+  if (a.reviewedAt) base.reviewedAt = clampStr(a.reviewedAt, 64);
+  return base;
+}
+
+function sanitizeRideRequest(r: RideRequest): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    id: clampStr(r.id, 64),
+    passengerId: clampStr(r.passengerId, 64),
+    passengerName: clampStr(r.passengerName, 120),
+    passengerNationalId: clampStr(r.passengerNationalId, 24),
+    pickupLocation: clampStr(r.pickupLocation, 160),
+    destination: clampStr(r.destination, 160),
+    suggestedPrice: Math.max(0, Math.min(10000000, Number(r.suggestedPrice) || 0)),
+    status:
+      r.status === 'accepted' ||
+      r.status === 'en_route' ||
+      r.status === 'in_progress' ||
+      r.status === 'completed' ||
+      r.status === 'cancelled'
+        ? r.status
+        : 'pending',
+    createdAt: clampStr(r.createdAt, 64),
+    updatedAt: clampStr(r.updatedAt, 64),
+  };
+  if (r.notes) base.notes = clampStr(r.notes, 400);
+  if (r.driverId) base.driverId = clampStr(r.driverId, 64);
+  if (r.driverName) base.driverName = clampStr(r.driverName, 120);
+  if (r.driverNationalId) base.driverNationalId = clampStr(r.driverNationalId, 24);
+  if (typeof r.paidAmount === 'number') {
+    base.paidAmount = Math.max(0, Math.min(10000000, r.paidAmount));
+  }
+  return base;
+}
+
+function sanitizeTaxiDriverApplication(a: TaxiDriverApplication): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    id: clampStr(a.id, 64),
+    citizenId: clampStr(a.citizenId, 64),
+    citizenName: clampStr(a.citizenName, 120),
+    citizenNationalId: clampStr(a.citizenNationalId, 24),
+    status:
+      a.status === 'approved' || a.status === 'rejected' || a.status === 'revoked'
+        ? a.status
+        : 'pending',
+    createdAt: clampStr(a.createdAt, 64),
+    updatedAt: clampStr(a.updatedAt, 64),
+  };
+  if (a.adminNote) base.adminNote = clampStr(a.adminNote, 300);
+  if (a.reviewedBy) base.reviewedBy = clampStr(a.reviewedBy, 120);
+  if (a.reviewedAt) base.reviewedAt = clampStr(a.reviewedAt, 64);
+  return base;
+}
+
 async function commitBatchOps(ops: BatchOp[]): Promise<void> {
   const CHUNK_SIZE = 400;
   for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
@@ -1143,6 +1448,28 @@ export async function ensureDatabaseSeeded(): Promise<void> {
         });
       }
 
+      const cryptoSettingsSnap = await getDoc(doc(db, 'cryptoSettings', 'main'));
+      if (!cryptoSettingsSnap.exists()) {
+        upgradeOps.push({
+          type: 'set',
+          col: 'cryptoSettings',
+          id: 'main',
+          data: sanitizeCryptoSettings(INITIAL_SEED_DATA.cryptoSettings),
+        });
+        const cryptoAssetsSnap = await getDocs(query(collection(db, 'cryptoAssets'), limit(1)));
+        if (cryptoAssetsSnap.empty) {
+          INITIAL_SEED_DATA.cryptoAssets.forEach((a) =>
+            upgradeOps.push({ type: 'set', col: 'cryptoAssets', id: a.id, data: sanitizeCryptoAsset(a) })
+          );
+        }
+        const cryptoNewsSnap = await getDocs(query(collection(db, 'cryptoNews'), limit(1)));
+        if (cryptoNewsSnap.empty) {
+          INITIAL_SEED_DATA.cryptoNews.forEach((n) =>
+            upgradeOps.push({ type: 'set', col: 'cryptoNews', id: n.id, data: sanitizeCryptoNewsItem(n) })
+          );
+        }
+      }
+
       if (upgradeOps.length > 0) {
         await commitBatchOps(upgradeOps);
       }
@@ -1224,6 +1551,18 @@ export async function ensureDatabaseSeeded(): Promise<void> {
   INITIAL_SEED_DATA.healthReports.forEach((r) =>
     ops.push({ type: 'set', col: 'healthReports', id: r.id, data: sanitizeHealthReport(r) })
   );
+  ops.push({
+    type: 'set',
+    col: 'cryptoSettings',
+    id: 'main',
+    data: sanitizeCryptoSettings(INITIAL_SEED_DATA.cryptoSettings),
+  });
+  INITIAL_SEED_DATA.cryptoAssets.forEach((a) =>
+    ops.push({ type: 'set', col: 'cryptoAssets', id: a.id, data: sanitizeCryptoAsset(a) })
+  );
+  INITIAL_SEED_DATA.cryptoNews.forEach((n) =>
+    ops.push({ type: 'set', col: 'cryptoNews', id: n.id, data: sanitizeCryptoNewsItem(n) })
+  );
 
   await commitBatchOps(ops);
 }
@@ -1289,6 +1628,16 @@ export function subscribeToMdtDatabase(
     entityAccounts: EntityAccount[];
     entityTransactions: EntityTransaction[];
     ministryAnnouncements: MinistryAnnouncement[];
+    cryptoAssets: CryptoAsset[];
+    cryptoSettings: CryptoMarketSettings;
+    cryptoHoldings: CryptoHolding[];
+    cryptoNews: CryptoNewsItem[];
+    cryptoTransactions: CryptoTransaction[];
+    marketListings: MarketListing[];
+    cityBills: CityBill[];
+    jobApplications: JobApplication[];
+    rideRequests: RideRequest[];
+    taxiDriverApplications: TaxiDriverApplication[];
   } = {
     settings: { ...INITIAL_SEED_DATA.settings },
     provinceDocs: DEFAULT_PROVINCES.map((name, idx) => ({ id: `prov-${idx + 1}`, name, order: idx })),
@@ -1345,10 +1694,20 @@ export function subscribeToMdtDatabase(
     entityAccounts: [],
     entityTransactions: [],
     ministryAnnouncements: [],
+    cryptoAssets: [...INITIAL_SEED_DATA.cryptoAssets],
+    cryptoSettings: { ...INITIAL_SEED_DATA.cryptoSettings },
+    cryptoHoldings: [],
+    cryptoNews: [],
+    cryptoTransactions: [],
+    marketListings: [],
+    cityBills: [],
+    jobApplications: [],
+    rideRequests: [],
+    taxiDriverApplications: [],
   };
 
   const readyKeys = new Set<string>();
-  const TOTAL_STREAMS = 55;
+  const TOTAL_STREAMS = 65;
   let notifiedReady = false;
 
   const emit = (key: string) => {
@@ -1413,6 +1772,16 @@ export function subscribeToMdtDatabase(
         entityAccounts: state.entityAccounts,
         entityTransactions: state.entityTransactions,
         ministryAnnouncements: state.ministryAnnouncements,
+        cryptoAssets: state.cryptoAssets,
+        cryptoSettings: state.cryptoSettings,
+        cryptoHoldings: state.cryptoHoldings,
+        cryptoNews: state.cryptoNews,
+        cryptoTransactions: state.cryptoTransactions,
+        marketListings: state.marketListings,
+        cityBills: state.cityBills,
+        jobApplications: state.jobApplications,
+        rideRequests: state.rideRequests,
+        taxiDriverApplications: state.taxiDriverApplications,
       },
       provinceDocs: state.provinceDocs,
     });
@@ -2125,6 +2494,137 @@ export function subscribeToMdtDatabase(
         emit('ministryAnnouncements');
       },
       onSnapError('ministryAnnouncements')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      doc(db, 'cryptoSettings', 'main'),
+      (snap) => {
+        if (snap.exists()) {
+          state.cryptoSettings = {
+            ...INITIAL_SEED_DATA.cryptoSettings,
+            ...(snap.data() as Partial<CryptoMarketSettings>),
+          };
+        }
+        emit('cryptoSettings');
+      },
+      onSnapError('cryptoSettings/main')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'cryptoAssets'),
+      (snap) => {
+        const docs = snap.docs.map((d) => d.data() as CryptoAsset);
+        state.cryptoAssets =
+          docs.length > 0
+            ? docs.sort((a, b) => a.id.localeCompare(b.id))
+            : [...INITIAL_SEED_DATA.cryptoAssets];
+        emit('cryptoAssets');
+      },
+      onSnapError('cryptoAssets')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'cryptoHoldings'),
+      (snap) => {
+        state.cryptoHoldings = snap.docs.map((d) => d.data() as CryptoHolding);
+        emit('cryptoHoldings');
+      },
+      onSnapError('cryptoHoldings')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'cryptoNews'),
+      (snap) => {
+        state.cryptoNews = snap.docs
+          .map((d) => d.data() as CryptoNewsItem)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('cryptoNews');
+      },
+      onSnapError('cryptoNews')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'cryptoTransactions'), orderBy('createdAt', 'desc'), limit(250)),
+      (snap) => {
+        state.cryptoTransactions = snap.docs.map((d) => d.data() as CryptoTransaction);
+        emit('cryptoTransactions');
+      },
+      onSnapError('cryptoTransactions')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'marketListings'),
+      (snap) => {
+        state.marketListings = snap.docs
+          .map((d) => d.data() as MarketListing)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('marketListings');
+      },
+      onSnapError('marketListings')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'cityBills'),
+      (snap) => {
+        state.cityBills = snap.docs
+          .map((d) => d.data() as CityBill)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('cityBills');
+      },
+      onSnapError('cityBills')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'jobApplications'),
+      (snap) => {
+        state.jobApplications = snap.docs
+          .map((d) => d.data() as JobApplication)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('jobApplications');
+      },
+      onSnapError('jobApplications')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'rideRequests'),
+      (snap) => {
+        state.rideRequests = snap.docs
+          .map((d) => d.data() as RideRequest)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        emit('rideRequests');
+      },
+      onSnapError('rideRequests')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'taxiDriverApplications'),
+      (snap) => {
+        state.taxiDriverApplications = snap.docs
+          .map((d) => d.data() as TaxiDriverApplication)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        emit('taxiDriverApplications');
+      },
+      onSnapError('taxiDriverApplications')
     )
   );
 
@@ -3138,17 +3638,33 @@ export async function fsUpdateJobWithCitizenSync(
   log: OperationLog
 ): Promise<void> {
   const cleanName = clampStr(job.name.trim(), 120);
+  const updateData: Record<string, unknown> = {
+    name: cleanName,
+    sector: clampStr((job.sector ?? '').trim(), 80),
+    description: clampStr((job.description ?? '').trim(), 300),
+    requirements: clampStr((job.requirements ?? '').trim(), 500),
+    isOpen: job.isOpen !== false,
+    discordChannelUrl: clampStr((job.discordChannelUrl ?? '').trim(), 500),
+    discordChannelId: clampStr((job.discordChannelId ?? '').trim(), 64),
+    discordGuildId: clampStr((job.discordGuildId ?? '').trim(), 64),
+    discordWebhookUrl: clampStr((job.discordWebhookUrl ?? '').trim(), 400),
+    order: Math.max(0, Math.min(1000, Number(job.order) || 0)),
+  };
+  if (job.entityType && VALID_JOB_ENTITY_TYPES.has(job.entityType)) {
+    updateData.entityType = job.entityType;
+  }
+  if (job.entityIcon && VALID_JOB_CARD_ICONS.has(job.entityIcon)) {
+    updateData.entityIcon = job.entityIcon;
+  }
+  if (job.cardColor && VALID_JOB_CARD_COLORS.has(job.cardColor)) {
+    updateData.cardColor = job.cardColor;
+  }
   const ops: BatchOp[] = [
     {
       type: 'update',
       col: 'jobs',
       id: job.id,
-      data: {
-        name: cleanName,
-        sector: clampStr((job.sector ?? '').trim(), 80),
-        description: clampStr((job.description ?? '').trim(), 300),
-        order: Math.max(0, Math.min(1000, Number(job.order) || 0)),
-      },
+      data: updateData,
     },
   ];
   affectedCitizenIds.forEach((citId) =>
@@ -3229,6 +3745,15 @@ export async function fsReplaceEntireDatabase(
     tikbookLiveViewerIds?: string[];
     mapPinIds?: string[];
     ministryAnnouncementIds?: string[];
+    cryptoAssetIds?: string[];
+    cryptoHoldingIds?: string[];
+    cryptoNewsIds?: string[];
+    cryptoTransactionIds?: string[];
+    marketListingIds?: string[];
+    cityBillIds?: string[];
+    jobApplicationIds?: string[];
+    rideRequestIds?: string[];
+    taxiDriverApplicationIds?: string[];
     adminAccountId: string;
   }
 ): Promise<void> {
@@ -3380,6 +3905,33 @@ export async function fsReplaceEntireDatabase(
   );
   (existingState.ministryAnnouncementIds ?? []).forEach((id) =>
     deleteOps.push({ type: 'delete', col: 'ministryAnnouncements', id })
+  );
+  (existingState.cryptoAssetIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'cryptoAssets', id })
+  );
+  (existingState.cryptoHoldingIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'cryptoHoldings', id })
+  );
+  (existingState.cryptoNewsIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'cryptoNews', id })
+  );
+  (existingState.cryptoTransactionIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'cryptoTransactions', id })
+  );
+  (existingState.marketListingIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'marketListings', id })
+  );
+  (existingState.cityBillIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'cityBills', id })
+  );
+  (existingState.jobApplicationIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'jobApplications', id })
+  );
+  (existingState.rideRequestIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'rideRequests', id })
+  );
+  (existingState.taxiDriverApplicationIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'taxiDriverApplications', id })
   );
 
   if (deleteOps.length > 0) {
@@ -3647,6 +4199,49 @@ export async function fsReplaceEntireDatabase(
       col: 'ministryAnnouncements',
       id: a.id,
       data: sanitizeMinistryAnnouncement(a),
+    })
+  );
+  createOps.push({
+    type: 'set',
+    col: 'cryptoSettings',
+    id: 'main',
+    data: sanitizeCryptoSettings(targetDb.cryptoSettings ?? INITIAL_SEED_DATA.cryptoSettings),
+  });
+  (targetDb.cryptoAssets ?? INITIAL_SEED_DATA.cryptoAssets).forEach((a) =>
+    createOps.push({ type: 'set', col: 'cryptoAssets', id: a.id, data: sanitizeCryptoAsset(a) })
+  );
+  (targetDb.cryptoHoldings ?? []).forEach((h) =>
+    createOps.push({ type: 'set', col: 'cryptoHoldings', id: h.id, data: sanitizeCryptoHolding(h) })
+  );
+  (targetDb.cryptoNews ?? []).forEach((n) =>
+    createOps.push({ type: 'set', col: 'cryptoNews', id: n.id, data: sanitizeCryptoNewsItem(n) })
+  );
+  (targetDb.cryptoTransactions ?? []).slice(0, 250).forEach((tx) =>
+    createOps.push({
+      type: 'set',
+      col: 'cryptoTransactions',
+      id: tx.id,
+      data: sanitizeCryptoTransaction(tx),
+    })
+  );
+  (targetDb.marketListings ?? []).forEach((l) =>
+    createOps.push({ type: 'set', col: 'marketListings', id: l.id, data: sanitizeMarketListing(l) })
+  );
+  (targetDb.cityBills ?? []).forEach((b) =>
+    createOps.push({ type: 'set', col: 'cityBills', id: b.id, data: sanitizeCityBill(b) })
+  );
+  (targetDb.jobApplications ?? []).forEach((a) =>
+    createOps.push({ type: 'set', col: 'jobApplications', id: a.id, data: sanitizeJobApplication(a) })
+  );
+  (targetDb.rideRequests ?? []).forEach((r) =>
+    createOps.push({ type: 'set', col: 'rideRequests', id: r.id, data: sanitizeRideRequest(r) })
+  );
+  (targetDb.taxiDriverApplications ?? []).forEach((a) =>
+    createOps.push({
+      type: 'set',
+      col: 'taxiDriverApplications',
+      id: a.id,
+      data: sanitizeTaxiDriverApplication(a),
     })
   );
 
@@ -4571,6 +5166,687 @@ export async function fsDeleteMinistryAnnouncement(
   const ops: BatchOp[] = [{ type: 'delete', col: 'ministryAnnouncements', id: annId }];
   if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
   await commitBatchOps(ops);
+}
+
+// ==================== CRYPTO / INVESTMENTS SYSTEM ====================
+
+export async function fsExecuteCryptoBuyTrade(params: {
+  citizenId: string;
+  nextBalance: number;
+  holding: CryptoHolding;
+  isNewHolding: boolean;
+  cryptoTx: CryptoTransaction;
+  bankTx: BankTransaction;
+  log?: OperationLog;
+}): Promise<void> {
+  const sanitizedHolding = sanitizeCryptoHolding(params.holding);
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'citizens',
+      id: params.citizenId,
+      data: {
+        balance: Math.max(0, Math.min(10000000000, Math.round(Number(params.nextBalance) * 100) / 100)),
+      },
+    },
+    params.isNewHolding
+      ? { type: 'set', col: 'cryptoHoldings', id: params.holding.id, data: sanitizedHolding }
+      : {
+          type: 'update',
+          col: 'cryptoHoldings',
+          id: params.holding.id,
+          data: {
+            quantity: sanitizedHolding.quantity,
+            avgBuyPrice: sanitizedHolding.avgBuyPrice,
+            totalInvestedAmount: sanitizedHolding.totalInvestedAmount,
+            totalCostWithFees: sanitizedHolding.totalCostWithFees,
+            lastBuyAt: sanitizedHolding.lastBuyAt,
+            cooldownUntil: sanitizedHolding.cooldownUntil,
+            updatedAt: sanitizedHolding.updatedAt,
+          },
+        },
+    {
+      type: 'set',
+      col: 'cryptoTransactions',
+      id: params.cryptoTx.id,
+      data: sanitizeCryptoTransaction(params.cryptoTx),
+    },
+    {
+      type: 'set',
+      col: 'bankTransactions',
+      id: params.bankTx.id,
+      data: sanitizeBankTx(params.bankTx),
+    },
+  ];
+  if (params.log) {
+    ops.push({ type: 'set', col: 'logs', id: params.log.id, data: sanitizeLog(params.log) });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsExecuteCryptoSellTrade(params: {
+  citizenId: string;
+  nextBalance: number;
+  holding: CryptoHolding;
+  deleteHolding: boolean;
+  cryptoTx: CryptoTransaction;
+  bankTx: BankTransaction;
+  log?: OperationLog;
+}): Promise<void> {
+  const sanitizedHolding = sanitizeCryptoHolding(params.holding);
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'citizens',
+      id: params.citizenId,
+      data: {
+        balance: Math.max(0, Math.min(10000000000, Math.round(Number(params.nextBalance) * 100) / 100)),
+      },
+    },
+    params.deleteHolding
+      ? { type: 'delete', col: 'cryptoHoldings', id: params.holding.id }
+      : {
+          type: 'update',
+          col: 'cryptoHoldings',
+          id: params.holding.id,
+          data: {
+            quantity: sanitizedHolding.quantity,
+            avgBuyPrice: sanitizedHolding.avgBuyPrice,
+            totalInvestedAmount: sanitizedHolding.totalInvestedAmount,
+            totalCostWithFees: sanitizedHolding.totalCostWithFees,
+            lastBuyAt: sanitizedHolding.lastBuyAt,
+            cooldownUntil: sanitizedHolding.cooldownUntil,
+            updatedAt: sanitizedHolding.updatedAt,
+          },
+        },
+    {
+      type: 'set',
+      col: 'cryptoTransactions',
+      id: params.cryptoTx.id,
+      data: sanitizeCryptoTransaction(params.cryptoTx),
+    },
+    {
+      type: 'set',
+      col: 'bankTransactions',
+      id: params.bankTx.id,
+      data: sanitizeBankTx(params.bankTx),
+    },
+  ];
+  if (params.log) {
+    ops.push({ type: 'set', col: 'logs', id: params.log.id, data: sanitizeLog(params.log) });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsSaveCryptoAssets(
+  assets: CryptoAsset[],
+  newsItem?: CryptoNewsItem,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = assets.map((asset) => {
+    const clean = sanitizeCryptoAsset(asset);
+    return {
+      type: 'update',
+      col: 'cryptoAssets',
+      id: asset.id,
+      data: {
+        currentPrice: clean.currentPrice,
+        previousPrice: clean.previousPrice,
+        changePercent: clean.changePercent,
+        marketStatus: clean.marketStatus,
+        rallyStreak: clean.rallyStreak,
+        priceHistory: clean.priceHistory,
+        updatedAt: clean.updatedAt,
+      },
+    };
+  });
+  if (newsItem) {
+    ops.push({
+      type: 'set',
+      col: 'cryptoNews',
+      id: newsItem.id,
+      data: sanitizeCryptoNewsItem(newsItem),
+    });
+  }
+  if (log) {
+    ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  }
+  if (ops.length > 0) {
+    await commitBatchOps(ops);
+  }
+}
+
+export async function fsUpdateCryptoMarketSettings(
+  settings: CryptoMarketSettings,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'set',
+      col: 'cryptoSettings',
+      id: 'main',
+      data: sanitizeCryptoSettings(settings),
+    },
+  ];
+  if (log) {
+    ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsCreateCryptoNews(
+  newsItem: CryptoNewsItem,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'set',
+      col: 'cryptoNews',
+      id: newsItem.id,
+      data: sanitizeCryptoNewsItem(newsItem),
+    },
+  ];
+  if (log) {
+    ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsDeleteCryptoNews(
+  newsId: string,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [{ type: 'delete', col: 'cryptoNews', id: newsId }];
+  if (log) {
+    ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  }
+  await commitBatchOps(ops);
+}
+
+// ==================== MARKET & AUCTIONS ====================
+
+export async function fsCreateMarketListing(
+  listing: MarketListing,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [
+    { type: 'set', col: 'marketListings', id: listing.id, data: sanitizeMarketListing(listing) },
+  ];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsExecuteFixedMarketBuy(params: {
+  listingId: string;
+  buyerId: string;
+  buyerName: string;
+  buyerNationalId: string;
+  buyerNextBalance: number;
+  sellerId: string;
+  sellerNextBalance: number;
+  updatedAt: string;
+  bankTx: BankTransaction;
+  log?: OperationLog;
+}): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'marketListings',
+      id: params.listingId,
+      data: {
+        status: 'sold',
+        buyerId: clampStr(params.buyerId, 64),
+        buyerName: clampStr(params.buyerName, 120),
+        buyerNationalId: clampStr(params.buyerNationalId, 24),
+        updatedAt: clampStr(params.updatedAt, 64),
+      },
+    },
+    {
+      type: 'update',
+      col: 'citizens',
+      id: params.buyerId,
+      data: { balance: Math.max(0, Math.min(10000000000, Number(params.buyerNextBalance) || 0)) },
+    },
+    {
+      type: 'update',
+      col: 'citizens',
+      id: params.sellerId,
+      data: { balance: Math.max(0, Math.min(10000000000, Number(params.sellerNextBalance) || 0)) },
+    },
+    {
+      type: 'set',
+      col: 'bankTransactions',
+      id: params.bankTx.id,
+      data: sanitizeBankTx(params.bankTx),
+    },
+  ];
+  if (params.log) {
+    ops.push({ type: 'set', col: 'logs', id: params.log.id, data: sanitizeLog(params.log) });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsPlaceMarketBid(params: {
+  listingId: string;
+  bidderId: string;
+  bidderName: string;
+  bidderNationalId: string;
+  bidAmount: number;
+  bidderNextBalance: number;
+  refundCitizenId: string | null;
+  refundNextBalance?: number;
+  nextBids: MarketBidEntry[];
+  updatedAt: string;
+}): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'marketListings',
+      id: params.listingId,
+      data: {
+        currentBid: Math.max(1, Math.min(100000000, Number(params.bidAmount) || 1)),
+        highestBidderId: clampStr(params.bidderId, 64),
+        highestBidderName: clampStr(params.bidderName, 120),
+        highestBidderNationalId: clampStr(params.bidderNationalId, 24),
+        bids: params.nextBids.slice(0, 100).map(sanitizeMarketBidEntry),
+        updatedAt: clampStr(params.updatedAt, 64),
+      },
+    },
+    {
+      type: 'update',
+      col: 'citizens',
+      id: params.bidderId,
+      data: { balance: Math.max(0, Math.min(10000000000, Number(params.bidderNextBalance) || 0)) },
+    },
+  ];
+  if (params.refundCitizenId && typeof params.refundNextBalance === 'number') {
+    ops.push({
+      type: 'update',
+      col: 'citizens',
+      id: params.refundCitizenId,
+      data: { balance: Math.max(0, Math.min(10000000000, Number(params.refundNextBalance) || 0)) },
+    });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsSettleAuctionListing(params: {
+  listingId: string;
+  status: MarketListingStatus;
+  updatedAt: string;
+  winnerId?: string;
+  winnerName?: string;
+  winnerNationalId?: string;
+  sellerId?: string;
+  sellerNextBalance?: number;
+  refundCitizenId?: string;
+  refundNextBalance?: number;
+  bankTx?: BankTransaction;
+  log?: OperationLog;
+}): Promise<void> {
+  const listingPatch: Record<string, unknown> = {
+    status: params.status,
+    updatedAt: clampStr(params.updatedAt, 64),
+  };
+  if (params.status === 'sold' && params.winnerId) {
+    listingPatch.buyerId = clampStr(params.winnerId, 64);
+    listingPatch.buyerName = clampStr(params.winnerName ?? '', 120);
+    listingPatch.buyerNationalId = clampStr(params.winnerNationalId ?? '', 24);
+  }
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'marketListings',
+      id: params.listingId,
+      data: listingPatch,
+    },
+  ];
+  if (params.sellerId && typeof params.sellerNextBalance === 'number') {
+    ops.push({
+      type: 'update',
+      col: 'citizens',
+      id: params.sellerId,
+      data: { balance: Math.max(0, Math.min(10000000000, Number(params.sellerNextBalance) || 0)) },
+    });
+  }
+  if (params.refundCitizenId && typeof params.refundNextBalance === 'number') {
+    ops.push({
+      type: 'update',
+      col: 'citizens',
+      id: params.refundCitizenId,
+      data: { balance: Math.max(0, Math.min(10000000000, Number(params.refundNextBalance) || 0)) },
+    });
+  }
+  if (params.bankTx) {
+    ops.push({
+      type: 'set',
+      col: 'bankTransactions',
+      id: params.bankTx.id,
+      data: sanitizeBankTx(params.bankTx),
+    });
+  }
+  if (params.log) {
+    ops.push({ type: 'set', col: 'logs', id: params.log.id, data: sanitizeLog(params.log) });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsDeleteMarketListing(params: {
+  listingId: string;
+  refundCitizenId?: string;
+  refundNextBalance?: number;
+  log?: OperationLog;
+}): Promise<void> {
+  const ops: BatchOp[] = [{ type: 'delete', col: 'marketListings', id: params.listingId }];
+  if (params.refundCitizenId && typeof params.refundNextBalance === 'number') {
+    ops.push({
+      type: 'update',
+      col: 'citizens',
+      id: params.refundCitizenId,
+      data: { balance: Math.max(0, Math.min(10000000000, Number(params.refundNextBalance) || 0)) },
+    });
+  }
+  if (params.log) {
+    ops.push({ type: 'set', col: 'logs', id: params.log.id, data: sanitizeLog(params.log) });
+  }
+  await commitBatchOps(ops);
+}
+
+// ==================== CITY BILLS & FINES ====================
+
+export async function fsCreateCityBill(bill: CityBill, log?: OperationLog): Promise<void> {
+  const ops: BatchOp[] = [
+    { type: 'set', col: 'cityBills', id: bill.id, data: sanitizeCityBill(bill) },
+  ];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsPayCityBill(params: {
+  billId: string;
+  citizenId: string;
+  citizenNextBalance: number;
+  paidAt: string;
+  bankTx: BankTransaction;
+  log?: OperationLog;
+}): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'cityBills',
+      id: params.billId,
+      data: {
+        status: 'paid',
+        paidAt: clampStr(params.paidAt, 64),
+      },
+    },
+    {
+      type: 'update',
+      col: 'citizens',
+      id: params.citizenId,
+      data: { balance: Math.max(0, Math.min(10000000000, Number(params.citizenNextBalance) || 0)) },
+    },
+    {
+      type: 'set',
+      col: 'bankTransactions',
+      id: params.bankTx.id,
+      data: sanitizeBankTx(params.bankTx),
+    },
+  ];
+  if (params.log) {
+    ops.push({ type: 'set', col: 'logs', id: params.log.id, data: sanitizeLog(params.log) });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsPayCitationRecord(params: {
+  recordId: string;
+  citizenId: string;
+  citizenNextBalance: number;
+  generalStatus: CitizenStatus | null;
+  bankTx: BankTransaction;
+  log?: OperationLog;
+}): Promise<void> {
+  const citizenUpdate: Record<string, unknown> = {
+    balance: Math.max(0, Math.min(10000000000, Number(params.citizenNextBalance) || 0)),
+  };
+  if (params.generalStatus) {
+    citizenUpdate.generalStatus = params.generalStatus;
+  }
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'records',
+      id: params.recordId,
+      data: { status: 'مدفوعة' },
+    },
+    {
+      type: 'update',
+      col: 'citizens',
+      id: params.citizenId,
+      data: citizenUpdate,
+    },
+    {
+      type: 'set',
+      col: 'bankTransactions',
+      id: params.bankTx.id,
+      data: sanitizeBankTx(params.bankTx),
+    },
+  ];
+  if (params.log) {
+    ops.push({ type: 'set', col: 'logs', id: params.log.id, data: sanitizeLog(params.log) });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsDeleteCityBill(billId: string, log?: OperationLog): Promise<void> {
+  const ops: BatchOp[] = [{ type: 'delete', col: 'cityBills', id: billId }];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+// ==================== JOB CENTER & APPLICATIONS ====================
+
+export async function fsCreateJobApplication(
+  app: JobApplication,
+  log?: OperationLog
+): Promise<void> {
+  const ops: BatchOp[] = [
+    { type: 'set', col: 'jobApplications', id: app.id, data: sanitizeJobApplication(app) },
+  ];
+  if (log) ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsUpdateJobApplicationStatus(params: {
+  appId: string;
+  status: JobApplicationStatus;
+  adminNote?: string;
+  reviewedAt: string;
+  assignJobToCitizen?: { citizenId: string; jobId: string; jobName: string };
+  log?: OperationLog;
+}): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'jobApplications',
+      id: params.appId,
+      data: {
+        status: params.status,
+        adminNote: clampStr(params.adminNote ?? '', 300),
+        reviewedAt: clampStr(params.reviewedAt, 64),
+      },
+    },
+  ];
+  if (params.assignJobToCitizen) {
+    ops.push({
+      type: 'update',
+      col: 'citizens',
+      id: params.assignJobToCitizen.citizenId,
+      data: {
+        jobId: clampStr(params.assignJobToCitizen.jobId, 64),
+        jobTitle: clampStr(params.assignJobToCitizen.jobName, 120),
+      },
+    });
+  }
+  if (params.log) ops.push({ type: 'set', col: 'logs', id: params.log.id, data: sanitizeLog(params.log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsDeleteJobApplication(appId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'jobApplications', appId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `jobApplications/${appId}`);
+  }
+}
+
+// ==================== TAXI / RIDES APP ====================
+
+export async function fsCreateRideRequest(ride: RideRequest): Promise<void> {
+  try {
+    await setDoc(doc(db, 'rideRequests', ride.id), sanitizeRideRequest(ride));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `rideRequests/${ride.id}`);
+  }
+}
+
+export async function fsUpdateRideStatus(params: {
+  rideId: string;
+  status: RideStatus;
+  driverId?: string;
+  driverName?: string;
+  driverNationalId?: string;
+  updatedAt: string;
+}): Promise<void> {
+  const patch: Record<string, unknown> = {
+    status: params.status,
+    updatedAt: clampStr(params.updatedAt, 64),
+  };
+  if (params.driverId !== undefined) patch.driverId = clampStr(params.driverId, 64);
+  if (params.driverName !== undefined) patch.driverName = clampStr(params.driverName, 120);
+  if (params.driverNationalId !== undefined) {
+    patch.driverNationalId = clampStr(params.driverNationalId, 24);
+  }
+  try {
+    await updateDoc(doc(db, 'rideRequests', params.rideId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `rideRequests/${params.rideId}`);
+  }
+}
+
+export async function fsCompleteRideWithPayment(params: {
+  rideId: string;
+  passengerId: string;
+  passengerNextBalance: number;
+  driverId: string;
+  driverNextBalance: number;
+  paidAmount: number;
+  updatedAt: string;
+  bankTx?: BankTransaction;
+  log?: OperationLog;
+}): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'rideRequests',
+      id: params.rideId,
+      data: {
+        status: 'completed',
+        paidAmount: Math.max(0, Math.min(10000000, Number(params.paidAmount) || 0)),
+        updatedAt: clampStr(params.updatedAt, 64),
+      },
+    },
+  ];
+  if (params.paidAmount > 0 && params.passengerId !== params.driverId) {
+    ops.push(
+      {
+        type: 'update',
+        col: 'citizens',
+        id: params.passengerId,
+        data: { balance: Math.max(0, Math.min(10000000000, Number(params.passengerNextBalance) || 0)) },
+      },
+      {
+        type: 'update',
+        col: 'citizens',
+        id: params.driverId,
+        data: { balance: Math.max(0, Math.min(10000000000, Number(params.driverNextBalance) || 0)) },
+      }
+    );
+    if (params.bankTx) {
+      ops.push({
+        type: 'set',
+        col: 'bankTransactions',
+        id: params.bankTx.id,
+        data: sanitizeBankTx(params.bankTx),
+      });
+    }
+  }
+  if (params.log) ops.push({ type: 'set', col: 'logs', id: params.log.id, data: sanitizeLog(params.log) });
+  await commitBatchOps(ops);
+}
+
+// ==================== TAXI DRIVER APPLICATIONS ====================
+
+export async function fsSubmitTaxiDriverApplication(
+  app: TaxiDriverApplication,
+  existsAlready: boolean
+): Promise<void> {
+  try {
+    if (existsAlready) {
+      await updateDoc(doc(db, 'taxiDriverApplications', app.id), {
+        citizenName: clampStr(app.citizenName, 120),
+        citizenNationalId: clampStr(app.citizenNationalId, 24),
+        status: 'pending',
+        adminNote: '',
+        reviewedBy: '',
+        reviewedAt: '',
+        updatedAt: clampStr(app.updatedAt, 64),
+      });
+    } else {
+      await setDoc(doc(db, 'taxiDriverApplications', app.id), sanitizeTaxiDriverApplication(app));
+    }
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      existsAlready ? OperationType.UPDATE : OperationType.CREATE,
+      `taxiDriverApplications/${app.id}`
+    );
+  }
+}
+
+export async function fsUpdateTaxiDriverApplicationStatus(params: {
+  appId: string;
+  status: TaxiDriverStatus;
+  adminNote?: string;
+  reviewedBy: string;
+  reviewedAt: string;
+  log?: OperationLog;
+}): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'taxiDriverApplications',
+      id: params.appId,
+      data: {
+        status: params.status,
+        adminNote: clampStr(params.adminNote ?? '', 300),
+        reviewedBy: clampStr(params.reviewedBy, 120),
+        reviewedAt: clampStr(params.reviewedAt, 64),
+        updatedAt: clampStr(params.reviewedAt, 64),
+      },
+    },
+  ];
+  if (params.log) ops.push({ type: 'set', col: 'logs', id: params.log.id, data: sanitizeLog(params.log) });
+  await commitBatchOps(ops);
+}
+
+export async function fsDeleteTaxiDriverApplication(appId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'taxiDriverApplications', appId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `taxiDriverApplications/${appId}`);
+  }
 }
 
 export type { PhoneLanguage, PhoneThemeMode };

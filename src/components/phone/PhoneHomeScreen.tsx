@@ -37,6 +37,9 @@ interface PhoneHomeScreenProps {
   mdtInstalled: boolean;
   openReportsCount: number;
   unreadMessagesCount?: number;
+  unpaidBillsCount?: number;
+  activeRidesCount?: number;
+  activeDriverRidesCount?: number;
   activeGangSupervisor?: GangSupervisor | null;
   assignedSupervisorGangsCount?: number;
   onOpenApp: (app: PhoneAppId) => void;
@@ -47,7 +50,18 @@ interface PhoneHomeScreenProps {
 }
 
 const APPS_PER_PAGE = 16; // 4x4 true iPhone grid above Dock
-const REMOVABLE_IDS = new Set<InstallableAppId>(['taghreeda', 'tikbook', 'mdt', 'gang_tablet']);
+const REMOVABLE_IDS = new Set<InstallableAppId>([
+  'taghreeda',
+  'tikbook',
+  'mdt',
+  'gang_tablet',
+  'investments',
+  'market',
+  'bills',
+  'jobs_center',
+  'rides',
+  'taxi_driver',
+]);
 
 export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
   cityName,
@@ -62,6 +76,9 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
   mdtInstalled,
   openReportsCount,
   unreadMessagesCount = 0,
+  unpaidBillsCount = 0,
+  activeRidesCount = 0,
+  activeDriverRidesCount = 0,
   activeGangSupervisor,
   assignedSupervisorGangsCount = 0,
   onOpenApp,
@@ -83,6 +100,12 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
   const hasTikbook = isAdminSession || installedApps.includes('tikbook');
   const hasMdt = !isAdminSession && (mdtInstalled || installedApps.includes('mdt'));
   const hasGangTablet = isAdminSession || installedApps.includes('gang_tablet');
+  const hasInvestments = isAdminSession || installedApps.includes('investments');
+  const hasMarket = isAdminSession || installedApps.includes('market');
+  const hasBills = isAdminSession || installedApps.includes('bills');
+  const hasJobsCenter = isAdminSession || installedApps.includes('jobs_center');
+  const hasRides = isAdminSession || installedApps.includes('rides');
+  const hasTaxiDriver = isAdminSession || installedApps.includes('taxi_driver');
   const isActiveGangSupervisor = Boolean(
     !isAdminSession && activeGangSupervisor?.active && onOpenGangSupervisorPortal
   );
@@ -157,6 +180,51 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
         onClick: () => onOpenApp('gang_tablet'),
       },
       {
+        id: 'investments',
+        installableId: 'investments',
+        label: copy.appNames.investments,
+        visible: hasInvestments,
+        onClick: () => onOpenApp('investments'),
+      },
+      {
+        id: 'market',
+        installableId: 'market',
+        label: copy.appNames.market,
+        visible: hasMarket,
+        onClick: () => onOpenApp('market'),
+      },
+      {
+        id: 'bills',
+        installableId: 'bills',
+        label: copy.appNames.bills,
+        badge: unpaidBillsCount > 0 ? unpaidBillsCount : undefined,
+        visible: hasBills,
+        onClick: () => onOpenApp('bills'),
+      },
+      {
+        id: 'jobs_center',
+        installableId: 'jobs_center',
+        label: copy.appNames.jobs_center,
+        visible: hasJobsCenter,
+        onClick: () => onOpenApp('jobs_center'),
+      },
+      {
+        id: 'rides',
+        installableId: 'rides',
+        label: copy.appNames.rides,
+        badge: activeRidesCount > 0 ? activeRidesCount : undefined,
+        visible: hasRides,
+        onClick: () => onOpenApp('rides'),
+      },
+      {
+        id: 'taxi_driver',
+        installableId: 'taxi_driver',
+        label: copy.appNames.taxi_driver,
+        badge: activeDriverRidesCount > 0 ? activeDriverRidesCount : undefined,
+        visible: hasTaxiDriver,
+        onClick: () => onOpenApp('taxi_driver'),
+      },
+      {
         id: 'gang_supervisor',
         label: copy.appNames.gang_supervisor,
         badge: assignedSupervisorGangsCount > 0 ? assignedSupervisorGangsCount : undefined,
@@ -166,11 +234,19 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
     ];
     return list.filter((app) => app.visible);
   }, [
+    activeDriverRidesCount,
+    activeRidesCount,
     assignedSupervisorGangsCount,
     citizen,
     copy.appNames,
+    hasBills,
     hasGangTablet,
+    hasInvestments,
+    hasJobsCenter,
+    hasMarket,
     hasMdt,
+    hasRides,
+    hasTaxiDriver,
     hasTaghreeda,
     hasTikbook,
     isActiveGangSupervisor,
@@ -179,6 +255,7 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
     onOpenGangSupervisorPortal,
     onOpenMdtTablet,
     openReportsCount,
+    unpaidBillsCount,
   ]);
 
   // Fixed iOS Bottom Dock (4 core built-in apps)

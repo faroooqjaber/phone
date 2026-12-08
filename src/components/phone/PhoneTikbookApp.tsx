@@ -1827,7 +1827,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
         </div>
 
         {/* Translucent Floating Live Chat & Gifts Stream Overlay (Bottom-Left) */}
-        <div className="mt-auto relative z-20 px-2.5 pb-[68px] pt-2 pointer-events-none">
+        <div className="mt-auto relative z-20 px-2.5 pb-[78px] pt-2 pointer-events-none">
           <div className="max-h-[175px] max-w-[84%] overflow-y-auto no-scrollbar space-y-1 pointer-events-auto">
             {activeStreamMessages.slice(-24).map((msg) => {
               if (msg.kind === 'system') {
@@ -1872,9 +1872,9 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
         </div>
 
         {/* Bottom Transparent Live Controls (Broadcaster Speech OR Viewer Comment + Tap-Like + Gift) */}
-        <div className="absolute inset-x-0 bottom-0 z-20 px-2.5 pb-2.5 pt-4 bg-gradient-to-t from-black/95 via-black/70 to-transparent">
+        <div className="absolute inset-x-0 bottom-0 z-20 w-full max-w-full px-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-4 bg-gradient-to-t from-black/95 via-black/75 to-transparent">
           {isBroadcaster ? (
-            <form onSubmit={handleSendSpeechSubmit} className="space-y-1">
+            <form onSubmit={handleSendSpeechSubmit} className="space-y-1 w-full min-w-0">
               {cooldownRemainingSec > 0 && (
                 <div className="flex justify-end px-1">
                   <span className="text-[10px] font-mono-tabular font-bold text-amber-300 bg-black/60 px-2 py-0.5 rounded-full">
@@ -1882,14 +1882,14 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   </span>
                 </div>
               )}
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 w-full min-w-0">
                 <input
                   type="text"
                   maxLength={140}
                   value={speechInput}
                   onChange={(e) => setSpeechInput(e.target.value)}
                   placeholder="اكتب ما تقوله شخصيتك في البث..."
-                  className="flex-1 h-10 px-3.5 rounded-full bg-white/12 backdrop-blur-md border border-white/20 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-rose-400"
+                  className="min-w-0 flex-1 h-10 px-3.5 rounded-full bg-white/12 backdrop-blur-md border border-white/20 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-rose-400"
                 />
                 <button
                   type="submit"
@@ -1901,14 +1901,17 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
               </div>
             </form>
           ) : (
-            <form onSubmit={handleSendLiveChatSubmit} className="flex items-center gap-1.5">
+            <form
+              onSubmit={handleSendLiveChatSubmit}
+              className="w-full min-w-0 flex items-center gap-1.5"
+            >
               <input
                 type="text"
                 maxLength={160}
                 value={liveChatInput}
                 onChange={(e) => setLiveChatInput(e.target.value)}
                 placeholder={copy.tikbook.addComment}
-                className="flex-1 h-10 px-3.5 rounded-full bg-white/12 backdrop-blur-md border border-white/20 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-rose-400"
+                className="min-w-0 flex-1 h-10 px-3 rounded-full bg-white/12 backdrop-blur-md border border-white/20 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-rose-400"
               />
               <button
                 type="submit"
@@ -1921,11 +1924,14 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
               <button
                 type="button"
                 onClick={handleTapLikeButton}
-                className="relative h-10 px-2.5 rounded-full bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-200 flex items-center gap-1 active:scale-90 transition-transform shrink-0 backdrop-blur-md"
+                className="relative h-10 min-w-[44px] px-2.5 rounded-full bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-200 flex items-center justify-center gap-1 active:scale-90 transition-transform shrink-0 backdrop-blur-md"
                 title="تكبيس / إعجاب"
+                aria-label="تكبيس"
               >
-                <Heart className="w-4 h-4 fill-rose-500 text-rose-500" />
-                <span className="text-[10px] font-bold">تكبيس</span>
+                <Heart className="w-4 h-4 fill-rose-500 text-rose-500 shrink-0" />
+                <span className="hidden min-[360px]:inline text-[10px] font-bold whitespace-nowrap">
+                  تكبيس
+                </span>
                 {pendingLikesCount > 0 && (
                   <span className="absolute -top-2 -right-1 px-1.5 rounded-full bg-rose-500 text-[9px] font-mono-tabular font-extrabold text-white shadow">
                     +{pendingLikesCount}
@@ -1935,11 +1941,14 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
               <button
                 type="button"
                 onClick={() => setShowGiftDrawer(true)}
-                className="w-10 h-10 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 flex items-center justify-center shadow-lg shrink-0 active:scale-95 transition-transform"
-                title="إرسال هدية"
-                aria-label="إرسال هدية"
+                className="h-10 min-w-[44px] px-2.5 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 flex items-center justify-center gap-1 shadow-lg shrink-0 active:scale-95 transition-transform"
+                title="إرسال هدية دعم"
+                aria-label="إرسال هدية دعم"
               >
-                <Gift className="w-4 h-4" />
+                <Gift className="w-4 h-4 shrink-0" />
+                <span className="text-[10px] font-black whitespace-nowrap">
+                  {language === 'en' ? 'Gift' : 'دعم'}
+                </span>
               </button>
             </form>
           )}
@@ -1952,15 +1961,17 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             onClick={() => setShowGiftDrawer(false)}
           >
             <div
-              className="w-full rounded-t-3xl bg-[#111827] border-t border-slate-700 p-4 space-y-3 shadow-2xl"
+              className="w-full max-h-[82%] overflow-y-auto rounded-t-3xl bg-[#111827] border-t border-slate-700 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-3 shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Gift className="w-4 h-4 text-amber-400" />
-                  <h3 className="text-xs font-extrabold text-white">إرسال هدية دعم للمذيع</h3>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Gift className="w-4 h-4 text-amber-400 shrink-0" />
+                  <h3 className="text-xs font-extrabold text-white truncate">
+                    إرسال هدية دعم للمذيع
+                  </h3>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   {citizen && (
                     <span className="px-2 py-0.5 rounded-lg bg-[#0B0F19] border border-slate-800 text-[10px] font-mono-tabular text-emerald-400 font-bold">
                       رصيدك: {formatCurrency(citizen.balance ?? 0)}
@@ -1970,6 +1981,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                     type="button"
                     onClick={() => setShowGiftDrawer(false)}
                     className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-white"
+                    aria-label="إغلاق"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1981,7 +1993,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   إرسال الهدايا المدفوعة متاح عبر حسابات المواطنين المرتبطة بالبنك الوطني.
                 </p>
               ) : (
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 min-[340px]:grid-cols-3 gap-2">
                   {TIKBOOK_LIVE_GIFTS.map((gift) => {
                     const affordable = (citizen.balance ?? 0) >= gift.price;
                     const busy = sendingGiftId === gift.id;

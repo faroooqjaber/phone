@@ -340,7 +340,7 @@
     },
     "JobDefinition": {
       "title": "JobDefinition",
-      "description": "System-approved citizen job managed exclusively by Admin.",
+      "description": "System-approved citizen job or recruitable entity (sector, company, workshop, gang) managed exclusively by Admin.",
       "type": "object",
       "properties": {
         "id": {
@@ -354,13 +354,61 @@
           "minLength": 1,
           "maxLength": 120
         },
+        "entityType": {
+          "type": "string",
+          "enum": ["job", "sector", "gang", "other"]
+        },
         "sector": {
           "type": "string",
           "maxLength": 80
         },
+        "entityIcon": {
+          "type": "string",
+          "enum": [
+            "briefcase",
+            "shield",
+            "heart",
+            "gavel",
+            "wrench",
+            "utensils",
+            "building",
+            "skull",
+            "tv",
+            "car",
+            "store",
+            "sparkles"
+          ]
+        },
+        "cardColor": {
+          "type": "string",
+          "enum": ["indigo", "emerald", "rose", "amber", "sky", "purple", "orange", "slate"]
+        },
         "description": {
           "type": "string",
           "maxLength": 300
+        },
+        "requirements": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "isOpen": {
+          "type": "boolean"
+        },
+        "discordChannelUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "discordChannelId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "discordGuildId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "discordWebhookUrl": {
+          "type": "string",
+          "maxLength": 400
         },
         "order": {
           "type": "number"
@@ -1494,6 +1542,212 @@
         "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
       },
       "required": ["id", "agency", "audience", "title", "content", "isUrgent", "senderName", "senderRank", "senderAgency", "createdAt"]
+    },
+    "CryptoAsset": {
+      "title": "CryptoAsset",
+      "description": "Server cryptocurrency or investment asset with historical price points and market risk state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "symbol": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "nameAr": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "nameEn": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "accentColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "currentPrice": { "type": "number" },
+        "previousPrice": { "type": "number" },
+        "changePercent": { "type": "number" },
+        "marketStatus": { "type": "string", "enum": ["bullish", "volatile", "crash_risk"] },
+        "rallyStreak": { "type": "number" },
+        "priceHistory": { "type": "array", "items": { "type": "number" } },
+        "updatedAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "symbol", "nameAr", "nameEn", "accentColor", "currentPrice", "previousPrice", "changePercent", "marketStatus", "rallyStreak", "priceHistory", "updatedAt"]
+    },
+    "CryptoMarketSettings": {
+      "title": "CryptoMarketSettings",
+      "description": "Global investment market parameters configured by Admin (spread, fees, tax, cooldown, cap, market halt).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buySpreadPercent": { "type": "number" },
+        "sellSpreadPercent": { "type": "number" },
+        "buyFeePercent": { "type": "number" },
+        "sellTaxPercent": { "type": "number" },
+        "cooldownMinutes": { "type": "number" },
+        "maxInvestmentPerCoin": { "type": "number" },
+        "tradingEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "buySpreadPercent", "sellSpreadPercent", "buyFeePercent", "sellTaxPercent", "cooldownMinutes", "maxInvestmentPerCoin", "tradingEnabled", "updatedAt"]
+    },
+    "CryptoHolding": {
+      "title": "CryptoHolding",
+      "description": "Citizen crypto portfolio holding per coin with cooldown lock and cost basis.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "citizenId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "assetId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "quantity": { "type": "number" },
+        "avgBuyPrice": { "type": "number" },
+        "totalInvestedAmount": { "type": "number" },
+        "totalCostWithFees": { "type": "number" },
+        "lastBuyAt": { "type": "string", "maxLength": 64 },
+        "cooldownUntil": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "citizenId", "assetId", "quantity", "avgBuyPrice", "totalInvestedAmount", "totalCostWithFees", "lastBuyAt", "cooldownUntil", "updatedAt"]
+    },
+    "CryptoNewsItem": {
+      "title": "CryptoNewsItem",
+      "description": "Breaking market alert or Admin economic news shown inside Investments app.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "impact": { "type": "string", "enum": ["bullish", "bearish", "crash", "neutral"] },
+        "targetAssetId": { "type": "string", "maxLength": 64 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "title", "body", "impact", "targetAssetId", "authorName", "createdAt"]
+    },
+    "CryptoTransaction": {
+      "title": "CryptoTransaction",
+      "description": "Immutable record of citizen investment buys and sells with fees and taxes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "citizenId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "citizenName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "citizenNationalId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "assetId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "assetSymbol": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "side": { "type": "string", "enum": ["buy", "sell"] },
+        "quantity": { "type": "number" },
+        "marketPrice": { "type": "number" },
+        "executedUnitPrice": { "type": "number" },
+        "grossAmount": { "type": "number" },
+        "feeOrTaxAmount": { "type": "number" },
+        "netBankAmount": { "type": "number" },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "citizenId", "citizenName", "citizenNationalId", "assetId", "assetSymbol", "side", "quantity", "marketPrice", "executedUnitPrice", "grossAmount", "feeOrTaxAmount", "netBankAmount", "createdAt"]
+    },
+    "MarketListing": {
+      "title": "MarketListing",
+      "description": "Player-to-player fixed-price or timed-auction marketplace listing.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sellerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sellerNationalId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "category": { "type": "string", "enum": ["vehicle", "property", "rare"] },
+        "saleType": { "type": "string", "enum": ["fixed", "auction"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 600 },
+        "imageUrl": { "type": "string", "maxLength": 120000 },
+        "price": { "type": "number" },
+        "minBidIncrement": { "type": "number" },
+        "currentBid": { "type": "number" },
+        "highestBidderId": { "type": "string", "maxLength": 64 },
+        "highestBidderName": { "type": "string", "maxLength": 120 },
+        "highestBidderNationalId": { "type": "string", "maxLength": 24 },
+        "bids": { "type": "array" },
+        "endsAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["active", "sold", "ended", "cancelled"] },
+        "buyerId": { "type": "string", "maxLength": 64 },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerNationalId": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "updatedAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "sellerId", "sellerName", "sellerNationalId", "category", "saleType", "title", "description", "price", "minBidIncrement", "currentBid", "bids", "status", "createdAt", "updatedAt"]
+    },
+    "CityBill": {
+      "title": "CityBill",
+      "description": "Official traffic, workshop, hospital, or government bill issued to a citizen.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "citizenId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "citizenName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "citizenNationalId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "issuerCitizenId": { "type": "string", "maxLength": 64 },
+        "issuerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "issuerAgency": { "type": "string", "enum": ["police", "justice", "health", "admin", "workshop", "city"] },
+        "category": { "type": "string", "enum": ["traffic", "workshop", "hospital", "gov", "other"] },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["unpaid", "paid"] },
+        "paidAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "citizenId", "citizenName", "citizenNationalId", "issuerName", "issuerAgency", "category", "reason", "amount", "status", "createdAt"]
+    },
+    "JobApplication": {
+      "title": "JobApplication",
+      "description": "Citizen application submitted via the Job Center and optionally relayed to Discord.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "jobName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "citizenId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "citizenName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "citizenNationalId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "experience": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "discordTag": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "reviewed", "accepted", "rejected"] },
+        "sentViaWebhook": { "type": "boolean" },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "reviewedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "jobId", "jobName", "citizenId", "citizenName", "citizenNationalId", "experience", "status", "sentViaWebhook", "createdAt"]
+    },
+    "RideRequest": {
+      "title": "RideRequest",
+      "description": "Real-time taxi/ride booking and bank settlement request between citizen passenger and driver.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passengerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "passengerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "passengerNationalId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "pickupLocation": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "destination": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "suggestedPrice": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "en_route", "in_progress", "completed", "cancelled"] },
+        "driverId": { "type": "string", "maxLength": 64 },
+        "driverName": { "type": "string", "maxLength": 120 },
+        "driverNationalId": { "type": "string", "maxLength": 24 },
+        "paidAmount": { "type": "number" },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "updatedAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "passengerId", "passengerName", "passengerNationalId", "pickupLocation", "destination", "suggestedPrice", "status", "createdAt", "updatedAt"]
+    },
+    "TaxiDriverApplication": {
+      "title": "TaxiDriverApplication",
+      "description": "Citizen application and admin authorization status to operate as a Taxi Driver.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "citizenId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "citizenName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "citizenNationalId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "revoked"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "reviewedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "updatedAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "reviewedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "citizenId", "citizenName", "citizenNationalId", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1720,6 +1974,46 @@
     "/ministryAnnouncements/{annId}": {
       "schema": { "$ref": "#/entities/MinistryAnnouncement" },
       "description": "Police and Health Ministry announcements for staff and citizens."
+    },
+    "/cryptoAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/CryptoAsset" },
+      "description": "Server cryptocurrencies and investment assets."
+    },
+    "/cryptoSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/CryptoMarketSettings" },
+      "description": "Investment market settings document (cryptoSettings/main)."
+    },
+    "/cryptoHoldings/{holdingId}": {
+      "schema": { "$ref": "#/entities/CryptoHolding" },
+      "description": "Citizen investment holdings per coin with sell cooldown tracking."
+    },
+    "/cryptoNews/{newsId}": {
+      "schema": { "$ref": "#/entities/CryptoNewsItem" },
+      "description": "Breaking market news feed for the Investments app."
+    },
+    "/cryptoTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/CryptoTransaction" },
+      "description": "Buy and sell investment transaction history."
+    },
+    "/marketListings/{listingId}": {
+      "schema": { "$ref": "#/entities/MarketListing" },
+      "description": "Player-to-player open market listings and auctions."
+    },
+    "/cityBills/{billId}": {
+      "schema": { "$ref": "#/entities/CityBill" },
+      "description": "Issued bills and official fines payable via bank."
+    },
+    "/jobApplications/{appId}": {
+      "schema": { "$ref": "#/entities/JobApplication" },
+      "description": "Citizen job center applications."
+    },
+    "/rideRequests/{rideId}": {
+      "schema": { "$ref": "#/entities/RideRequest" },
+      "description": "Taxi / ride hailing requests with live status and bank payment."
+    },
+    "/taxiDriverApplications/{appId}": {
+      "schema": { "$ref": "#/entities/TaxiDriverApplication" },
+      "description": "Taxi driver onboarding requests and admin approval/revocation states."
     }
   }
 }

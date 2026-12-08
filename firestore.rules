@@ -123,7 +123,7 @@ service cloud.firestore {
         (!('mdtInstalled' in data) || data.mdtInstalled is bool) &&
         (!('avatarUrl' in data) || isBoundedStr(data.avatarUrl, 65000)) &&
         (!('wallpaperId' in data) || isBoundedStr(data.wallpaperId, 40)) &&
-        (!('installedApps' in data) || (data.installedApps is list && data.installedApps.size() <= 15 && data.installedApps.hasOnly(['taghreeda', 'tikbook', 'mdt', 'gang_tablet']))) &&
+        (!('installedApps' in data) || (data.installedApps is list && data.installedApps.size() <= 15 && data.installedApps.hasOnly(['taghreeda', 'tikbook', 'mdt', 'gang_tablet', 'investments', 'market', 'bills', 'jobs_center', 'rides', 'taxi_driver']))) &&
         (!('jobId' in data) || isBoundedStr(data.jobId, 64)) &&
         (!('jobTitle' in data) || isBoundedStr(data.jobTitle, 120)) &&
         (!('phonePin' in data) || isBoundedStr(data.phonePin, 10)) &&
@@ -135,11 +135,20 @@ service cloud.firestore {
 
     function isValidJobDefinition(data) {
       return data.keys().hasAll(['id', 'name', 'order', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'name', 'sector', 'description', 'order', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'name', 'entityType', 'sector', 'entityIcon', 'cardColor', 'description', 'requirements', 'isOpen', 'discordChannelUrl', 'discordChannelId', 'discordGuildId', 'discordWebhookUrl', 'order', 'createdAt']) &&
         isValidId(data.id) &&
         isNonEmptyStr(data.name, 120) &&
+        (!('entityType' in data) || data.entityType in ['job', 'sector', 'gang', 'other']) &&
         (!('sector' in data) || isBoundedStr(data.sector, 80)) &&
+        (!('entityIcon' in data) || data.entityIcon in ['briefcase', 'shield', 'heart', 'gavel', 'wrench', 'utensils', 'building', 'skull', 'tv', 'car', 'store', 'sparkles']) &&
+        (!('cardColor' in data) || data.cardColor in ['indigo', 'emerald', 'rose', 'amber', 'sky', 'purple', 'orange', 'slate']) &&
         (!('description' in data) || isBoundedStr(data.description, 300)) &&
+        (!('requirements' in data) || isBoundedStr(data.requirements, 500)) &&
+        (!('isOpen' in data) || data.isOpen is bool) &&
+        (!('discordChannelUrl' in data) || isBoundedStr(data.discordChannelUrl, 500)) &&
+        (!('discordChannelId' in data) || isBoundedStr(data.discordChannelId, 64)) &&
+        (!('discordGuildId' in data) || isBoundedStr(data.discordGuildId, 64)) &&
+        (!('discordWebhookUrl' in data) || isBoundedStr(data.discordWebhookUrl, 400)) &&
         data.order is number && data.order >= 0 && data.order <= 1000 &&
         isNonEmptyStr(data.createdAt, 64);
     }
@@ -296,6 +305,21 @@ service cloud.firestore {
         isNonEmptyStr(data.createdByCitizenId, 64) &&
         isNonEmptyStr(data.createdAt, 64) &&
         isNonEmptyStr(data.updatedAt, 64);
+    }
+
+    function isValidTaxiDriverApplication(data) {
+      return data.keys().hasAll(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'status', 'adminNote', 'reviewedBy', 'createdAt', 'updatedAt', 'reviewedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.citizenId) &&
+        isNonEmptyStr(data.citizenName, 120) &&
+        isNonEmptyStr(data.citizenNationalId, 24) &&
+        data.status in ['pending', 'approved', 'rejected', 'revoked'] &&
+        (!('adminNote' in data) || isBoundedStr(data.adminNote, 300)) &&
+        (!('reviewedBy' in data) || isBoundedStr(data.reviewedBy, 120)) &&
+        isNonEmptyStr(data.createdAt, 64) &&
+        isNonEmptyStr(data.updatedAt, 64) &&
+        (!('reviewedAt' in data) || isBoundedStr(data.reviewedAt, 64));
     }
 
     function isValidChatGroupMessage(data) {
@@ -749,6 +773,168 @@ service cloud.firestore {
         isNonEmptyStr(data.createdAt, 64);
     }
 
+    function isValidCryptoAsset(data) {
+      return data.keys().hasAll(['id', 'symbol', 'nameAr', 'nameEn', 'accentColor', 'currentPrice', 'previousPrice', 'changePercent', 'marketStatus', 'rallyStreak', 'priceHistory', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'symbol', 'nameAr', 'nameEn', 'accentColor', 'currentPrice', 'previousPrice', 'changePercent', 'marketStatus', 'rallyStreak', 'priceHistory', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.symbol, 16) &&
+        isNonEmptyStr(data.nameAr, 60) &&
+        isNonEmptyStr(data.nameEn, 60) &&
+        data.accentColor is string && data.accentColor.matches('^#[0-9a-fA-F]{6}$') &&
+        data.currentPrice is number && data.currentPrice >= 0.01 && data.currentPrice <= 10000000 &&
+        data.previousPrice is number && data.previousPrice >= 0.01 && data.previousPrice <= 10000000 &&
+        data.changePercent is number && data.changePercent >= -99.9 && data.changePercent <= 10000 &&
+        data.marketStatus in ['bullish', 'volatile', 'crash_risk'] &&
+        data.rallyStreak is number && data.rallyStreak >= 0 && data.rallyStreak <= 1000 &&
+        data.priceHistory is list && data.priceHistory.size() >= 1 && data.priceHistory.size() <= 40 &&
+        data.priceHistory[0] is number &&
+        isNonEmptyStr(data.updatedAt, 64);
+    }
+
+    function isValidCryptoMarketSettings(data) {
+      return data.keys().hasAll(['id', 'buySpreadPercent', 'sellSpreadPercent', 'buyFeePercent', 'sellTaxPercent', 'cooldownMinutes', 'maxInvestmentPerCoin', 'tradingEnabled', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'buySpreadPercent', 'sellSpreadPercent', 'buyFeePercent', 'sellTaxPercent', 'cooldownMinutes', 'maxInvestmentPerCoin', 'tradingEnabled', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.buySpreadPercent is number && data.buySpreadPercent >= 0 && data.buySpreadPercent <= 50 &&
+        data.sellSpreadPercent is number && data.sellSpreadPercent >= 0 && data.sellSpreadPercent <= 50 &&
+        data.buyFeePercent is number && data.buyFeePercent >= 0 && data.buyFeePercent <= 50 &&
+        data.sellTaxPercent is number && data.sellTaxPercent >= 0 && data.sellTaxPercent <= 50 &&
+        data.cooldownMinutes is number && data.cooldownMinutes >= 0 && data.cooldownMinutes <= 1440 &&
+        data.maxInvestmentPerCoin is number && data.maxInvestmentPerCoin >= 100 && data.maxInvestmentPerCoin <= 100000000 &&
+        data.tradingEnabled is bool &&
+        isNonEmptyStr(data.updatedAt, 64);
+    }
+
+    function isValidCryptoHolding(data) {
+      return data.keys().hasAll(['id', 'citizenId', 'assetId', 'quantity', 'avgBuyPrice', 'totalInvestedAmount', 'totalCostWithFees', 'lastBuyAt', 'cooldownUntil', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'citizenId', 'assetId', 'quantity', 'avgBuyPrice', 'totalInvestedAmount', 'totalCostWithFees', 'lastBuyAt', 'cooldownUntil', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.citizenId) &&
+        isValidId(data.assetId) &&
+        data.quantity is number && data.quantity >= 0 && data.quantity <= 100000000 &&
+        data.avgBuyPrice is number && data.avgBuyPrice >= 0 && data.avgBuyPrice <= 100000000 &&
+        data.totalInvestedAmount is number && data.totalInvestedAmount >= 0 && data.totalInvestedAmount <= 1000000000 &&
+        data.totalCostWithFees is number && data.totalCostWithFees >= 0 && data.totalCostWithFees <= 1000000000 &&
+        isBoundedStr(data.lastBuyAt, 64) &&
+        isBoundedStr(data.cooldownUntil, 64) &&
+        isNonEmptyStr(data.updatedAt, 64);
+    }
+
+    function isValidCryptoNewsItem(data) {
+      return data.keys().hasAll(['id', 'title', 'body', 'impact', 'targetAssetId', 'authorName', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'title', 'body', 'impact', 'targetAssetId', 'authorName', 'createdAt']) &&
+        isValidId(data.id) &&
+        isNonEmptyStr(data.title, 160) &&
+        isNonEmptyStr(data.body, 500) &&
+        data.impact in ['bullish', 'bearish', 'crash', 'neutral'] &&
+        isBoundedStr(data.targetAssetId, 64) &&
+        isNonEmptyStr(data.authorName, 120) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidCryptoTransaction(data) {
+      return data.keys().hasAll(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'assetId', 'assetSymbol', 'side', 'quantity', 'marketPrice', 'executedUnitPrice', 'grossAmount', 'feeOrTaxAmount', 'netBankAmount', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'assetId', 'assetSymbol', 'side', 'quantity', 'marketPrice', 'executedUnitPrice', 'grossAmount', 'feeOrTaxAmount', 'netBankAmount', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.citizenId) &&
+        isNonEmptyStr(data.citizenName, 120) &&
+        isNonEmptyStr(data.citizenNationalId, 24) &&
+        isValidId(data.assetId) &&
+        isNonEmptyStr(data.assetSymbol, 16) &&
+        data.side in ['buy', 'sell'] &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 100000000 &&
+        data.marketPrice is number && data.marketPrice > 0 && data.marketPrice <= 10000000 &&
+        data.executedUnitPrice is number && data.executedUnitPrice > 0 && data.executedUnitPrice <= 20000000 &&
+        data.grossAmount is number && data.grossAmount > 0 && data.grossAmount <= 1000000000 &&
+        data.feeOrTaxAmount is number && data.feeOrTaxAmount >= 0 && data.feeOrTaxAmount <= 1000000000 &&
+        data.netBankAmount is number && data.netBankAmount > 0 && data.netBankAmount <= 1000000000 &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidMarketListing(data) {
+      return data.keys().hasAll(['id', 'sellerId', 'sellerName', 'sellerNationalId', 'category', 'saleType', 'title', 'description', 'price', 'minBidIncrement', 'currentBid', 'bids', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'sellerId', 'sellerName', 'sellerNationalId', 'category', 'saleType', 'title', 'description', 'imageUrl', 'price', 'minBidIncrement', 'currentBid', 'highestBidderId', 'highestBidderName', 'highestBidderNationalId', 'bids', 'endsAt', 'status', 'buyerId', 'buyerName', 'buyerNationalId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.sellerId) &&
+        isNonEmptyStr(data.sellerName, 120) &&
+        isNonEmptyStr(data.sellerNationalId, 24) &&
+        data.category in ['vehicle', 'property', 'rare'] &&
+        data.saleType in ['fixed', 'auction'] &&
+        isNonEmptyStr(data.title, 160) &&
+        isBoundedStr(data.description, 600) &&
+        (!('imageUrl' in data) || isBoundedStr(data.imageUrl, 120000)) &&
+        data.price is number && data.price >= 1 && data.price <= 100000000 &&
+        data.minBidIncrement is number && data.minBidIncrement >= 0 && data.minBidIncrement <= 10000000 &&
+        data.currentBid is number && data.currentBid >= 0 && data.currentBid <= 100000000 &&
+        (!('highestBidderId' in data) || isBoundedStr(data.highestBidderId, 64)) &&
+        (!('highestBidderName' in data) || isBoundedStr(data.highestBidderName, 120)) &&
+        (!('highestBidderNationalId' in data) || isBoundedStr(data.highestBidderNationalId, 24)) &&
+        data.bids is list && data.bids.size() <= 100 &&
+        (!('endsAt' in data) || isBoundedStr(data.endsAt, 64)) &&
+        data.status in ['active', 'sold', 'ended', 'cancelled'] &&
+        (!('buyerId' in data) || isBoundedStr(data.buyerId, 64)) &&
+        (!('buyerName' in data) || isBoundedStr(data.buyerName, 120)) &&
+        (!('buyerNationalId' in data) || isBoundedStr(data.buyerNationalId, 24)) &&
+        isNonEmptyStr(data.createdAt, 64) &&
+        isNonEmptyStr(data.updatedAt, 64);
+    }
+
+    function isValidCityBill(data) {
+      return data.keys().hasAll(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'issuerName', 'issuerAgency', 'category', 'reason', 'amount', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'issuerCitizenId', 'issuerName', 'issuerAgency', 'category', 'reason', 'amount', 'status', 'paidAt', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.citizenId) &&
+        isNonEmptyStr(data.citizenName, 120) &&
+        isNonEmptyStr(data.citizenNationalId, 24) &&
+        (!('issuerCitizenId' in data) || isBoundedStr(data.issuerCitizenId, 64)) &&
+        isNonEmptyStr(data.issuerName, 120) &&
+        data.issuerAgency in ['police', 'justice', 'health', 'admin', 'workshop', 'city'] &&
+        data.category in ['traffic', 'workshop', 'hospital', 'gov', 'other'] &&
+        isNonEmptyStr(data.reason, 400) &&
+        data.amount is number && data.amount >= 1 && data.amount <= 10000000 &&
+        data.status in ['unpaid', 'paid'] &&
+        (!('paidAt' in data) || isBoundedStr(data.paidAt, 64)) &&
+        isNonEmptyStr(data.createdAt, 64);
+    }
+
+    function isValidJobApplication(data) {
+      return data.keys().hasAll(['id', 'jobId', 'jobName', 'citizenId', 'citizenName', 'citizenNationalId', 'experience', 'status', 'sentViaWebhook', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'jobId', 'jobName', 'citizenId', 'citizenName', 'citizenNationalId', 'experience', 'discordTag', 'status', 'sentViaWebhook', 'adminNote', 'createdAt', 'reviewedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.jobId) &&
+        isNonEmptyStr(data.jobName, 120) &&
+        isValidId(data.citizenId) &&
+        isNonEmptyStr(data.citizenName, 120) &&
+        isNonEmptyStr(data.citizenNationalId, 24) &&
+        isNonEmptyStr(data.experience, 800) &&
+        (!('discordTag' in data) || isBoundedStr(data.discordTag, 80)) &&
+        data.status in ['pending', 'reviewed', 'accepted', 'rejected'] &&
+        data.sentViaWebhook is bool &&
+        (!('adminNote' in data) || isBoundedStr(data.adminNote, 300)) &&
+        isNonEmptyStr(data.createdAt, 64) &&
+        (!('reviewedAt' in data) || isBoundedStr(data.reviewedAt, 64));
+    }
+
+    function isValidRideRequest(data) {
+      return data.keys().hasAll(['id', 'passengerId', 'passengerName', 'passengerNationalId', 'pickupLocation', 'destination', 'suggestedPrice', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'passengerId', 'passengerName', 'passengerNationalId', 'pickupLocation', 'destination', 'notes', 'suggestedPrice', 'status', 'driverId', 'driverName', 'driverNationalId', 'paidAmount', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.passengerId) &&
+        isNonEmptyStr(data.passengerName, 120) &&
+        isNonEmptyStr(data.passengerNationalId, 24) &&
+        isNonEmptyStr(data.pickupLocation, 160) &&
+        isNonEmptyStr(data.destination, 160) &&
+        (!('notes' in data) || isBoundedStr(data.notes, 400)) &&
+        data.suggestedPrice is number && data.suggestedPrice >= 0 && data.suggestedPrice <= 10000000 &&
+        data.status in ['pending', 'accepted', 'en_route', 'in_progress', 'completed', 'cancelled'] &&
+        (!('driverId' in data) || isBoundedStr(data.driverId, 64)) &&
+        (!('driverName' in data) || isBoundedStr(data.driverName, 120)) &&
+        (!('driverNationalId' in data) || isBoundedStr(data.driverNationalId, 24)) &&
+        (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 10000000)) &&
+        isNonEmptyStr(data.createdAt, 64) &&
+        isNonEmptyStr(data.updatedAt, 64);
+    }
+
     match /test/{docId} {
       allow get: if docId == 'connection';
     }
@@ -850,7 +1036,7 @@ service cloud.firestore {
       allow update: if isValidId(jobId) && isValidJobDefinition(incoming()) &&
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sector', 'description', 'order']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'entityType', 'sector', 'entityIcon', 'cardColor', 'description', 'requirements', 'isOpen', 'discordChannelUrl', 'discordChannelId', 'discordGuildId', 'discordWebhookUrl', 'order']);
       allow delete: if isValidId(jobId);
     }
 
@@ -1291,6 +1477,112 @@ service cloud.firestore {
       allow list: if request.time != null;
       allow create: if isValidId(annId) && isValidMinistryAnnouncement(incoming()) && incoming().id == annId;
       allow delete: if isValidId(annId);
+    }
+
+    match /cryptoAssets/{assetId} {
+      allow get: if isValidId(assetId);
+      allow list: if request.time != null;
+      allow create: if isValidId(assetId) && isValidCryptoAsset(incoming()) && incoming().id == assetId;
+      allow update: if isValidId(assetId) && isValidCryptoAsset(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().symbol == existing().symbol &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['currentPrice', 'previousPrice', 'changePercent', 'marketStatus', 'rallyStreak', 'priceHistory', 'updatedAt']);
+      allow delete: if isValidId(assetId);
+    }
+
+    match /cryptoSettings/{settingId} {
+      allow get: if settingId == 'main';
+      allow create: if settingId == 'main' && isValidCryptoMarketSettings(incoming()) && incoming().id == 'main';
+      allow update: if settingId == 'main' && isValidCryptoMarketSettings(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['buySpreadPercent', 'sellSpreadPercent', 'buyFeePercent', 'sellTaxPercent', 'cooldownMinutes', 'maxInvestmentPerCoin', 'tradingEnabled', 'updatedAt']);
+    }
+
+    match /cryptoHoldings/{holdingId} {
+      allow get: if isValidId(holdingId);
+      allow list: if request.time != null;
+      allow create: if isValidId(holdingId) && isValidCryptoHolding(incoming()) && incoming().id == holdingId;
+      allow update: if isValidId(holdingId) && isValidCryptoHolding(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().citizenId == existing().citizenId &&
+        incoming().assetId == existing().assetId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'avgBuyPrice', 'totalInvestedAmount', 'totalCostWithFees', 'lastBuyAt', 'cooldownUntil', 'updatedAt']);
+      allow delete: if isValidId(holdingId);
+    }
+
+    match /cryptoNews/{newsId} {
+      allow get: if isValidId(newsId);
+      allow list: if request.time != null;
+      allow create: if isValidId(newsId) && isValidCryptoNewsItem(incoming()) && incoming().id == newsId;
+      allow delete: if isValidId(newsId);
+    }
+
+    match /cryptoTransactions/{txId} {
+      allow get: if isValidId(txId);
+      allow list: if request.time != null;
+      allow create: if isValidId(txId) && isValidCryptoTransaction(incoming()) && incoming().id == txId;
+      allow delete: if isValidId(txId);
+    }
+
+    match /marketListings/{listingId} {
+      allow get: if isValidId(listingId);
+      allow list: if request.time != null;
+      allow create: if isValidId(listingId) && isValidMarketListing(incoming()) && incoming().id == listingId;
+      allow update: if isValidId(listingId) && isValidMarketListing(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().sellerId == existing().sellerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['currentBid', 'highestBidderId', 'highestBidderName', 'highestBidderNationalId', 'bids', 'status', 'buyerId', 'buyerName', 'buyerNationalId', 'endsAt', 'updatedAt']);
+      allow delete: if isValidId(listingId);
+    }
+
+    match /cityBills/{billId} {
+      allow get: if isValidId(billId);
+      allow list: if request.time != null;
+      allow create: if isValidId(billId) && isValidCityBill(incoming()) && incoming().id == billId;
+      allow update: if isValidId(billId) && isValidCityBill(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().citizenId == existing().citizenId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paidAt']);
+      allow delete: if isValidId(billId);
+    }
+
+    match /jobApplications/{appId} {
+      allow get: if isValidId(appId);
+      allow list: if request.time != null;
+      allow create: if isValidId(appId) && isValidJobApplication(incoming()) && incoming().id == appId;
+      allow update: if isValidId(appId) && isValidJobApplication(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().citizenId == existing().citizenId &&
+        incoming().jobId == existing().jobId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedAt']);
+      allow delete: if isValidId(appId);
+    }
+
+    match /rideRequests/{rideId} {
+      allow get: if isValidId(rideId);
+      allow list: if request.time != null;
+      allow create: if isValidId(rideId) && isValidRideRequest(incoming()) && incoming().id == rideId;
+      allow update: if isValidId(rideId) && isValidRideRequest(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().passengerId == existing().passengerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'driverId', 'driverName', 'driverNationalId', 'paidAmount', 'updatedAt']);
+      allow delete: if isValidId(rideId);
+    }
+
+    match /taxiDriverApplications/{appId} {
+      allow get: if isValidId(appId);
+      allow list: if request.time != null;
+      allow create: if isValidId(appId) && isValidTaxiDriverApplication(incoming()) && incoming().id == appId;
+      allow update: if isValidId(appId) && isValidTaxiDriverApplication(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().citizenId == existing().citizenId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['citizenName', 'citizenNationalId', 'status', 'adminNote', 'reviewedBy', 'updatedAt', 'reviewedAt']);
+      allow delete: if isValidId(appId);
     }
   }
 }

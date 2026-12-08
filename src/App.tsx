@@ -4,7 +4,6 @@ import {
   Users,
   FileText,
   Siren,
-  Settings2,
   Search,
   LogOut,
   KeyRound,
@@ -29,7 +28,15 @@ import {
   CitizenAsset,
   CitizenPresence,
   CitizenStatus,
+  CityBill,
+  CityBillCategory,
   CriminalRecord,
+  CryptoAsset,
+  CryptoHolding,
+  CryptoMarketSettings,
+  CryptoNewsImpact,
+  CryptoNewsItem,
+  CryptoTransaction,
   DarkWebCategory,
   DarkWebComment,
   DarkWebIdentityMode,
@@ -53,9 +60,18 @@ import {
   HealthOfficer,
   HealthReport,
   InstallableAppId,
+  JobApplication,
+  JobApplicationStatus,
+  JobCardColor,
+  JobCardIcon,
   JobDefinition,
+  JobEntityType,
   JudgePermissions,
   MapPin,
+  MarketBidEntry,
+  MarketCategory,
+  MarketListing,
+  MarketSaleType,
   MAX_PROVINCES,
   MDTDatabase,
   MinistryAnnouncement,
@@ -72,9 +88,13 @@ import {
   Province,
   RecordStatus,
   RecordType,
+  RideRequest,
+  RideStatus,
   SocialComment,
   SocialProfile,
   SystemSettings,
+  TaxiDriverApplication,
+  TaxiDriverStatus,
   TikbookLiveBackdropId,
   TikbookLiveBan,
   TikbookLiveCharacterId,
@@ -101,9 +121,9 @@ import {
 } from './data/seedData';
 import {
   computeCitizenGeneralStatus,
-  copyTextToClipboard,
   exportHealthRosterToCSV,
   exportRosterToCSV,
+  formatCurrency,
   generateCitizenPassword,
   generateId,
   generateUniqueNationalId,
@@ -228,6 +248,30 @@ import {
   fsSendTikbookLiveGift,
   fsSetTikbookLiveBan,
   fsUpsertLiveViewer,
+  fsExecuteCryptoBuyTrade,
+  fsExecuteCryptoSellTrade,
+  fsSaveCryptoAssets,
+  fsUpdateCryptoMarketSettings,
+  fsCreateCryptoNews,
+  fsDeleteCryptoNews,
+  fsCreateMarketListing,
+  fsExecuteFixedMarketBuy,
+  fsPlaceMarketBid,
+  fsSettleAuctionListing,
+  fsDeleteMarketListing,
+  fsCreateCityBill,
+  fsPayCityBill,
+  fsPayCitationRecord,
+  fsDeleteCityBill,
+  fsCreateJobApplication,
+  fsUpdateJobApplicationStatus,
+  fsDeleteJobApplication,
+  fsCreateRideRequest,
+  fsUpdateRideStatus,
+  fsCompleteRideWithPayment,
+  fsSubmitTaxiDriverApplication,
+  fsUpdateTaxiDriverApplicationStatus,
+  fsDeleteTaxiDriverApplication,
   ProvinceDoc,
   subscribeToMdtDatabase,
 } from './services/mdtFirestore';
@@ -243,7 +287,6 @@ import { HealthRosterView } from './components/HealthRosterView';
 import { IncomingReportsView } from './components/IncomingReportsView';
 import { HealthReportsView } from './components/HealthReportsView';
 import { MinistryAnnouncementsView } from './components/MinistryAnnouncementsView';
-import { AdminPanelView } from './components/AdminPanelView';
 import { LiveSupportLedgerView } from './components/LiveSupportLedgerView';
 import { CitizenProfileModal } from './components/CitizenProfileModal';
 import { CommandPinModal } from './components/CommandPinModal';
@@ -263,7 +306,14 @@ import { PhoneTaghreedaApp } from './components/phone/PhoneTaghreedaApp';
 import { PhoneTikbookApp } from './components/phone/PhoneTikbookApp';
 import { TIKBOOK_LIVE_GIFTS } from './components/phone/TikbookLiveStage';
 import { PhoneGangTabletApp } from './components/phone/PhoneGangTabletApp';
+import { PhoneAdminApp } from './components/phone/PhoneAdminApp';
 import { PhoneMapsApp } from './components/phone/PhoneMapsApp';
+import { PhoneInvestmentsApp } from './components/phone/PhoneInvestmentsApp';
+import { PhoneMarketApp } from './components/phone/PhoneMarketApp';
+import { PhoneBillsApp } from './components/phone/PhoneBillsApp';
+import { PhoneJobsCenterApp } from './components/phone/PhoneJobsCenterApp';
+import { PhoneRidesApp } from './components/phone/PhoneRidesApp';
+import { PhoneTaxiDriverApp } from './components/phone/PhoneTaxiDriverApp';
 import { getCitizenStatusStyle } from './utils/statusStyles';
 import { PHONE_WALLPAPERS } from './utils/phoneThemes';
 
@@ -321,6 +371,11 @@ export default function App() {
     annIds: Set<string>;
     gangAnnIds: Set<string>;
     repStatusMap: Map<string, string>;
+    cityBillIds: Set<string>;
+    jobAppStatusMap: Map<string, string>;
+    rideStatusMap: Map<string, string>;
+    taxiDriverStatusMap: Map<string, string>;
+    marketBidderMap: Map<string, string>;
   } | null>(null);
   const [gangTabletSupervisorLaunch, setGangTabletSupervisorLaunch] = useState(false);
   const [initialTikbookVideoId, setInitialTikbookVideoId] = useState<string | null>(null);
@@ -555,9 +610,13 @@ export default function App() {
     };
   }, [isCloudReady, deviceMode, phoneSession?.kind, currentPhoneCitizen?.id]);
 
-  // If logged-in MDT user is deleted or deactivated remotely, sign out gracefully
+  // If logged-in MDT user is deleted, deactivated, or is an admin account, sign out of MDT gracefully
   useEffect(() => {
-    if (isCloudReady && currentUserId && (!currentUser || !currentUser.active)) {
+    if (
+      isCloudReady &&
+      currentUserId &&
+      (!currentUser || !currentUser.active || currentUser.agency === 'admin')
+    ) {
       setCurrentUserId(null);
       setCommandMode(false);
       setHealthCommandMode(false);
@@ -649,6 +708,15 @@ export default function App() {
     const curAnnIds = new Set(db.ministryAnnouncements.map((a) => a.id));
     const curGangAnnIds = new Set(db.gangAnnouncements.map((a) => a.id));
     const curRepStatusMap = new Map(db.emergencyReports.map((r) => [r.id, r.status]));
+    const curCityBillIds = new Set(db.cityBills.map((b) => b.id));
+    const curJobAppStatusMap = new Map(db.jobApplications.map((a) => [a.id, a.status]));
+    const curRideStatusMap = new Map(db.rideRequests.map((r) => [r.id, r.status]));
+    const curTaxiDriverStatusMap = new Map(
+      db.taxiDriverApplications.map((a) => [a.id, a.status])
+    );
+    const curMarketBidderMap = new Map(
+      db.marketListings.map((l) => [l.id, l.highestBidderId ?? ''])
+    );
 
     if (notificationsHydratedRef.current !== sessionKey || !prevNotifSnapshotRef.current) {
       notificationsHydratedRef.current = sessionKey;
@@ -660,6 +728,11 @@ export default function App() {
         annIds: curAnnIds,
         gangAnnIds: curGangAnnIds,
         repStatusMap: curRepStatusMap,
+        cityBillIds: curCityBillIds,
+        jobAppStatusMap: curJobAppStatusMap,
+        rideStatusMap: curRideStatusMap,
+        taxiDriverStatusMap: curTaxiDriverStatusMap,
+        marketBidderMap: curMarketBidderMap,
       };
       return;
     }
@@ -731,6 +804,100 @@ export default function App() {
           });
         }
       }
+
+      for (const bill of db.cityBills) {
+        if (!prev.cityBillIds.has(bill.id) && bill.citizenId === myCitId && bill.status === 'unpaid') {
+          pushPhoneNotification({
+            appId: 'bills',
+            title: isEn
+              ? `New Bill: $${bill.amount.toLocaleString('en-US')}`
+              : `فاتورة جديدة: $${bill.amount.toLocaleString('en-US')}`,
+            body: `${bill.issuerName} — ${bill.reason}`,
+            accent: 'rose',
+          });
+        }
+      }
+
+      for (const app of db.jobApplications) {
+        if (app.citizenId === myCitId) {
+          const oldSt = prev.jobAppStatusMap.get(app.id);
+          if (oldSt && oldSt !== app.status && (app.status === 'accepted' || app.status === 'rejected')) {
+            pushPhoneNotification({
+              appId: 'jobs_center',
+              title: isEn
+                ? `Job Application ${app.status === 'accepted' ? 'Accepted' : 'Rejected'}`
+                : `تم ${app.status === 'accepted' ? 'قبول' : 'رفض'} طلب التوظيف`,
+              body: `${app.jobName}${app.adminNote ? ` — ${app.adminNote}` : ''}`,
+              accent: app.status === 'accepted' ? 'emerald' : 'rose',
+            });
+          }
+        }
+      }
+
+      for (const ride of db.rideRequests) {
+        if (ride.passengerId === myCitId || ride.driverId === myCitId) {
+          const oldSt = prev.rideStatusMap.get(ride.id);
+          if (oldSt && oldSt !== ride.status) {
+            pushPhoneNotification({
+              appId: ride.driverId === myCitId && ride.passengerId !== myCitId ? 'taxi_driver' : 'rides',
+              title: isEn ? 'Ride Status Updated' : 'تحديث حالة رحلة التوصيل',
+              body: `${ride.pickupLocation} ← ${ride.destination} (${ride.status})`,
+              accent: 'amber',
+            });
+          }
+        }
+      }
+
+      for (const tdApp of db.taxiDriverApplications) {
+        if (tdApp.citizenId === myCitId) {
+          const oldTdSt = prev.taxiDriverStatusMap.get(tdApp.id);
+          if (oldTdSt && oldTdSt !== tdApp.status) {
+            if (tdApp.status === 'approved') {
+              pushPhoneNotification({
+                appId: 'taxi_driver',
+                title: isEn ? 'Taxi Driver Approved' : 'تم اعتمادك كسائق تاكسي!',
+                body: isEn
+                  ? 'You can now open Taxi Drivers app and accept fares.'
+                  : 'يمكنك الآن فتح تطبيق سائقي التاكسي وقبول طلبات الركاب.',
+                accent: 'emerald',
+              });
+            } else if (tdApp.status === 'rejected' || tdApp.status === 'revoked') {
+              pushPhoneNotification({
+                appId: 'taxi_driver',
+                title: isEn
+                  ? tdApp.status === 'revoked'
+                    ? 'Driver Access Revoked'
+                    : 'Driver Application Rejected'
+                  : tdApp.status === 'revoked'
+                    ? 'تم سحب صلاحية سائق التاكسي'
+                    : 'تم رفض طلب الانضمام كسائق',
+                body: tdApp.adminNote || (isEn ? 'Contact city administration for details.' : 'راجع تطبيق سائقي التاكسي للتفاصيل.'),
+                accent: 'rose',
+              });
+            }
+          }
+        }
+      }
+
+      for (const listing of db.marketListings) {
+        const prevTop = prev.marketBidderMap.get(listing.id);
+        const curTop = listing.highestBidderId ?? '';
+        if (
+          listing.status === 'active' &&
+          prevTop === myCitId &&
+          curTop !== myCitId &&
+          curTop !== ''
+        ) {
+          pushPhoneNotification({
+            appId: 'market',
+            title: isEn ? `Outbid on ${listing.title}` : `تمت المزايدة عليك في ${listing.title}`,
+            body: isEn
+              ? `New highest bid: $${listing.currentBid.toLocaleString('en-US')}`
+              : `تم رد عربونك · أعلى مزايدة الآن $${listing.currentBid.toLocaleString('en-US')}`,
+            accent: 'amber',
+          });
+        }
+      }
     }
 
     for (const st of db.tikbookLiveStreams) {
@@ -776,6 +943,11 @@ export default function App() {
       annIds: curAnnIds,
       gangAnnIds: curGangAnnIds,
       repStatusMap: curRepStatusMap,
+      cityBillIds: curCityBillIds,
+      jobAppStatusMap: curJobAppStatusMap,
+      rideStatusMap: curRideStatusMap,
+      taxiDriverStatusMap: curTaxiDriverStatusMap,
+      marketBidderMap: curMarketBidderMap,
     };
   }, [
     isCloudReady,
@@ -791,6 +963,11 @@ export default function App() {
     db.gangAnnouncements,
     db.gangMembers,
     db.emergencyReports,
+    db.cityBills,
+    db.jobApplications,
+    db.rideRequests,
+    db.taxiDriverApplications,
+    db.marketListings,
     db.policeRoster,
     db.healthRoster,
     db.accounts,
@@ -831,36 +1008,38 @@ export default function App() {
     );
   }, [currentUser, db.judgeRanks]);
 
-  // Derived capability flags
-  const isAdmin = currentUser?.agency === 'admin';
+  // Derived capability flags (MDT strictly serves Police, Justice, and Health — never Admin)
   const isPolice = currentUser?.agency === 'police';
   const isJustice = currentUser?.agency === 'justice';
   const isHealth = currentUser?.agency === 'health';
 
   const canManageCitizens =
-    isAdmin ||
     Boolean(currentUser?.canManageCitizens) ||
     (isJustice &&
       (judgePerms.manageCitizens ||
         Boolean(db.settings.citizenCreateAgencies?.includes('justice')))) ||
     (isPolice && Boolean(db.settings.citizenCreateAgencies?.includes('police'))) ||
     (isHealth && Boolean(db.settings.citizenCreateAgencies?.includes('health')));
-  const canManageAssets = isAdmin || isJustice;
-  const canIssueCitations = isAdmin || isPolice || (isJustice && judgePerms.manageVerdicts);
-  const canManageVerdicts = isAdmin || (isJustice && judgePerms.manageVerdicts);
-  const canManageWarrants = isAdmin || (isJustice && judgePerms.manageWarrants);
-  const canIssuePoliceWarrant = isAdmin || isPolice;
-  const canDeleteRecords = isAdmin || (isJustice && judgePerms.deleteRecords);
-  const canManageRoster = isAdmin || (isPolice && commandMode);
-  const canManageHealthRoster = isAdmin || (isHealth && healthCommandMode);
-  const canManageHealthReports = isAdmin || isHealth;
+  const canManageAssets = isJustice;
+  const canIssueCitations = isPolice || (isJustice && judgePerms.manageVerdicts);
+  const canManageVerdicts = isJustice && judgePerms.manageVerdicts;
+  const canManageWarrants = isJustice && judgePerms.manageWarrants;
+  const canIssuePoliceWarrant = isPolice;
+  const canDeleteRecords = isJustice && judgePerms.deleteRecords;
+  const canManageRoster = isPolice && commandMode;
+  const canManageHealthRoster = isHealth && healthCommandMode;
+  const canManageHealthReports = isHealth;
 
   const makeLog = (
     action: string,
     details: string,
     actor?: UserAccount | null
   ): OperationLog => {
-    const logActor = actor ?? currentUser;
+    const fallbackActor =
+      deviceMode === 'phone' && phoneSession?.kind === 'admin'
+        ? phoneAdminAccount ?? currentUser
+        : currentUser;
+    const logActor = actor ?? fallbackActor;
     return {
       id: generateId('log'),
       action,
@@ -904,7 +1083,6 @@ export default function App() {
     }
     setPhoneSession({ kind: 'admin', accountId: account.id });
     setIsPhoneLocked(false);
-    setCurrentUserId(account.id);
     setActivePhoneApp('home');
     addToast('success', `أهلاً بك، ${account.fullName}`);
     return null;
@@ -1011,6 +1189,12 @@ export default function App() {
       taghreeda: 'تغريدة',
       tikbook: 'التيك بوك',
       gang_tablet: 'تابلت العصابات',
+      investments: 'الاستثمار',
+      market: 'السوق والمزادات',
+      bills: 'الفواتير والغرامات',
+      jobs_center: 'مركز التوظيف',
+      rides: 'طلب التاكسي',
+      taxi_driver: 'سائقي التاكسي',
     };
     addToast('success', `تم تحميل وتثبيت تطبيق ${labelMap[appId]} في هاتفك!`);
   };
@@ -1494,8 +1678,7 @@ export default function App() {
     profileId: string,
     verified: boolean
   ) => {
-    const isAdminActor = isAdmin || phoneSession?.kind === 'admin';
-    if (!isAdminActor) return;
+    if (phoneSession?.kind !== 'admin') return;
     const col = platform === 'taghreeda' ? 'taghreedaProfiles' : 'tikbookProfiles';
     const profiles =
       platform === 'taghreeda' ? db.taghreedaProfiles : db.tikbookProfiles;
@@ -1503,7 +1686,7 @@ export default function App() {
     const log = makeLog(
       verified ? 'توثيق حساب اجتماعي' : 'إلغاء توثيق حساب اجتماعي',
       `${platform === 'taghreeda' ? 'تغريدة' : 'التيك بوك'}: @${target?.username ?? profileId}`,
-      phoneAdminAccount ?? currentUser
+      phoneAdminAccount
     );
     runCloudOp(
       fsSetSocialVerified(col, profileId, verified, log),
@@ -1810,15 +1993,14 @@ export default function App() {
   };
 
   const handleAdminStopLiveStream = (streamId: string) => {
-    const isAdminActor = isAdmin || phoneSession?.kind === 'admin';
-    if (!isAdminActor) return;
+    if (phoneSession?.kind !== 'admin') return;
     const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
     if (!stream || stream.status === 'ended') return;
     const nowIso = new Date().toISOString();
     const sysMsg: TikbookLiveMessage = {
       id: generateId('lmsg'),
       streamId,
-      senderOwnerId: (phoneAdminAccount ?? currentUser)?.id ?? 'acc-admin',
+      senderOwnerId: phoneAdminAccount?.id ?? 'acc-admin',
       senderName: 'إدارة النظام',
       senderNationalId: 'ADMIN',
       kind: 'system',
@@ -1828,7 +2010,7 @@ export default function App() {
     const log = makeLog(
       'إيقاف بث تيك بوك إدارياً',
       `${stream.title} — المذيع: ${stream.broadcasterName} (#${stream.broadcasterNationalId})`,
-      phoneAdminAccount ?? currentUser
+      phoneAdminAccount
     );
     runCloudOp(
       fsEndTikbookLiveStream(streamId, 'admin_stopped', nowIso, sysMsg, log),
@@ -1846,8 +2028,8 @@ export default function App() {
     },
     banActive: boolean
   ) => {
-    if (!isAdmin && phoneSession?.kind !== 'admin') return;
-    const actor = currentUser ?? phoneAdminAccount;
+    if (phoneSession?.kind !== 'admin') return;
+    const actor = phoneAdminAccount;
     const ban: TikbookLiveBan = {
       id: payload.ownerId,
       ownerId: payload.ownerId,
@@ -1875,10 +2057,7 @@ export default function App() {
   };
 
   const handleOpenMdtTablet = () => {
-    if (phoneSession?.kind === 'admin' && phoneAdminAccount) {
-      setCurrentUserId(phoneAdminAccount.id);
-      setActiveTab('admin');
-    } else if (currentUser?.agency === 'health') {
+    if (currentUser?.agency === 'health') {
       setActiveTab('dashboard');
     }
     setDeviceMode('tablet');
@@ -2045,6 +2224,9 @@ export default function App() {
   };
 
   const handleAdminUpdateCitizenPin = (citizenId: string, newPin: string): string | null => {
+    if (phoneSession?.kind !== 'admin') {
+      return 'تعديل رمز قفل الهاتف متاح حصراً للمسؤول العام.';
+    }
     const target = db.citizens.find((c) => c.id === citizenId);
     if (!target) return 'المواطن غير موجود.';
     const clean = newPin.trim();
@@ -2053,7 +2235,8 @@ export default function App() {
     }
     const log = makeLog(
       'تعديل رمز قفل هاتف مواطن (PIN)',
-      `${getCitizenFullName(target)} (${target.nationalId})`
+      `${getCitizenFullName(target)} (${target.nationalId})`,
+      phoneAdminAccount
     );
     runCloudOp(
       fsUpdateCitizen(citizenId, { phonePin: clean, phoneSetupCompleted: true }, log),
@@ -2918,8 +3101,8 @@ export default function App() {
       accountName: acc.name,
       direction: 'admin_adjust',
       amount,
-      actorCitizenId: currentUser?.id ?? 'acc-admin',
-      actorName: currentUser?.fullName ?? 'المسؤول العام',
+      actorCitizenId: phoneAdminAccount?.id ?? currentUser?.id ?? 'acc-admin',
+      actorName: phoneAdminAccount?.fullName ?? currentUser?.fullName ?? 'المسؤول العام',
       actorNationalId: 'ADMIN',
       reason:
         reason.trim() ||
@@ -3133,28 +3316,7 @@ export default function App() {
     const cleanId = identifier.trim();
 
     if (agency === 'admin') {
-      const account = db.accounts.find(
-        (a) => a.agency === 'admin' && a.username.toLowerCase() === cleanId.toLowerCase()
-      );
-      if (!account) {
-        return 'بيانات دخول المسؤول غير صحيحة.';
-      }
-      if (account.password !== password) {
-        return 'كلمة مرور المسؤول غير صحيحة.';
-      }
-      if (!account.active) {
-        return 'تم تعطيل هذا الحساب من قبل المسؤول العام.';
-      }
-      setCurrentUserId(account.id);
-      setCommandMode(false);
-      setHealthCommandMode(false);
-      setActiveTab('admin');
-      runCloudOp(
-        fsAppendLog(makeLog('تسجيل دخول MDT', `دخول ${account.fullName} إلى بوابة ${agency}`, account)),
-        'تعذر تسجيل عملية الدخول في السجل السحابي.'
-      );
-      addToast('success', `أهلاً بك، ${account.fullName}`);
-      return null;
+      return 'دخول المسؤول العام متاح حصراً عبر تطبيق الإدارة في الهاتف، وليس من جهاز MDT.';
     }
 
     const citizen = db.citizens.find((c) => c.nationalId === cleanId);
@@ -3373,20 +3535,23 @@ export default function App() {
     name: string;
     notes: string;
   }) => {
-    if (!currentUser) return;
+    const actor =
+      currentUser ?? (phoneSession?.kind === 'admin' ? phoneAdminAccount : null);
+    if (!actor) return;
     const newAsset: CitizenAsset = {
       id: generateId('ast'),
       citizenId: payload.citizenId,
       type: payload.type,
       name: payload.name,
       notes: payload.notes,
-      addedBy: currentUser.fullName,
+      addedBy: actor.fullName,
       addedAt: new Date().toISOString(),
     };
     const citizen = db.citizens.find((c) => c.id === payload.citizenId);
     const log = makeLog(
       'إضافة ممتلك لمواطن',
-      `${getCitizenFullName(citizen)} — ${payload.type}: ${payload.name}`
+      `${getCitizenFullName(citizen)} — ${payload.type}: ${payload.name}`,
+      actor
     );
     runCloudOp(fsAddAsset(newAsset, log), 'تعذر إضافة الممتلك إلى السحابة.');
     addToast('success', 'تمت إضافة الممتلك إلى ملف المواطن.');
@@ -3420,7 +3585,11 @@ export default function App() {
     jailMonths: number;
     status: RecordStatus;
   }) => {
-    if (!currentUser) return;
+    const actor =
+      currentUser ?? (phoneSession?.kind === 'admin' ? phoneAdminAccount : null);
+    if (!actor) return;
+    const rankLabel =
+      actor.agency === 'admin' ? 'المسؤول العام للنظام' : currentRankName;
     const newRec: CriminalRecord = {
       id: generateId('rec'),
       citizenId: payload.citizenId,
@@ -3429,9 +3598,9 @@ export default function App() {
       fineAmount: payload.fineAmount,
       jailMonths: payload.jailMonths,
       status: payload.status,
-      issuerName: currentUser.fullName,
-      issuerRank: currentRankName,
-      issuerAgency: currentUser.agency,
+      issuerName: actor.fullName,
+      issuerRank: rankLabel,
+      issuerAgency: actor.agency,
       createdAt: new Date().toISOString(),
     };
     const nextRecords = [newRec, ...db.records];
@@ -3439,7 +3608,8 @@ export default function App() {
     const cit = db.citizens.find((c) => c.id === payload.citizenId);
     const log = makeLog(
       payload.type === 'verdict' ? 'إصدار حكم قضائي' : 'تسجيل مخالفة',
-      `${getCitizenFullName(cit)} — ${payload.charge}`
+      `${getCitizenFullName(cit)} — ${payload.charge}`,
+      actor
     );
     runCloudOp(
       fsCreateRecordWithStatus(newRec, payload.citizenId, generalStatus, log),
@@ -3485,7 +3655,11 @@ export default function App() {
     severity: WarrantSeverity;
     requestingAgency: WarrantAgency;
   }) => {
-    if (!currentUser) return;
+    const actor =
+      currentUser ?? (phoneSession?.kind === 'admin' ? phoneAdminAccount : null);
+    if (!actor) return;
+    const rankLabel =
+      actor.agency === 'admin' ? 'المسؤول العام للنظام' : currentRankName;
     const newWarrant: Warrant = {
       id: generateId('war'),
       citizenId: payload.citizenId,
@@ -3493,8 +3667,8 @@ export default function App() {
       severity: payload.severity,
       requestingAgency: payload.requestingAgency,
       status: 'نشط',
-      issuerName: currentUser.fullName,
-      issuerRank: currentRankName,
+      issuerName: actor.fullName,
+      issuerRank: rankLabel,
       createdAt: new Date().toISOString(),
     };
     const nextWarrants = [newWarrant, ...db.warrants];
@@ -3502,7 +3676,8 @@ export default function App() {
     const cit = db.citizens.find((c) => c.id === payload.citizenId);
     const log = makeLog(
       'إصدار تعميم مطلوب',
-      `${getCitizenFullName(cit)} (${payload.requestingAgency} - ${payload.severity})`
+      `${getCitizenFullName(cit)} (${payload.requestingAgency} - ${payload.severity})`,
+      actor
     );
     runCloudOp(
       fsCreateWarrantWithStatus(newWarrant, payload.citizenId, generalStatus, log),
@@ -3512,10 +3687,12 @@ export default function App() {
   };
 
   const handleUpdateWarrantStatus = (warrantId: string, status: WarrantStatus) => {
-    if (!currentUser) return;
+    const actor =
+      currentUser ?? (phoneSession?.kind === 'admin' ? phoneAdminAccount : null);
+    if (!actor) return;
     const target = db.warrants.find((w) => w.id === warrantId);
     const resolvedAt = new Date().toISOString();
-    const resolvedBy = currentUser.fullName;
+    const resolvedBy = actor.fullName;
     const nextWarrants = db.warrants.map((w) =>
       w.id === warrantId ? { ...w, status, resolvedAt, resolvedBy } : w
     );
@@ -3525,7 +3702,8 @@ export default function App() {
     const cit = target ? db.citizens.find((c) => c.id === target.citizenId) : null;
     const log = makeLog(
       `تحديث مذكرة مطلوب (${status})`,
-      `${getCitizenFullName(cit)} — بواسطة ${currentUser.fullName}`
+      `${getCitizenFullName(cit)} — بواسطة ${actor.fullName}`,
+      actor
     );
     runCloudOp(
       fsUpdateWarrantStatus(
@@ -3551,7 +3729,9 @@ export default function App() {
     treatment: string;
     notes: string;
   }): string | null => {
-    if (!currentUser) return 'يجب تسجيل الدخول أولاً.';
+    const actor =
+      currentUser ?? (phoneSession?.kind === 'admin' ? phoneAdminAccount : null);
+    if (!actor) return 'يجب تسجيل الدخول أولاً.';
     const citizen = db.citizens.find((c) => c.id === payload.citizenId);
     if (!citizen) return 'المواطن غير موجود.';
     if (!payload.diagnosis.trim() || !payload.treatment.trim()) {
@@ -3565,14 +3745,15 @@ export default function App() {
       reportType: payload.reportType.trim() || 'فحص سريري',
       diagnosis: payload.diagnosis.trim(),
       treatment: payload.treatment.trim(),
-      doctorName: currentUser.fullName,
-      doctorRank: currentRankName,
+      doctorName: actor.fullName,
+      doctorRank: actor.agency === 'admin' ? 'المسؤول العام للنظام' : currentRankName,
       notes: payload.notes.trim(),
       createdAt: new Date().toISOString(),
     };
     const log = makeLog(
       'إصدار تقرير صحي',
-      `${getCitizenFullName(citizen)} (${citizen.nationalId}) — ${report.reportType}`
+      `${getCitizenFullName(citizen)} (${citizen.nationalId}) — ${report.reportType}`,
+      actor
     );
     runCloudOp(fsCreateHealthReport(report, log), 'تعذر حفظ التقرير الصحي في السحابة.');
     addToast('success', 'تم تسجيل التقرير الصحي في ملف المواطن.');
@@ -4429,6 +4610,15 @@ export default function App() {
       darkWebReactionIds: db.darkWebReactions.map((r) => r.id),
       entityAccountIds: db.entityAccounts.map((a) => a.id),
       entityTransactionIds: db.entityTransactions.map((tx) => tx.id),
+      cryptoAssetIds: db.cryptoAssets.map((a) => a.id),
+      cryptoHoldingIds: db.cryptoHoldings.map((h) => h.id),
+      cryptoNewsIds: db.cryptoNews.map((n) => n.id),
+      cryptoTransactionIds: db.cryptoTransactions.map((tx) => tx.id),
+      marketListingIds: db.marketListings.map((l) => l.id),
+      cityBillIds: db.cityBills.map((b) => b.id),
+      jobApplicationIds: db.jobApplications.map((a) => a.id),
+      rideRequestIds: db.rideRequests.map((r) => r.id),
+      taxiDriverApplicationIds: db.taxiDriverApplications.map((a) => a.id),
       adminAccountId: adminAcc?.id ?? 'acc-admin',
     };
   };
@@ -4511,6 +4701,25 @@ export default function App() {
         darkWebReactions: Array.isArray(parsed.darkWebReactions) ? parsed.darkWebReactions : [],
         entityAccounts: Array.isArray(parsed.entityAccounts) ? parsed.entityAccounts : [],
         entityTransactions: Array.isArray(parsed.entityTransactions) ? parsed.entityTransactions : [],
+        cryptoAssets:
+          Array.isArray(parsed.cryptoAssets) && parsed.cryptoAssets.length > 0
+            ? parsed.cryptoAssets
+            : INITIAL_SEED_DATA.cryptoAssets,
+        cryptoSettings: parsed.cryptoSettings ?? INITIAL_SEED_DATA.cryptoSettings,
+        cryptoHoldings: Array.isArray(parsed.cryptoHoldings) ? parsed.cryptoHoldings : [],
+        cryptoNews: Array.isArray(parsed.cryptoNews)
+          ? parsed.cryptoNews
+          : INITIAL_SEED_DATA.cryptoNews,
+        cryptoTransactions: Array.isArray(parsed.cryptoTransactions)
+          ? parsed.cryptoTransactions
+          : [],
+        marketListings: Array.isArray(parsed.marketListings) ? parsed.marketListings : [],
+        cityBills: Array.isArray(parsed.cityBills) ? parsed.cityBills : [],
+        jobApplications: Array.isArray(parsed.jobApplications) ? parsed.jobApplications : [],
+        rideRequests: Array.isArray(parsed.rideRequests) ? parsed.rideRequests : [],
+        taxiDriverApplications: Array.isArray(parsed.taxiDriverApplications)
+          ? parsed.taxiDriverApplications
+          : [],
       };
       runCloudOp(
         fsReplaceEntireDatabase(nextDb, buildExistingIdsSnapshot()),
@@ -4756,45 +4965,76 @@ export default function App() {
     addToast('warning', 'تم حذف الحساب.');
   };
 
-  // Jobs CRUD (Admin Only)
+  // Jobs & Entities CRUD (Admin Only)
   const handleAddJob = (payload: {
     name: string;
     sector: string;
     description: string;
+    entityType?: JobEntityType;
+    entityIcon?: JobCardIcon;
+    cardColor?: JobCardColor;
+    discordChannelUrl?: string;
+    requirements?: string;
+    isOpen?: boolean;
+    discordGuildId?: string;
+    discordChannelId?: string;
+    discordWebhookUrl?: string;
   }): string | null => {
-    if (!isAdmin) return 'إدارة الوظائف متاحة حصراً للمسؤول العام.';
+    if (phoneSession?.kind !== 'admin') return 'إدارة الوظائف والجهات متاحة حصراً للمسؤول العام.';
     const cleanName = payload.name.trim();
-    if (!cleanName) return 'يرجى إدخال مسمى الوظيفة.';
+    if (!cleanName) return 'يرجى إدخال مسمى الجهة أو الوظيفة.';
     if (cleanName === DEFAULT_JOB_TITLE) {
       return 'هذا المسمى محفوظ للخيار الافتراضي في النظام.';
     }
     if (db.jobs.some((j) => j.name.trim().toLowerCase() === cleanName.toLowerCase())) {
-      return 'هذه الوظيفة موجودة بالفعل في القائمة المعتمدة.';
+      return 'هذه الجهة أو الوظيفة موجودة بالفعل في القائمة المعتمدة.';
     }
     const maxOrder = db.jobs.reduce((m, j) => Math.max(m, j.order), 0);
     const newJob: JobDefinition = {
       id: generateId('job'),
       name: cleanName,
+      entityType: payload.entityType ?? 'job',
       sector: payload.sector.trim(),
+      entityIcon: payload.entityIcon ?? 'briefcase',
+      cardColor: payload.cardColor ?? 'indigo',
       description: payload.description.trim(),
+      discordChannelUrl: payload.discordChannelUrl?.trim() ?? '',
+      requirements: payload.requirements?.trim() ?? '',
+      isOpen: payload.isOpen ?? true,
+      discordGuildId: payload.discordGuildId?.trim() ?? '',
+      discordChannelId: payload.discordChannelId?.trim() ?? '',
+      discordWebhookUrl: payload.discordWebhookUrl?.trim() ?? '',
       order: maxOrder + 1,
       createdAt: new Date().toISOString(),
     };
-    const log = makeLog('إضافة وظيفة جديدة', `${newJob.name}${newJob.sector ? ` (${newJob.sector})` : ''}`);
-    runCloudOp(fsCreateJob(newJob, log), 'تعذر حفظ الوظيفة الجديدة في السحابة.');
-    addToast('success', `تمت إضافة وظيفة: ${newJob.name}`);
+    const log = makeLog('إضافة وظيفة أو جهة جديدة', `${newJob.name}${newJob.sector ? ` (${newJob.sector})` : ''}`);
+    runCloudOp(fsCreateJob(newJob, log), 'تعذر حفظ الجهة الجديدة في السحابة.');
+    addToast('success', `تمت إضافة: ${newJob.name}`);
     return null;
   };
 
   const handleUpdateJob = (
     jobId: string,
-    payload: { name: string; sector: string; description: string }
+    payload: {
+      name: string;
+      sector: string;
+      description: string;
+      entityType?: JobEntityType;
+      entityIcon?: JobCardIcon;
+      cardColor?: JobCardColor;
+      discordChannelUrl?: string;
+      requirements?: string;
+      isOpen?: boolean;
+      discordGuildId?: string;
+      discordChannelId?: string;
+      discordWebhookUrl?: string;
+    }
   ): string | null => {
-    if (!isAdmin) return 'إدارة الوظائف متاحة حصراً للمسؤول العام.';
+    if (phoneSession?.kind !== 'admin') return 'إدارة الوظائف والجهات متاحة حصراً للمسؤول العام.';
     const existing = db.jobs.find((j) => j.id === jobId);
-    if (!existing) return 'الوظيفة غير موجودة.';
+    if (!existing) return 'الجهة أو الوظيفة غير موجودة.';
     const cleanName = payload.name.trim();
-    if (!cleanName) return 'يرجى إدخال مسمى الوظيفة.';
+    if (!cleanName) return 'يرجى إدخال مسمى الجهة أو الوظيفة.';
     if (cleanName === DEFAULT_JOB_TITLE) {
       return 'هذا المسمى محفوظ للخيار الافتراضي في النظام.';
     }
@@ -4803,7 +5043,7 @@ export default function App() {
         (j) => j.id !== jobId && j.name.trim().toLowerCase() === cleanName.toLowerCase()
       )
     ) {
-      return 'توجد وظيفة أخرى بنفس الاسم.';
+      return 'توجد جهة أو وظيفة أخرى بنفس الاسم.';
     }
     const affectedCitizenIds = db.citizens
       .filter((c) => c.jobId === jobId)
@@ -4811,23 +5051,38 @@ export default function App() {
     const updatedJob: JobDefinition = {
       ...existing,
       name: cleanName,
+      entityType: payload.entityType ?? existing.entityType ?? 'job',
       sector: payload.sector.trim(),
+      entityIcon: payload.entityIcon ?? existing.entityIcon ?? 'briefcase',
+      cardColor: payload.cardColor ?? existing.cardColor ?? 'indigo',
       description: payload.description.trim(),
+      discordChannelUrl:
+        payload.discordChannelUrl !== undefined
+          ? payload.discordChannelUrl.trim()
+          : existing.discordChannelUrl ?? '',
+      requirements: payload.requirements !== undefined ? payload.requirements.trim() : existing.requirements ?? '',
+      isOpen: payload.isOpen !== undefined ? payload.isOpen : existing.isOpen ?? true,
+      discordGuildId:
+        payload.discordGuildId !== undefined ? payload.discordGuildId.trim() : existing.discordGuildId ?? '',
+      discordChannelId:
+        payload.discordChannelId !== undefined ? payload.discordChannelId.trim() : existing.discordChannelId ?? '',
+      discordWebhookUrl:
+        payload.discordWebhookUrl !== undefined ? payload.discordWebhookUrl.trim() : existing.discordWebhookUrl ?? '',
     };
     const log = makeLog(
-      'تعديل وظيفة معتمدة',
+      'تعديل جهة أو وظيفة',
       `${existing.name} ← ${cleanName} (تحديث ${affectedCitizenIds.length} مواطن)`
     );
     runCloudOp(
       fsUpdateJobWithCitizenSync(updatedJob, affectedCitizenIds, log),
-      'تعذر تحديث الوظيفة في السحابة.'
+      'تعذر تحديث البيانات في السحابة.'
     );
-    addToast('success', `تم تحديث الوظيفة: ${cleanName}`);
+    addToast('success', `تم تحديث: ${cleanName}`);
     return null;
   };
 
   const handleDeleteJob = (jobId: string) => {
-    if (!isAdmin) return;
+    if (phoneSession?.kind !== 'admin') return;
     const target = db.jobs.find((j) => j.id === jobId);
     if (!target) return;
     const affectedCitizenIds = db.citizens
@@ -4902,15 +5157,1457 @@ export default function App() {
     return null;
   };
 
-  const handleCopyCitizenCredentials = async (citizen: Citizen) => {
-    if (!isAdmin) return;
-    const text = `الرقم الوطني: ${citizen.nationalId}\nكلمة السر: ${citizen.password ?? ''}`;
-    const ok = await copyTextToClipboard(text);
-    if (ok) {
-      addToast('success', 'تم نسخ بيانات دخول المواطن');
+  // ==================== CRYPTO / INVESTMENTS MARKET ENGINE & HANDLERS ====================
+
+  const stepCryptoAssetPrice = (
+    asset: CryptoAsset,
+    mode: 'auto' | 'rally' | 'drop' | 'crash' = 'auto'
+  ): CryptoAsset => {
+    const base = Math.max(0.05, asset.currentPrice);
+    let pct = 0;
+
+    if (mode === 'rally') {
+      pct = 0.06 + Math.random() * 0.06;
+    } else if (mode === 'drop') {
+      pct = -(0.10 + Math.random() * 0.12);
+    } else if (mode === 'crash') {
+      pct = -(0.28 + Math.random() * 0.22);
     } else {
-      addToast('error', 'تعذر النسخ التلقائي. يرجى النسخ يدوياً.');
+      // Asymmetric natural drift: slow rallies, sharp corrections & crash triggers after rally streaks
+      const r = Math.random();
+      if (asset.rallyStreak >= 5) {
+        if (r < 0.45) {
+          pct = -(0.07 + Math.random() * 0.09);
+        } else if (r < 0.8) {
+          pct = -(0.025 + Math.random() * 0.045);
+        } else {
+          pct = 0.003 + Math.random() * 0.01;
+        }
+      } else if (asset.rallyStreak >= 3) {
+        if (r < 0.22) {
+          pct = -(0.05 + Math.random() * 0.08);
+        } else if (r < 0.55) {
+          pct = -(0.015 + Math.random() * 0.035);
+        } else {
+          pct = 0.003 + Math.random() * 0.013;
+        }
+      } else {
+        if (r < 0.32) {
+          pct = -(0.012 + Math.random() * 0.043);
+        } else {
+          pct = 0.0025 + Math.random() * 0.013;
+        }
+      }
     }
+
+    const rawNext = base * (1 + pct);
+    const minFloor = asset.id === 'crypto-rylc' || asset.id === 'crypto-nova' ? 0.15 : 1;
+    const bounded = Math.max(minFloor, Math.min(250000, rawNext));
+    const nextPrice =
+      bounded >= 10
+        ? Math.round(bounded * 100) / 100
+        : Math.round(bounded * 10000) / 10000;
+    const changePct =
+      asset.currentPrice > 0
+        ? Math.round(((nextPrice - asset.currentPrice) / asset.currentPrice) * 10000) / 100
+        : 0;
+    const nextStreak = pct > 0 ? asset.rallyStreak + 1 : 0;
+    const marketStatus =
+      changePct <= -4 || nextStreak >= 4
+        ? 'crash_risk'
+        : Math.abs(changePct) >= 2.2
+        ? 'volatile'
+        : 'bullish';
+    const nextHistory = [...(asset.priceHistory ?? []), nextPrice].slice(-40);
+
+    return {
+      ...asset,
+      previousPrice: asset.currentPrice,
+      currentPrice: nextPrice,
+      changePercent: changePct,
+      marketStatus,
+      rallyStreak: nextStreak,
+      priceHistory: nextHistory,
+      updatedAt: new Date().toISOString(),
+    };
+  };
+
+  // Throttled Quota-Safe Live Market Simulation (max 1 write batch per ~50s when Investments or Admin Market is active)
+  useEffect(() => {
+    if (
+      !isCloudReady ||
+      deviceMode !== 'phone' ||
+      !phoneSession ||
+      !db.cryptoSettings.tradingEnabled ||
+      db.cryptoAssets.length === 0 ||
+      (activePhoneApp !== 'investments' && activePhoneApp !== 'admin_app')
+    ) {
+      return;
+    }
+
+    const runMarketTickIfDue = () => {
+      const latestUpdateMs = db.cryptoAssets.reduce((max, a) => {
+        const ms = Date.parse(a.updatedAt);
+        return Number.isFinite(ms) ? Math.max(max, ms) : max;
+      }, 0);
+      if (Date.now() - latestUpdateMs < 48_000) return;
+
+      const updatedAssets = db.cryptoAssets.map((asset) => stepCryptoAssetPrice(asset, 'auto'));
+      fsSaveCryptoAssets(updatedAssets).catch(() => {
+        // Ignore transient market tick conflicts
+      });
+    };
+
+    const initialTimer = window.setTimeout(runMarketTickIfDue, 8000);
+    const interval = window.setInterval(runMarketTickIfDue, 50_000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, [
+    isCloudReady,
+    deviceMode,
+    phoneSession,
+    activePhoneApp,
+    db.cryptoSettings.tradingEnabled,
+    db.cryptoAssets,
+  ]);
+
+  const handleBuyCrypto = async (
+    assetId: string,
+    principalUsd: number
+  ): Promise<string | null> => {
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return 'التداول متاح لحسابات المواطنين المرتبطة برصيد بنكي.';
+    }
+    if (!db.cryptoSettings.tradingEnabled) {
+      return 'تم إيقاف التداول مؤقتاً من لوحة الإدارة.';
+    }
+    const asset = db.cryptoAssets.find((a) => a.id === assetId);
+    if (!asset || asset.currentPrice <= 0) {
+      return 'العملة الرقمية المطلوبة غير متوفرة حالياً.';
+    }
+    const baseCost = Math.round(Number(principalUsd) * 100) / 100;
+    if (!Number.isFinite(baseCost) || baseCost <= 0) {
+      return 'مبلغ الاستثمار غير صالح.';
+    }
+
+    const buyUnitPrice =
+      Math.round(asset.currentPrice * (1 + db.cryptoSettings.buySpreadPercent / 100) * 10000) /
+      10000;
+    const buyFee =
+      Math.round(baseCost * (db.cryptoSettings.buyFeePercent / 100) * 100) / 100;
+    const totalDebit = Math.round((baseCost + buyFee) * 100) / 100;
+
+    const existingHolding = db.cryptoHoldings.find(
+      (h) => h.citizenId === currentPhoneCitizen.id && h.assetId === asset.id
+    );
+    const activeInvested = existingHolding?.totalInvestedAmount ?? 0;
+    if (activeInvested + baseCost > db.cryptoSettings.maxInvestmentPerCoin + 0.001) {
+      return `تجاوزت الحد الأقصى المسموح للاستثمار في ${asset.symbol} (${formatCurrency(
+        db.cryptoSettings.maxInvestmentPerCoin
+      )}).`;
+    }
+
+    const currentBalance = currentPhoneCitizen.balance ?? 0;
+    if (totalDebit > currentBalance + 0.001) {
+      return 'رصيدك البنكي لا يكفي لتغطية قيمة الشراء والعمولة.';
+    }
+
+    const qtyBought = Number((baseCost / buyUnitPrice).toFixed(6));
+    if (qtyBought <= 0) {
+      return 'الكمية المحسوبة صغيرة جداً، يرجى زيادة المبلغ.';
+    }
+
+    const nowIso = new Date().toISOString();
+    const cooldownUntil = new Date(
+      Date.now() + Math.max(0, db.cryptoSettings.cooldownMinutes) * 60000
+    ).toISOString();
+
+    const prevQty = existingHolding?.quantity ?? 0;
+    const nextQty = Number((prevQty + qtyBought).toFixed(6));
+    const nextInvested = Math.round((activeInvested + baseCost) * 100) / 100;
+    const nextCostWithFees =
+      Math.round(((existingHolding?.totalCostWithFees ?? 0) + totalDebit) * 100) / 100;
+    const nextAvgBuyPrice = nextQty > 0 ? Math.round((nextInvested / nextQty) * 10000) / 10000 : buyUnitPrice;
+
+    const holding: CryptoHolding = {
+      id: `${currentPhoneCitizen.id}_${asset.id}`,
+      citizenId: currentPhoneCitizen.id,
+      assetId: asset.id,
+      quantity: nextQty,
+      avgBuyPrice: nextAvgBuyPrice,
+      totalInvestedAmount: nextInvested,
+      totalCostWithFees: nextCostWithFees,
+      lastBuyAt: nowIso,
+      cooldownUntil,
+      updatedAt: nowIso,
+    };
+
+    const citizenName = getCitizenFullName(currentPhoneCitizen);
+    const cryptoTx: CryptoTransaction = {
+      id: generateId('ctx'),
+      citizenId: currentPhoneCitizen.id,
+      citizenName,
+      citizenNationalId: currentPhoneCitizen.nationalId,
+      assetId: asset.id,
+      assetSymbol: asset.symbol,
+      side: 'buy',
+      quantity: qtyBought,
+      marketPrice: asset.currentPrice,
+      executedUnitPrice: buyUnitPrice,
+      grossAmount: baseCost,
+      feeOrTaxAmount: buyFee,
+      netBankAmount: totalDebit,
+      createdAt: nowIso,
+    };
+
+    const bankTx: BankTransaction = {
+      id: generateId('btx'),
+      type: 'transfer',
+      fromCitizenId: currentPhoneCitizen.id,
+      fromName: citizenName,
+      fromNationalId: currentPhoneCitizen.nationalId,
+      toCitizenId: 'CRYPTO_EXCHANGE',
+      toName: 'بورصة الاستثمار الرقمية',
+      toNationalId: 'CRYPTO',
+      amount: totalDebit,
+      reason: `شراء ${qtyBought} ${asset.symbol} (شامل عمولة ${db.cryptoSettings.buyFeePercent}%)`,
+      createdAt: nowIso,
+    };
+
+    const log: OperationLog = {
+      id: generateId('log'),
+      action: 'شراء عملة استثمارية',
+      details: `${citizenName} اشترى ${qtyBought} ${asset.symbol} بمبلغ ${formatCurrency(totalDebit)}`,
+      actorName: citizenName,
+      actorAgency: 'admin',
+      timestamp: nowIso,
+    };
+
+    try {
+      await fsExecuteCryptoBuyTrade({
+        citizenId: currentPhoneCitizen.id,
+        nextBalance: Math.max(0, Math.round((currentBalance - totalDebit) * 100) / 100),
+        holding,
+        isNewHolding: !existingHolding,
+        cryptoTx,
+        bankTx,
+        log,
+      });
+    } catch (err) {
+      console.error(err);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('operationType') || msg.includes('Missing or insufficient permissions')) {
+        setFatalError(err instanceof Error ? err : new Error(msg));
+      }
+      addToast('error', 'تعذر تنفيذ عملية الشراء في السحابة.');
+      return 'تعذر حفظ الصفقة في قاعدة البيانات.';
+    }
+    addToast('success', `تم شراء ${qtyBought} ${asset.symbol} وخصم ${formatCurrency(totalDebit)}.`);
+    return null;
+  };
+
+  const handleSellCrypto = async (
+    assetId: string,
+    requestedQty: number
+  ): Promise<string | null> => {
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return 'التداول متاح لحسابات المواطنين المرتبطة برصيد بنكي.';
+    }
+    if (!db.cryptoSettings.tradingEnabled) {
+      return 'تم إيقاف التداول مؤقتاً من لوحة الإدارة.';
+    }
+    const asset = db.cryptoAssets.find((a) => a.id === assetId);
+    if (!asset || asset.currentPrice <= 0) {
+      return 'العملة الرقمية المطلوبة غير متوفرة حالياً.';
+    }
+    const existingHolding = db.cryptoHoldings.find(
+      (h) => h.citizenId === currentPhoneCitizen.id && h.assetId === asset.id
+    );
+    if (!existingHolding || existingHolding.quantity <= 0.000001) {
+      return 'لا تملك رصيداً من هذه العملة للبيع.';
+    }
+
+    const cooldownEndMs = Date.parse(existingHolding.cooldownUntil);
+    if (Number.isFinite(cooldownEndMs) && Date.now() < cooldownEndMs) {
+      const minsLeft = Math.ceil((cooldownEndMs - Date.now()) / 60000);
+      return `البيع مقفل خلال فترة الانتظار الإلزامية (متبقي قرابة ${minsLeft} دقيقة).`;
+    }
+
+    const sellQty = Math.min(existingHolding.quantity, Number(Number(requestedQty).toFixed(6)));
+    if (!Number.isFinite(sellQty) || sellQty <= 0) {
+      return 'يرجى تحديد كمية صالحة للبيع.';
+    }
+
+    const sellUnitPrice =
+      Math.max(
+        0.0001,
+        Math.round(asset.currentPrice * (1 - db.cryptoSettings.sellSpreadPercent / 100) * 10000) /
+          10000
+      );
+    const grossProceeds = Math.round(sellQty * sellUnitPrice * 100) / 100;
+    const sellTax =
+      Math.round(grossProceeds * (db.cryptoSettings.sellTaxPercent / 100) * 100) / 100;
+    const netCredit = Math.max(0.01, Math.round((grossProceeds - sellTax) * 100) / 100);
+
+    const keepRatio =
+      existingHolding.quantity > 0
+        ? Math.max(0, 1 - sellQty / existingHolding.quantity)
+        : 0;
+    const remainingQty = Number((existingHolding.quantity - sellQty).toFixed(6));
+    const deleteHolding = remainingQty <= 0.000001;
+    const nowIso = new Date().toISOString();
+
+    const nextHolding: CryptoHolding = {
+      ...existingHolding,
+      quantity: deleteHolding ? 0 : remainingQty,
+      totalInvestedAmount: deleteHolding
+        ? 0
+        : Math.round(existingHolding.totalInvestedAmount * keepRatio * 100) / 100,
+      totalCostWithFees: deleteHolding
+        ? 0
+        : Math.round(existingHolding.totalCostWithFees * keepRatio * 100) / 100,
+      updatedAt: nowIso,
+    };
+
+    const currentBalance = currentPhoneCitizen.balance ?? 0;
+    const citizenName = getCitizenFullName(currentPhoneCitizen);
+    const cryptoTx: CryptoTransaction = {
+      id: generateId('ctx'),
+      citizenId: currentPhoneCitizen.id,
+      citizenName,
+      citizenNationalId: currentPhoneCitizen.nationalId,
+      assetId: asset.id,
+      assetSymbol: asset.symbol,
+      side: 'sell',
+      quantity: sellQty,
+      marketPrice: asset.currentPrice,
+      executedUnitPrice: sellUnitPrice,
+      grossAmount: grossProceeds,
+      feeOrTaxAmount: sellTax,
+      netBankAmount: netCredit,
+      createdAt: nowIso,
+    };
+
+    const bankTx: BankTransaction = {
+      id: generateId('btx'),
+      type: 'transfer',
+      fromCitizenId: 'CRYPTO_EXCHANGE',
+      fromName: 'بورصة الاستثمار الرقمية',
+      fromNationalId: 'CRYPTO',
+      toCitizenId: currentPhoneCitizen.id,
+      toName: citizenName,
+      toNationalId: currentPhoneCitizen.nationalId,
+      amount: netCredit,
+      reason: `بيع ${sellQty} ${asset.symbol} (بعد خصم ضريبة ${db.cryptoSettings.sellTaxPercent}%)`,
+      createdAt: nowIso,
+    };
+
+    const log: OperationLog = {
+      id: generateId('log'),
+      action: 'بيع عملة استثمارية',
+      details: `${citizenName} باع ${sellQty} ${asset.symbol} وأودع ${formatCurrency(netCredit)} بعد الضريبة`,
+      actorName: citizenName,
+      actorAgency: 'admin',
+      timestamp: nowIso,
+    };
+
+    try {
+      await fsExecuteCryptoSellTrade({
+        citizenId: currentPhoneCitizen.id,
+        nextBalance: Math.round((currentBalance + netCredit) * 100) / 100,
+        holding: nextHolding,
+        deleteHolding,
+        cryptoTx,
+        bankTx,
+        log,
+      });
+    } catch (err) {
+      console.error(err);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('operationType') || msg.includes('Missing or insufficient permissions')) {
+        setFatalError(err instanceof Error ? err : new Error(msg));
+      }
+      addToast('error', 'تعذر تنفيذ عملية البيع في السحابة.');
+      return 'تعذر حفظ صفقة البيع في قاعدة البيانات.';
+    }
+    addToast('success', `تم بيع ${sellQty} ${asset.symbol} وإيداع ${formatCurrency(netCredit)}.`);
+    return null;
+  };
+
+  const handleAdminSetCryptoPrice = async (assetId: string, newPrice: number) => {
+    if (phoneSession?.kind !== 'admin') return;
+    const target = db.cryptoAssets.find((a) => a.id === assetId);
+    if (!target || !Number.isFinite(newPrice) || newPrice <= 0) return;
+
+    const cleanPrice =
+      newPrice >= 10 ? Math.round(newPrice * 100) / 100 : Math.round(newPrice * 10000) / 10000;
+    const changePct =
+      target.currentPrice > 0
+        ? Math.round(((cleanPrice - target.currentPrice) / target.currentPrice) * 10000) / 100
+        : 0;
+    const updated: CryptoAsset = {
+      ...target,
+      previousPrice: target.currentPrice,
+      currentPrice: cleanPrice,
+      changePercent: changePct,
+      marketStatus:
+        changePct <= -5 ? 'crash_risk' : Math.abs(changePct) >= 2.5 ? 'volatile' : 'bullish',
+      rallyStreak: changePct > 0 ? target.rallyStreak + 1 : 0,
+      priceHistory: [...(target.priceHistory ?? []), cleanPrice].slice(-40),
+      updatedAt: new Date().toISOString(),
+    };
+    const log = makeLog(
+      'تعديل سعر عملة رقمية',
+      `تعديل سعر ${target.symbol} إلى ${cleanPrice}$`
+    );
+    await runCloudOp(
+      fsSaveCryptoAssets([updated], undefined, log),
+      'تعذر تحديث سعر العملة في السحابة.'
+    );
+    addToast('success', `تم تحديث سعر ${target.symbol} إلى $${cleanPrice}.`);
+  };
+
+  const handleAdminTriggerCryptoWave = async (
+    targetAssetId: string | 'all',
+    wave: 'rally' | 'drop' | 'crash'
+  ) => {
+    if (phoneSession?.kind !== 'admin') return;
+    const targets =
+      targetAssetId === 'all'
+        ? db.cryptoAssets
+        : db.cryptoAssets.filter((a) => a.id === targetAssetId);
+    if (targets.length === 0) return;
+
+    const updatedAssets = targets.map((asset) => stepCryptoAssetPrice(asset, wave));
+    const waveLabel =
+      wave === 'rally' ? 'موجة صعود' : wave === 'drop' ? 'هبوط حاد' : 'انهيار سوق';
+    const targetLabel =
+      targetAssetId === 'all' ? 'السوق بالكامل' : targets[0].symbol;
+
+    const autoNews: CryptoNewsItem | undefined =
+      wave === 'crash' || wave === 'drop'
+        ? {
+            id: generateId('cnews'),
+            title:
+              wave === 'crash'
+                ? `عاجل: انهيار عنيف يضرب ${targetLabel}!`
+                : `تنبيه سوق: موجة هبوط وتصحيح حاد في ${targetLabel}`,
+            body:
+              wave === 'crash'
+                ? 'سجلت المؤشرات هبوطاً قاسياً مع موجة جني أرباح وسيولة حذرة.'
+                : 'تراجعت الأسعار بشكل مفاجئ وسط تقلبات عالية في التداولات.',
+            impact: wave === 'crash' ? 'crash' : 'bearish',
+            targetAssetId,
+            authorName: phoneAdminAccount?.fullName ?? 'هيئة السوق',
+            createdAt: new Date().toISOString(),
+          }
+        : undefined;
+
+    const log = makeLog('تحريك سوق الاستثمار', `${waveLabel} على ${targetLabel}`);
+    await runCloudOp(
+      fsSaveCryptoAssets(updatedAssets, autoNews, log),
+      'تعذر تطبيق الموجة السوقية في السحابة.'
+    );
+    addToast('info', `تم تنفيذ ${waveLabel} على ${targetLabel}.`);
+  };
+
+  const handleAdminUpdateCryptoSettings = async (nextSettings: CryptoMarketSettings) => {
+    if (phoneSession?.kind !== 'admin') return;
+    const log = makeLog(
+      'تحديث قواعد سوق الاستثمار',
+      `التداول: ${nextSettings.tradingEnabled ? 'مفتوح' : 'متوقف'} • السبريد ${nextSettings.buySpreadPercent}/${nextSettings.sellSpreadPercent}%`
+    );
+    await runCloudOp(
+      fsUpdateCryptoMarketSettings(nextSettings, log),
+      'تعذر حفظ إعدادات سوق الاستثمار.'
+    );
+    addToast('success', 'تم تحديث إعدادات سوق الاستثمار.');
+  };
+
+  const handleAdminCreateCryptoNews = async (payload: {
+    title: string;
+    body: string;
+    impact: CryptoNewsImpact;
+    targetAssetId: string;
+  }) => {
+    if (phoneSession?.kind !== 'admin') return;
+    const newsItem: CryptoNewsItem = {
+      id: generateId('cnews'),
+      title: payload.title,
+      body: payload.body,
+      impact: payload.impact,
+      targetAssetId: payload.targetAssetId || 'all',
+      authorName: phoneAdminAccount?.fullName ?? 'إدارة السوق',
+      createdAt: new Date().toISOString(),
+    };
+    const log = makeLog('نشر خبر سوق استثماري', payload.title);
+    await runCloudOp(
+      fsCreateCryptoNews(newsItem, log),
+      'تعذر نشر الخبر الاقتصادي.'
+    );
+    addToast('success', 'تم نشر الخبر الاقتصادي العاجل.');
+  };
+
+  const handleAdminDeleteCryptoNews = async (newsId: string) => {
+    if (phoneSession?.kind !== 'admin') return;
+    const log = makeLog('حذف خبر سوق استثماري', newsId);
+    await runCloudOp(
+      fsDeleteCryptoNews(newsId, log),
+      'تعذر حذف الخبر من السحابة.'
+    );
+    addToast('info', 'تم حذف الخبر.');
+  };
+
+  // ==================== 1. MARKET & AUCTIONS HANDLERS ====================
+
+  const handleCreateMarketListing = async (payload: {
+    category: MarketCategory;
+    saleType: MarketSaleType;
+    title: string;
+    description: string;
+    price: number;
+    minBidIncrement: number;
+    durationHours: number;
+    imageUrl?: string;
+  }): Promise<string | null> => {
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return 'نشر الإعلانات متاح لحسابات المواطنين المرتبطة بحساب بنكي.';
+    }
+    const cleanTitle = payload.title.trim();
+    const cleanDesc = payload.description.trim();
+    const cleanPrice = Math.round(Number(payload.price) * 100) / 100;
+    if (!cleanTitle) return 'يرجى كتابة عنوان للإعلان.';
+    if (!Number.isFinite(cleanPrice) || cleanPrice < 1) return 'يرجى تحديد سعر بداية صالح.';
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const hours = Math.max(1, Math.min(168, Number(payload.durationHours) || 24));
+    const endsAt =
+      payload.saleType === 'auction'
+        ? new Date(now.getTime() + hours * 3600 * 1000).toISOString()
+        : undefined;
+
+    const listing: MarketListing = {
+      id: generateId('mkt'),
+      sellerId: currentPhoneCitizen.id,
+      sellerName: getCitizenFullName(currentPhoneCitizen),
+      sellerNationalId: currentPhoneCitizen.nationalId,
+      category: payload.category,
+      saleType: payload.saleType,
+      title: cleanTitle,
+      description: cleanDesc || cleanTitle,
+      imageUrl: payload.imageUrl || undefined,
+      price: cleanPrice,
+      minBidIncrement:
+        payload.saleType === 'auction'
+          ? Math.max(1, Math.round(Number(payload.minBidIncrement) || 50))
+          : 0,
+      currentBid: payload.saleType === 'auction' ? cleanPrice : 0,
+      bids: [],
+      endsAt,
+      status: 'active',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const log: OperationLog = {
+      id: generateId('log'),
+      action: 'نشر إعلان في السوق',
+      details: `${listing.sellerName} عرض "${listing.title}" (${listing.saleType === 'auction' ? 'مزاد' : 'بيع مباشر'}) بسعر ${formatCurrency(listing.price)}`,
+      actorName: listing.sellerName,
+      actorAgency: 'admin',
+      timestamp: nowIso,
+    };
+
+    try {
+      await fsCreateMarketListing(listing, log);
+    } catch (err) {
+      console.error(err);
+      return 'تعذر حفظ الإعلان في قاعدة البيانات.';
+    }
+    addToast('success', `تم نشر "${listing.title}" في السوق المفتوح.`);
+    return null;
+  };
+
+  const handleBuyMarketFixed = async (listingId: string): Promise<string | null> => {
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return 'الشراء متاح لحسابات المواطنين المرتبطة برصيد بنكي.';
+    }
+    const listing = db.marketListings.find((l) => l.id === listingId);
+    if (!listing || listing.status !== 'active' || listing.saleType !== 'fixed') {
+      return 'هذا العرض لم يعد متاحاً للشراء.';
+    }
+    if (listing.sellerId === currentPhoneCitizen.id) {
+      return 'لا يمكنك شراء إعلانك الشخصي.';
+    }
+    const seller = db.citizens.find((c) => c.id === listing.sellerId);
+    if (!seller) {
+      return 'تعذر العثور على ملف البائع.';
+    }
+    const buyerBalance = currentPhoneCitizen.balance ?? 0;
+    if (buyerBalance < listing.price) {
+      return `رصيدك البنكي غير كافٍ (${formatCurrency(listing.price)} مطلوب).`;
+    }
+
+    const nowIso = new Date().toISOString();
+    const buyerName = getCitizenFullName(currentPhoneCitizen);
+    const bankTx: BankTransaction = {
+      id: generateId('btx'),
+      type: 'transfer',
+      fromCitizenId: currentPhoneCitizen.id,
+      fromName: buyerName,
+      fromNationalId: currentPhoneCitizen.nationalId,
+      toCitizenId: seller.id,
+      toName: listing.sellerName,
+      toNationalId: listing.sellerNationalId,
+      amount: listing.price,
+      reason: `شراء من السوق: ${listing.title}`,
+      createdAt: nowIso,
+    };
+    const log: OperationLog = {
+      id: generateId('log'),
+      action: 'شراء مباشر من السوق',
+      details: `${buyerName} اشترى "${listing.title}" من ${listing.sellerName} بمبلغ ${formatCurrency(listing.price)}`,
+      actorName: buyerName,
+      actorAgency: 'admin',
+      timestamp: nowIso,
+    };
+
+    try {
+      await fsExecuteFixedMarketBuy({
+        listingId: listing.id,
+        buyerId: currentPhoneCitizen.id,
+        buyerName,
+        buyerNationalId: currentPhoneCitizen.nationalId,
+        buyerNextBalance: Math.round((buyerBalance - listing.price) * 100) / 100,
+        sellerId: seller.id,
+        sellerNextBalance: Math.round(((seller.balance ?? 0) + listing.price) * 100) / 100,
+        updatedAt: nowIso,
+        bankTx,
+        log,
+      });
+    } catch (err) {
+      console.error(err);
+      return 'تعذر إتمام عملية الشراء.';
+    }
+    addToast('success', `تم شراء "${listing.title}" بنجاح!`);
+    return null;
+  };
+
+  const handlePlaceMarketBid = async (
+    listingId: string,
+    bidAmount: number
+  ): Promise<string | null> => {
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return 'المزايدة متاحة لحسابات المواطنين.';
+    }
+    const listing = db.marketListings.find((l) => l.id === listingId);
+    if (!listing || listing.status !== 'active' || listing.saleType !== 'auction') {
+      return 'هذا المزاد غير نشط حالياً.';
+    }
+    if (listing.endsAt && Date.parse(listing.endsAt) <= Date.now()) {
+      return 'انتهى وقت هذا المزاد بالفعل.';
+    }
+    if (listing.sellerId === currentPhoneCitizen.id) {
+      return 'لا يمكنك المزايدة على إعلانك الخاص.';
+    }
+
+    const cleanBid = Math.round(Number(bidAmount) * 100) / 100;
+    const minRequired = listing.highestBidderId
+      ? listing.currentBid + Math.max(1, listing.minBidIncrement)
+      : listing.price;
+    if (!Number.isFinite(cleanBid) || cleanBid < minRequired) {
+      return `الحد الأدنى للمزايدة هو ${formatCurrency(minRequired)}.`;
+    }
+
+    const myBalance = currentPhoneCitizen.balance ?? 0;
+    const isSameTopBidder = listing.highestBidderId === currentPhoneCitizen.id;
+    const extraHold = isSameTopBidder ? cleanBid - listing.currentBid : cleanBid;
+    if (myBalance < extraHold) {
+      return 'رصيدك البنكي لا يكفي لحجز مبلغ هذه المزايدة.';
+    }
+
+    let refundCitizenId: string | null = null;
+    let refundNextBalance: number | undefined;
+    if (!isSameTopBidder && listing.highestBidderId) {
+      const prevBidder = db.citizens.find((c) => c.id === listing.highestBidderId);
+      if (prevBidder) {
+        refundCitizenId = prevBidder.id;
+        refundNextBalance = Math.round(((prevBidder.balance ?? 0) + listing.currentBid) * 100) / 100;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const bidderName = getCitizenFullName(currentPhoneCitizen);
+    const entry: MarketBidEntry = {
+      bidderId: currentPhoneCitizen.id,
+      bidderName,
+      bidderNationalId: currentPhoneCitizen.nationalId,
+      amount: cleanBid,
+      createdAt: nowIso,
+    };
+
+    try {
+      await fsPlaceMarketBid({
+        listingId: listing.id,
+        bidderId: currentPhoneCitizen.id,
+        bidderName,
+        bidderNationalId: currentPhoneCitizen.nationalId,
+        bidAmount: cleanBid,
+        bidderNextBalance: Math.round((myBalance - extraHold) * 100) / 100,
+        refundCitizenId,
+        refundNextBalance,
+        nextBids: [entry, ...(listing.bids ?? [])],
+        updatedAt: nowIso,
+      });
+    } catch (err) {
+      console.error(err);
+      return 'تعذر تسجيل المزايدة في قاعدة البيانات.';
+    }
+    addToast('success', `تمت المزايدة بمبلغ ${formatCurrency(cleanBid)} بنجاح.`);
+    return null;
+  };
+
+  const handleSettleMarketAuction = async (listingId: string): Promise<string | null> => {
+    const listing = db.marketListings.find((l) => l.id === listingId);
+    if (!listing || listing.status !== 'active') {
+      return 'هذا العرض منتهٍ بالفعل.';
+    }
+    const isAdmin = phoneSession?.kind === 'admin';
+    const isOwner = Boolean(currentPhoneCitizen && listing.sellerId === currentPhoneCitizen.id);
+    if (!isAdmin && !isOwner) {
+      return 'إغلاق المزاد متاح لصاحب الإعلان أو الإدارة فقط.';
+    }
+
+    const nowIso = new Date().toISOString();
+    if (listing.saleType === 'auction' && listing.highestBidderId) {
+      const seller = db.citizens.find((c) => c.id === listing.sellerId);
+      if (!seller) return 'تعذر العثور على ملف البائع.';
+      const bankTx: BankTransaction = {
+        id: generateId('btx'),
+        type: 'transfer',
+        fromCitizenId: listing.highestBidderId,
+        fromName: listing.highestBidderName ?? 'الفائز بالمزاد',
+        fromNationalId: listing.highestBidderNationalId ?? 'AUCTION',
+        toCitizenId: seller.id,
+        toName: listing.sellerName,
+        toNationalId: listing.sellerNationalId,
+        amount: listing.currentBid,
+        reason: `تسوية مزاد السوق: ${listing.title}`,
+        createdAt: nowIso,
+      };
+      const log: OperationLog = {
+        id: generateId('log'),
+        action: 'إغلاق وترسية مزاد',
+        details: `فاز ${listing.highestBidderName} بـ "${listing.title}" بمبلغ ${formatCurrency(listing.currentBid)}`,
+        actorName: isAdmin ? phoneAdminAccount?.fullName ?? 'المسؤول العام' : listing.sellerName,
+        actorAgency: 'admin',
+        timestamp: nowIso,
+      };
+      try {
+        await fsSettleAuctionListing({
+          listingId: listing.id,
+          status: 'sold',
+          updatedAt: nowIso,
+          winnerId: listing.highestBidderId,
+          winnerName: listing.highestBidderName,
+          winnerNationalId: listing.highestBidderNationalId,
+          sellerId: seller.id,
+          sellerNextBalance: Math.round(((seller.balance ?? 0) + listing.currentBid) * 100) / 100,
+          bankTx,
+          log,
+        });
+      } catch (err) {
+        console.error(err);
+        return 'تعذر تسوية المزاد في السحابة.';
+      }
+      addToast('success', `تمت ترسية المزاد على ${listing.highestBidderName}!`);
+      return null;
+    }
+
+    try {
+      await fsSettleAuctionListing({
+        listingId: listing.id,
+        status: 'ended',
+        updatedAt: nowIso,
+      });
+    } catch (err) {
+      console.error(err);
+      return 'تعذر إنهاء الإعلان.';
+    }
+    addToast('info', 'تم إنهاء الإعلان وإغلاقه.');
+    return null;
+  };
+
+  const handleDeleteMarketListing = async (listingId: string): Promise<string | null> => {
+    const listing = db.marketListings.find((l) => l.id === listingId);
+    if (!listing) return 'الإعلان غير موجود.';
+    const isAdmin = phoneSession?.kind === 'admin';
+    const isOwner = Boolean(currentPhoneCitizen && listing.sellerId === currentPhoneCitizen.id);
+    if (!isAdmin && !isOwner) {
+      return 'لا تملك صلاحية حذف هذا الإعلان.';
+    }
+
+    let refundCitizenId: string | undefined;
+    let refundNextBalance: number | undefined;
+    if (
+      listing.status === 'active' &&
+      listing.saleType === 'auction' &&
+      listing.highestBidderId
+    ) {
+      const topBidder = db.citizens.find((c) => c.id === listing.highestBidderId);
+      if (topBidder) {
+        refundCitizenId = topBidder.id;
+        refundNextBalance = Math.round(((topBidder.balance ?? 0) + listing.currentBid) * 100) / 100;
+      }
+    }
+
+    const log: OperationLog = {
+      id: generateId('log'),
+      action: 'حذف إعلان سوق',
+      details: `تم حذف "${listing.title}"${refundCitizenId ? ' مع رد مبلغ المزايدة المحجوز' : ''}`,
+      actorName: isAdmin
+        ? phoneAdminAccount?.fullName ?? 'المسؤول العام'
+        : getCitizenFullName(currentPhoneCitizen),
+      actorAgency: 'admin',
+      timestamp: new Date().toISOString(),
+    };
+
+    try {
+      await fsDeleteMarketListing({
+        listingId: listing.id,
+        refundCitizenId,
+        refundNextBalance,
+        log,
+      });
+    } catch (err) {
+      console.error(err);
+      return 'تعذر حذف الإعلان من قاعدة البيانات.';
+    }
+    addToast('warning', 'تم حذف الإعلان.');
+    return null;
+  };
+
+  // ==================== 2. CITY BILLS & FINES HANDLERS ====================
+
+  const handleCreateCityBill = async (payload: {
+    citizenId: string;
+    category: CityBillCategory;
+    amount: number;
+    reason: string;
+    forceAgency?: AgencyType;
+  }): Promise<string | null> => {
+    const target = db.citizens.find((c) => c.id === payload.citizenId);
+    if (!target) return 'المواطن غير موجود.';
+    const cleanReason = payload.reason.trim();
+    const cleanAmount = Math.round(Number(payload.amount) * 100) / 100;
+    if (!cleanReason) return 'يرجى كتابة سبب الفاتورة.';
+    if (!Number.isFinite(cleanAmount) || cleanAmount < 1) return 'مبلغ الفاتورة غير صالح.';
+
+    let issuerName = 'النظام المالي';
+    let issuerAgency: CityBill['issuerAgency'] = 'admin';
+    let issuerCitizenId: string | undefined;
+
+    if (payload.forceAgency) {
+      issuerAgency = payload.forceAgency;
+      issuerName =
+        phoneSession?.kind === 'admin'
+          ? phoneAdminAccount?.fullName ?? 'المسؤول العام'
+          : currentUser?.fullName ?? 'الإدارة';
+    } else if (deviceMode === 'tablet' && currentUser) {
+      issuerAgency = currentUser.agency;
+      issuerName = currentUser.fullName;
+      issuerCitizenId = currentUser.citizenId;
+    } else if (phoneSession?.kind === 'admin') {
+      issuerAgency = 'admin';
+      issuerName = phoneAdminAccount?.fullName ?? 'المسؤول العام';
+    } else if (currentPhoneCitizen) {
+      issuerCitizenId = currentPhoneCitizen.id;
+      issuerName = getCitizenFullName(currentPhoneCitizen);
+      const linkedAcc = db.accounts.find(
+        (a) => a.citizenId === currentPhoneCitizen.id && a.active
+      );
+      if (linkedAcc) {
+        issuerAgency = linkedAcc.agency;
+      } else if (db.healthRoster.some((o) => o.citizenId === currentPhoneCitizen.id)) {
+        issuerAgency = 'health';
+      } else if (db.policeRoster.some((o) => o.citizenId === currentPhoneCitizen.id)) {
+        issuerAgency = 'police';
+      } else {
+        issuerAgency = payload.category === 'workshop' ? 'workshop' : 'city';
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const bill: CityBill = {
+      id: generateId('bill'),
+      citizenId: target.id,
+      citizenName: getCitizenFullName(target),
+      citizenNationalId: target.nationalId,
+      issuerCitizenId,
+      issuerName,
+      issuerAgency,
+      category: payload.category,
+      reason: cleanReason,
+      amount: cleanAmount,
+      status: 'unpaid',
+      createdAt: nowIso,
+    };
+
+    const log: OperationLog = {
+      id: generateId('log'),
+      action: 'إصدار فاتورة مالية',
+      details: `${issuerName} أصدر فاتورة لـ ${bill.citizenName} بمبلغ ${formatCurrency(bill.amount)} (${bill.reason})`,
+      actorName: issuerName,
+      actorAgency:
+        issuerAgency === 'police' || issuerAgency === 'health' || issuerAgency === 'justice'
+          ? issuerAgency
+          : 'admin',
+      timestamp: nowIso,
+    };
+
+    try {
+      await fsCreateCityBill(bill, log);
+    } catch (err) {
+      console.error(err);
+      return 'تعذر حفظ الفاتورة في السحابة.';
+    }
+    addToast('success', `تم إصدار فاتورة بقيمة ${formatCurrency(cleanAmount)} للمواطن ${bill.citizenName}.`);
+    return null;
+  };
+
+  const handlePayCityBill = async (billId: string): Promise<string | null> => {
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return 'السداد متاح من حساب المواطن البنكي.';
+    }
+    const bill = db.cityBills.find((b) => b.id === billId);
+    if (!bill || bill.status === 'paid') return 'هذه الفاتورة مسددة بالفعل.';
+    if (bill.citizenId !== currentPhoneCitizen.id) return 'هذه الفاتورة لا تخص حسابك.';
+    const myBalance = currentPhoneCitizen.balance ?? 0;
+    if (myBalance < bill.amount) {
+      return `رصيدك البنكي لا يكفي لسداد الفاتورة (${formatCurrency(bill.amount)}).`;
+    }
+
+    const nowIso = new Date().toISOString();
+    const citizenName = getCitizenFullName(currentPhoneCitizen);
+    const bankTx: BankTransaction = {
+      id: generateId('btx'),
+      type: 'transfer',
+      fromCitizenId: currentPhoneCitizen.id,
+      fromName: citizenName,
+      fromNationalId: currentPhoneCitizen.nationalId,
+      toCitizenId: 'CITY_TREASURY',
+      toName: bill.issuerName,
+      toNationalId: 'TREASURY',
+      amount: bill.amount,
+      reason: `سداد فاتورة (${bill.category}): ${bill.reason}`,
+      createdAt: nowIso,
+    };
+    const log: OperationLog = {
+      id: generateId('log'),
+      action: 'سداد فاتورة مدينة',
+      details: `${citizenName} سدد فاتورة بمبلغ ${formatCurrency(bill.amount)} (${bill.reason})`,
+      actorName: citizenName,
+      actorAgency: 'admin',
+      timestamp: nowIso,
+    };
+
+    try {
+      await fsPayCityBill({
+        billId: bill.id,
+        citizenId: currentPhoneCitizen.id,
+        citizenNextBalance: Math.round((myBalance - bill.amount) * 100) / 100,
+        paidAt: nowIso,
+        bankTx,
+        log,
+      });
+    } catch (err) {
+      console.error(err);
+      return 'تعذر سداد الفاتورة في السحابة.';
+    }
+    addToast('success', `تم سداد الفاتورة (${formatCurrency(bill.amount)}) بنجاح.`);
+    return null;
+  };
+
+  const handlePayCitationRecord = async (recordId: string): Promise<string | null> => {
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return 'السداد متاح من حساب المواطن البنكي.';
+    }
+    const rec = db.records.find((r) => r.id === recordId);
+    if (!rec || rec.citizenId !== currentPhoneCitizen.id) {
+      return 'المخالفة غير موجودة.';
+    }
+    if (rec.status === 'مدفوعة') return 'هذه المخالفة مدفوعة بالفعل.';
+    const myBalance = currentPhoneCitizen.balance ?? 0;
+    if (myBalance < rec.fineAmount) {
+      return `رصيدك البنكي لا يكفي لدفع الغرامة (${formatCurrency(rec.fineAmount)}).`;
+    }
+
+    const nowIso = new Date().toISOString();
+    const citizenName = getCitizenFullName(currentPhoneCitizen);
+    const updatedRecords = db.records.map((r) =>
+      r.id === recordId ? { ...r, status: 'مدفوعة' as const } : r
+    );
+    const nextStatus = computeCitizenGeneralStatus(
+      currentPhoneCitizen.id,
+      db.warrants,
+      updatedRecords
+    );
+    const bankTx: BankTransaction = {
+      id: generateId('btx'),
+      type: 'transfer',
+      fromCitizenId: currentPhoneCitizen.id,
+      fromName: citizenName,
+      fromNationalId: currentPhoneCitizen.nationalId,
+      toCitizenId: 'CITY_TREASURY',
+      toName: 'خزينة المخالفات المرورية والقضائية',
+      toNationalId: 'TREASURY',
+      amount: rec.fineAmount,
+      reason: `سداد مخالفة: ${rec.charge}`,
+      createdAt: nowIso,
+    };
+    const log: OperationLog = {
+      id: generateId('log'),
+      action: 'سداد مخالفة من الهاتف',
+      details: `${citizenName} سدد غرامة "${rec.charge}" بمبلغ ${formatCurrency(rec.fineAmount)}`,
+      actorName: citizenName,
+      actorAgency: 'admin',
+      timestamp: nowIso,
+    };
+
+    try {
+      await fsPayCitationRecord({
+        recordId: rec.id,
+        citizenId: currentPhoneCitizen.id,
+        citizenNextBalance: Math.round((myBalance - rec.fineAmount) * 100) / 100,
+        generalStatus: nextStatus,
+        bankTx,
+        log,
+      });
+    } catch (err) {
+      console.error(err);
+      return 'تعذر إتمام سداد المخالفة.';
+    }
+    addToast('success', `تم دفع المخالفة (${formatCurrency(rec.fineAmount)}) وتحديث سجلك.`);
+    return null;
+  };
+
+  const handleDeleteCityBill = async (billId: string) => {
+    if (phoneSession?.kind !== 'admin') return;
+    const log = makeLog('حذف فاتورة مدينة', billId);
+    await runCloudOp(fsDeleteCityBill(billId, log), 'تعذر حذف الفاتورة.');
+    addToast('info', 'تم حذف الفاتورة.');
+  };
+
+  // ==================== 3. JOB CENTER & DISCORD HANDLERS ====================
+
+  const handleSubmitJobApplication = async (payload: {
+    jobId: string;
+    experience: string;
+    discordTag?: string;
+  }): Promise<{ error: string | null; sentViaWebhook?: boolean }> => {
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return { error: 'التقديم على الوظائف متاح لحسابات المواطنين فقط.' };
+    }
+    const job = db.jobs.find((j) => j.id === payload.jobId);
+    if (!job) return { error: 'الوظيفة غير موجودة.' };
+    if (job.isOpen === false) return { error: 'التقديم على هذه الوظيفة مغلق حالياً.' };
+
+    const cleanExp = payload.experience.trim();
+    if (!cleanExp) return { error: 'يرجى كتابة نبذة عن خبرتك وسبب التقديم.' };
+
+    const citizenName = getCitizenFullName(currentPhoneCitizen);
+    const cleanDiscordTag = payload.discordTag?.trim() ?? '';
+    let sentViaWebhook = false;
+
+    const webhookUrl = job.discordWebhookUrl?.trim() ?? '';
+    if (
+      webhookUrl.startsWith('https://discord.com/api/webhooks/') ||
+      webhookUrl.startsWith('https://discordapp.com/api/webhooks/')
+    ) {
+      try {
+        const resp = await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: `${db.settings.cityName} • مركز التوظيف`,
+            embeds: [
+              {
+                title: `طلب توظيف جديد: ${job.name}`,
+                color: 3447003,
+                fields: [
+                  { name: 'المواطن', value: citizenName, inline: true },
+                  { name: 'الرقم الوطني', value: currentPhoneCitizen.nationalId, inline: true },
+                  {
+                    name: 'حساب ديسكورد',
+                    value: cleanDiscordTag || 'غير مذكور',
+                    inline: true,
+                  },
+                  { name: 'الخبرة والمؤهلات', value: cleanExp.slice(0, 1000) },
+                ],
+                timestamp: new Date().toISOString(),
+              },
+            ],
+          }),
+        });
+        sentViaWebhook = resp.ok;
+      } catch {
+        sentViaWebhook = false;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const application: JobApplication = {
+      id: generateId('japp'),
+      jobId: job.id,
+      jobName: job.name,
+      citizenId: currentPhoneCitizen.id,
+      citizenName,
+      citizenNationalId: currentPhoneCitizen.nationalId,
+      experience: cleanExp,
+      discordTag: cleanDiscordTag || undefined,
+      status: 'pending',
+      sentViaWebhook,
+      createdAt: nowIso,
+    };
+
+    const log: OperationLog = {
+      id: generateId('log'),
+      action: 'تقديم طلب توظيف',
+      details: `${citizenName} قدّم على وظيفة "${job.name}"${sentViaWebhook ? ' (أُرسل للديسكورد)' : ''}`,
+      actorName: citizenName,
+      actorAgency: 'admin',
+      timestamp: nowIso,
+    };
+
+    try {
+      await fsCreateJobApplication(application, log);
+    } catch (err) {
+      console.error(err);
+      return { error: 'تعذر حفظ طلب التوظيف في قاعدة البيانات.' };
+    }
+    addToast('success', `تم إرسال طلب التوظيف لوظيفة ${job.name}.`);
+    return { error: null, sentViaWebhook };
+  };
+
+  const handleUpdateJobApplicationStatus = async (params: {
+    appId: string;
+    status: JobApplicationStatus;
+    adminNote?: string;
+    assignJobToCitizen?: boolean;
+  }): Promise<string | null> => {
+    if (phoneSession?.kind !== 'admin') return 'مراجعة طلبات التوظيف متاحة للإدارة فقط.';
+    const app = db.jobApplications.find((a) => a.id === params.appId);
+    if (!app) return 'طلب التوظيف غير موجود.';
+
+    const nowIso = new Date().toISOString();
+    const shouldAssign = Boolean(params.assignJobToCitizen && params.status === 'accepted');
+    const log = makeLog(
+      'مراجعة طلب توظيف',
+      `${app.citizenName} ← ${app.jobName} (${params.status})${shouldAssign ? ' + تعيين الوظيفة تلقائياً' : ''}`
+    );
+
+    try {
+      await fsUpdateJobApplicationStatus({
+        appId: app.id,
+        status: params.status,
+        adminNote: params.adminNote,
+        reviewedAt: nowIso,
+        assignJobToCitizen: shouldAssign
+          ? { citizenId: app.citizenId, jobId: app.jobId, jobName: app.jobName }
+          : undefined,
+        log,
+      });
+    } catch (err) {
+      console.error(err);
+      return 'تعذر تحديث حالة الطلب في السحابة.';
+    }
+    addToast('success', 'تم تحديث حالة طلب التوظيف بنجاح.');
+    return null;
+  };
+
+  const handleDeleteJobApplication = async (appId: string) => {
+    if (phoneSession?.kind !== 'admin') return;
+    await runCloudOp(fsDeleteJobApplication(appId), 'تعذر حذف طلب التوظيف.');
+    addToast('info', 'تم حذف طلب التوظيف.');
+  };
+
+  // ==================== 4. RIDES / TAXI HANDLERS ====================
+
+  const handleCreateRideRequest = async (payload: {
+    pickupLocation: string;
+    destination: string;
+    suggestedPrice: number;
+    notes?: string;
+  }): Promise<string | null> => {
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return 'طلب التوصيل متاح لحسابات المواطنين.';
+    }
+    const cleanPickup = payload.pickupLocation.trim();
+    const cleanDest = payload.destination.trim();
+    const cleanPrice = Math.round(Number(payload.suggestedPrice) * 100) / 100;
+    if (!cleanPickup || !cleanDest) return 'يرجى تحديد موقع الالتقاط والوجهة.';
+    if (!Number.isFinite(cleanPrice) || cleanPrice < 0) return 'أجرة التوصيل غير صالحة.';
+    if ((currentPhoneCitizen.balance ?? 0) < cleanPrice) {
+      return `رصيدك البنكي أقل من الأجرة المقترحة (${formatCurrency(cleanPrice)}).`;
+    }
+
+    const nowIso = new Date().toISOString();
+    const ride: RideRequest = {
+      id: generateId('ride'),
+      passengerId: currentPhoneCitizen.id,
+      passengerName: getCitizenFullName(currentPhoneCitizen),
+      passengerNationalId: currentPhoneCitizen.nationalId,
+      pickupLocation: cleanPickup,
+      destination: cleanDest,
+      notes: payload.notes?.trim() || undefined,
+      suggestedPrice: cleanPrice,
+      status: 'pending',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    try {
+      await fsCreateRideRequest(ride);
+    } catch (err) {
+      console.error(err);
+      return 'تعذر إرسال طلب التوصيل.';
+    }
+    addToast('success', 'تم بث طلب التوصيل للسائقين المتاحين!');
+    return null;
+  };
+
+  const handleUpdateRideStatus = async (
+    rideId: string,
+    status: RideStatus
+  ): Promise<string | null> => {
+    const ride = db.rideRequests.find((r) => r.id === rideId);
+    if (!ride) return 'الرحلة غير موجودة.';
+    const nowIso = new Date().toISOString();
+
+    if (status === 'cancelled') {
+      const isAdmin = phoneSession?.kind === 'admin';
+      const isParticipant = Boolean(
+        currentPhoneCitizen &&
+          (ride.passengerId === currentPhoneCitizen.id || ride.driverId === currentPhoneCitizen.id)
+      );
+      if (!isAdmin && !isParticipant) return 'لا تملك صلاحية إلغاء هذه الرحلة.';
+      try {
+        await fsUpdateRideStatus({ rideId: ride.id, status: 'cancelled', updatedAt: nowIso });
+      } catch (err) {
+        console.error(err);
+        return 'تعذر إلغاء الرحلة.';
+      }
+      addToast('info', 'تم إلغاء طلب التوصيل.');
+      return null;
+    }
+
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return 'عمليات القيادة متاحة لحسابات المواطنين.';
+    }
+
+    const isApprovedTaxiDriver = db.taxiDriverApplications.some(
+      (a) => a.citizenId === currentPhoneCitizen.id && a.status === 'approved'
+    );
+    if (!isApprovedTaxiDriver) {
+      return 'حسابك غير معتمد كسائق تاكسي حالياً. يرجى التقديم عبر تطبيق سائقي التاكسي وانتظار موافقة الإدارة.';
+    }
+
+    if (status === 'accepted') {
+      if (ride.status !== 'pending') return 'تم قبول هذه الرحلة بالفعل من سائق آخر.';
+      if (ride.passengerId === currentPhoneCitizen.id) {
+        return 'لا يمكنك قبول طلبك الشخصي كسائق.';
+      }
+      try {
+        await fsUpdateRideStatus({
+          rideId: ride.id,
+          status: 'accepted',
+          driverId: currentPhoneCitizen.id,
+          driverName: getCitizenFullName(currentPhoneCitizen),
+          driverNationalId: currentPhoneCitizen.nationalId,
+          updatedAt: nowIso,
+        });
+      } catch (err) {
+        console.error(err);
+        return 'تعذر قبول الرحلة.';
+      }
+      addToast('success', 'تم قبول الرحلة! يمكنك التوجه للراكب الآن.');
+      return null;
+    }
+
+    if (ride.driverId !== currentPhoneCitizen.id) {
+      return 'فقط السائق المكلّف يمكنه تحديث مراحل الرحلة.';
+    }
+    try {
+      await fsUpdateRideStatus({ rideId: ride.id, status, updatedAt: nowIso });
+    } catch (err) {
+      console.error(err);
+      return 'تعذر تحديث حالة الرحلة.';
+    }
+    return null;
+  };
+
+  const handleCompleteRideWithPayment = async (rideId: string): Promise<string | null> => {
+    const ride = db.rideRequests.find((r) => r.id === rideId);
+    if (!ride) return 'الرحلة غير موجودة.';
+    if (ride.status === 'completed' || ride.status === 'cancelled') {
+      return 'هذه الرحلة مغلقة بالفعل.';
+    }
+    if (!ride.driverId) return 'لا يوجد سائق مسجّل على هذه الرحلة.';
+
+    const passenger = db.citizens.find((c) => c.id === ride.passengerId);
+    const driver = db.citizens.find((c) => c.id === ride.driverId);
+    if (!passenger || !driver) return 'تعذر العثور على بيانات الراكب أو السائق.';
+
+    const isDriver = currentPhoneCitizen?.id === driver.id;
+    const isAdmin = phoneSession?.kind === 'admin';
+    if (!isDriver && !isAdmin) return 'فقط السائق المكلّف أو الإدارة يمكنه إنهاء الرحلة.';
+
+    const passengerBal = passenger.balance ?? 0;
+    const payable = Math.min(passengerBal, Math.max(0, ride.suggestedPrice));
+    const nowIso = new Date().toISOString();
+
+    const bankTx: BankTransaction | undefined =
+      payable > 0 && passenger.id !== driver.id
+        ? {
+            id: generateId('btx'),
+            type: 'transfer',
+            fromCitizenId: passenger.id,
+            fromName: ride.passengerName,
+            fromNationalId: ride.passengerNationalId,
+            toCitizenId: driver.id,
+            toName: ride.driverName ?? getCitizenFullName(driver),
+            toNationalId: ride.driverNationalId ?? driver.nationalId,
+            amount: payable,
+            reason: `أجرة توصيل: ${ride.pickupLocation} ← ${ride.destination}`,
+            createdAt: nowIso,
+          }
+        : undefined;
+
+    const log: OperationLog = {
+      id: generateId('log'),
+      action: 'إتمام رحلة توصيل',
+      details: `${ride.driverName ?? getCitizenFullName(driver)} أوصل ${ride.passengerName} وحصّل ${formatCurrency(payable)}`,
+      actorName: ride.driverName ?? getCitizenFullName(driver),
+      actorAgency: 'admin',
+      timestamp: nowIso,
+    };
+
+    try {
+      await fsCompleteRideWithPayment({
+        rideId: ride.id,
+        passengerId: passenger.id,
+        passengerNextBalance: Math.round((passengerBal - payable) * 100) / 100,
+        driverId: driver.id,
+        driverNextBalance: Math.round(((driver.balance ?? 0) + payable) * 100) / 100,
+        paidAmount: payable,
+        updatedAt: nowIso,
+        bankTx,
+        log,
+      });
+    } catch (err) {
+      console.error(err);
+      return 'تعذر إتمام تسوية الرحلة في السحابة.';
+    }
+    addToast('success', `تم إكمال الرحلة وتحويل ${formatCurrency(payable)} تلقائياً!`);
+    return null;
+  };
+
+  // ==================== 5. TAXI DRIVER APPLICATIONS ====================
+
+  const handleSubmitTaxiDriverApplication = async (): Promise<string | null> => {
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return 'تقديم طلب الانضمام متاح لحسابات المواطنين.';
+    }
+    const canonicalId = `tdrv_${currentPhoneCitizen.id}`;
+    const existing = db.taxiDriverApplications.find(
+      (a) => a.citizenId === currentPhoneCitizen.id || a.id === canonicalId
+    );
+    if (existing?.status === 'approved') {
+      return 'أنت معتمد بالفعل كسائق تاكسي رسمي.';
+    }
+    if (existing?.status === 'pending') {
+      return 'طلبك قيد المراجعة بالفعل من قبل الإدارة.';
+    }
+
+    const nowIso = new Date().toISOString();
+    const payload: TaxiDriverApplication = {
+      id: existing ? existing.id : canonicalId,
+      citizenId: currentPhoneCitizen.id,
+      citizenName: getCitizenFullName(currentPhoneCitizen),
+      citizenNationalId: currentPhoneCitizen.nationalId,
+      status: 'pending',
+      createdAt: existing?.createdAt ?? nowIso,
+      updatedAt: nowIso,
+    };
+
+    try {
+      await fsSubmitTaxiDriverApplication(payload, Boolean(existing));
+    } catch (err) {
+      console.error(err);
+      return 'تعذر إرسال طلب الانضمام إلى السحابة.';
+    }
+    addToast('success', 'تم إرسال طلبك بنجاح! الطلب قيد المراجعة من قبل الإدارة.');
+    return null;
+  };
+
+  const handleReviewTaxiDriverApplication = async (params: {
+    appId: string;
+    status: TaxiDriverStatus;
+    adminNote?: string;
+  }): Promise<string | null> => {
+    const isAdminActor = phoneSession?.kind === 'admin' || currentUser?.agency === 'admin';
+    if (!isAdminActor) return 'غير مصرح لك بمراجعة طلبات سائقي التاكسي.';
+    const targetApp = db.taxiDriverApplications.find((a) => a.id === params.appId);
+    if (!targetApp) return 'الطلب غير موجود.';
+
+    const nowIso = new Date().toISOString();
+    const actor = phoneAdminAccount?.fullName ?? currentUser?.fullName ?? 'المسؤول العام';
+    const actionLabel =
+      params.status === 'approved'
+        ? 'اعتماد سائق تاكسي'
+        : params.status === 'rejected'
+          ? 'رفض طلب سائق تاكسي'
+          : params.status === 'revoked'
+            ? 'سحب صلاحية سائق تاكسي'
+            : 'تحديث طلب سائق تاكسي';
+
+    const log: OperationLog = {
+      id: generateId('log'),
+      action: actionLabel,
+      details: `${targetApp.citizenName} (#${targetApp.citizenNationalId})${params.adminNote ? ` — ${params.adminNote}` : ''}`,
+      actorName: actor,
+      actorAgency: 'admin',
+      timestamp: nowIso,
+    };
+
+    try {
+      await fsUpdateTaxiDriverApplicationStatus({
+        appId: targetApp.id,
+        status: params.status,
+        adminNote: params.adminNote,
+        reviewedBy: actor,
+        reviewedAt: nowIso,
+        log,
+      });
+    } catch (err) {
+      console.error(err);
+      return 'تعذر تحديث حالة طلب السائق في السحابة.';
+    }
+    addToast('success', `${actionLabel}: ${targetApp.citizenName}`);
+    return null;
+  };
+
+  const handleDeleteTaxiDriverApplication = (appId: string) => {
+    const isAdminActor = phoneSession?.kind === 'admin' || currentUser?.agency === 'admin';
+    if (!isAdminActor) return;
+    runCloudOp(
+      fsDeleteTaxiDriverApplication(appId),
+      'تعذر حذف سجل طلب السائق من السحابة.'
+    );
+    addToast('info', 'تم حذف سجل طلب سائق التاكسي.');
   };
 
   // Global search results
@@ -4970,13 +6667,24 @@ export default function App() {
         ? currentPhoneCitizen?.wallpaperId ?? 'ios-titanium'
         : lastWallpaperId;
     const installedApps: InstallableAppId[] = isAdminPhone
-      ? ['mdt', 'taghreeda', 'tikbook', 'gang_tablet']
+      ? [
+          'mdt',
+          'taghreeda',
+          'tikbook',
+          'gang_tablet',
+          'investments',
+          'market',
+          'bills',
+          'jobs_center',
+          'rides',
+          'taxi_driver',
+        ]
       : Array.isArray(currentPhoneCitizen?.installedApps)
         ? currentPhoneCitizen.installedApps
         : currentPhoneCitizen?.mdtInstalled
           ? ['mdt']
           : [];
-    const isMdtInstalledForPhone = isAdminPhone || installedApps.includes('mdt');
+    const isMdtInstalledForPhone = !isAdminPhone && installedApps.includes('mdt');
     const openReportsCount = isAdminPhone
       ? db.emergencyReports.filter((r) => r.status !== 'مغلق').length
       : db.emergencyReports.filter(
@@ -5011,6 +6719,89 @@ export default function App() {
         ).length
       : 0;
 
+    const unpaidBillsCount = currentPhoneCitizen
+      ? db.cityBills.filter(
+          (b) => b.citizenId === currentPhoneCitizen.id && b.status === 'unpaid'
+        ).length +
+        db.records.filter(
+          (r) =>
+            r.citizenId === currentPhoneCitizen.id &&
+            r.type === 'citation' &&
+            r.fineAmount > 0 &&
+            r.status === 'غير مدفوعة'
+        ).length
+      : isAdminPhone
+        ? db.cityBills.filter((b) => b.status === 'unpaid').length
+        : 0;
+
+    const currentCitizenTaxiDriverApp = currentPhoneCitizen
+      ? db.taxiDriverApplications.find(
+          (a) => a.citizenId === currentPhoneCitizen.id || a.id === `tdrv_${currentPhoneCitizen.id}`
+        ) ?? null
+      : null;
+
+    const isApprovedCitizenTaxiDriver = Boolean(
+      isAdminPhone || currentCitizenTaxiDriverApp?.status === 'approved'
+    );
+
+    const activeRidesCount = currentPhoneCitizen
+      ? db.rideRequests.filter(
+          (r) =>
+            r.passengerId === currentPhoneCitizen.id &&
+            ['pending', 'accepted', 'en_route', 'in_progress'].includes(r.status)
+        ).length
+      : db.rideRequests.filter((r) =>
+          ['pending', 'accepted', 'en_route', 'in_progress'].includes(r.status)
+        ).length;
+
+    const activeDriverRidesCount = isApprovedCitizenTaxiDriver
+      ? db.rideRequests.filter((r) => {
+          if (r.status === 'pending') {
+            return !currentPhoneCitizen || r.passengerId !== currentPhoneCitizen.id;
+          }
+          if (['accepted', 'en_route', 'in_progress'].includes(r.status)) {
+            return isAdminPhone || (currentPhoneCitizen && r.driverId === currentPhoneCitizen.id);
+          }
+          return false;
+        }).length
+      : 0;
+
+    const phoneCitizenAgencyAcc = currentPhoneCitizen
+      ? db.accounts.find((a) => a.citizenId === currentPhoneCitizen.id && a.active)
+      : undefined;
+    const isPhonePolice = Boolean(
+      currentPhoneCitizen &&
+        (phoneCitizenAgencyAcc?.agency === 'police' ||
+          db.policeRoster.some((o) => o.citizenId === currentPhoneCitizen.id))
+    );
+    const isPhoneHealth = Boolean(
+      currentPhoneCitizen &&
+        (phoneCitizenAgencyAcc?.agency === 'health' ||
+          db.healthRoster.some((o) => o.citizenId === currentPhoneCitizen.id))
+    );
+    const isPhoneJustice = phoneCitizenAgencyAcc?.agency === 'justice';
+    const canIssuePhoneBills =
+      isAdminPhone || isPhonePolice || isPhoneHealth || isPhoneJustice;
+    const phoneBillsIssuerLabel = isAdminPhone
+      ? phoneLanguage === 'en'
+        ? 'City Administration'
+        : 'الإدارة العامة للمدينة'
+      : isPhonePolice
+        ? phoneLanguage === 'en'
+          ? 'Police Dept'
+          : 'الشرطة'
+        : isPhoneHealth
+          ? phoneLanguage === 'en'
+            ? 'EMS / Hospital'
+            : 'الصحة / المستشفى'
+          : isPhoneJustice
+            ? phoneLanguage === 'en'
+              ? 'Justice Dept'
+              : 'العدل'
+            : phoneLanguage === 'en'
+              ? 'City Official'
+              : 'جهة رسمية';
+
     const handleNotificationClick = (notif: PhoneNotificationItem) => {
       setPhoneNotifications((prev) =>
         prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n))
@@ -5018,7 +6809,7 @@ export default function App() {
       setActiveBannerNotif(null);
       if (phoneSession && !needsPhoneSetup && !isPhoneLocked) {
         if (notif.appId === 'ministry_bulletins') {
-          if (currentUser) {
+          if (currentUser && currentUser.agency !== 'admin') {
             setActiveTab('announcements');
             setDeviceMode('tablet');
           }
@@ -5028,6 +6819,184 @@ export default function App() {
         setActivePhoneApp(notif.appId);
       }
     };
+
+    if (
+      phoneSession &&
+      !needsPhoneSetup &&
+      !isPhoneLocked &&
+      isAdminPhone &&
+      activePhoneApp === 'admin_app'
+    ) {
+      return (
+        <div
+          className="min-h-screen bg-[#04060D] flex flex-col items-center justify-center lg:p-4 xl:p-6"
+          dir="rtl"
+        >
+          <div className="w-full max-w-[1440px] flex-1 min-h-screen lg:min-h-[calc(100vh-3rem)] lg:max-h-[940px] lg:rounded-[28px] lg:border-[6px] lg:border-slate-800 bg-[#070B14] shadow-2xl overflow-hidden flex flex-col relative">
+            <PhoneAdminApp
+              adminName={phoneAdminAccount?.fullName ?? 'المسؤول العام'}
+              adminUsername={phoneAdminAccount?.username ?? EXCLUSIVE_ADMIN_USERNAME}
+              theme={phoneTheme}
+              language={phoneLanguage}
+              onBack={() => {
+                setSelectedCitizenId(null);
+                setActivePhoneApp('home');
+              }}
+              settings={db.settings}
+              provinces={db.provinces}
+              jobs={db.jobs}
+              policeRanks={db.policeRanks}
+              healthRanks={db.healthRanks}
+              judgeRanks={db.judgeRanks}
+              departments={db.departments}
+              accounts={db.accounts}
+              citizens={db.citizens}
+              logs={db.logs}
+              onUpdateSettings={handleUpdateSettings}
+              onChangeAdminPassword={handleChangeAdminPassword}
+              onExportJsonBackup={handleExportJsonBackup}
+              onImportJsonBackup={handleImportJsonBackup}
+              onResetDemoData={handleResetDemoData}
+              onAddPoliceRank={handleAddPoliceRank}
+              onUpdatePoliceRank={handleUpdatePoliceRank}
+              onMovePoliceRank={handleMovePoliceRank}
+              onDeletePoliceRank={handleDeletePoliceRank}
+              onAddHealthRank={handleAddHealthRank}
+              onUpdateHealthRank={handleUpdateHealthRank}
+              onMoveHealthRank={handleMoveHealthRank}
+              onDeleteHealthRank={handleDeleteHealthRank}
+              onAddJudgeRank={handleAddJudgeRank}
+              onUpdateJudgeRank={handleUpdateJudgeRank}
+              onDeleteJudgeRank={handleDeleteJudgeRank}
+              onCreateAccount={handleCreateAccount}
+              onUpdateAccount={handleUpdateAccount}
+              onDeleteAccount={handleDeleteAccount}
+              onAddDepartment={handleAddDepartment}
+              onUpdateDepartment={handleUpdateDepartment}
+              onDeleteDepartment={handleDeleteDepartment}
+              onCreateCitizen={handleCreateCitizen}
+              onUpdateCitizen={handleUpdateCitizen}
+              onOpenCitizen={(id) => setSelectedCitizenId(id)}
+              onAddProvince={handleAddProvince}
+              onUpdateProvince={handleUpdateProvince}
+              onDeleteProvince={handleDeleteProvince}
+              onAddJob={handleAddJob}
+              onUpdateJob={handleUpdateJob}
+              onDeleteJob={handleDeleteJob}
+              onAdminAdjustBalance={handleAdminAdjustBalance}
+              onAdminDisburseSalary={handleAdminDisburseSalary}
+              onResetCitizenPhonePassword={handleResetCitizenPhonePassword}
+              taghreedaProfiles={db.taghreedaProfiles}
+              tikbookProfiles={db.tikbookProfiles}
+              onAdminVerifySocialProfile={handleAdminVerifySocialProfile}
+              actorName={phoneAdminAccount?.fullName ?? 'المسؤول العام'}
+              gangs={db.gangs}
+              gangRanks={db.gangRanks}
+              gangMembers={db.gangMembers}
+              turfZones={db.turfZones}
+              onSaveGang={handleSaveGang}
+              onDeleteGang={handleDeleteGang}
+              onSaveGangRank={handleSaveGangRank}
+              onDeleteGangRank={handleDeleteGangRank}
+              onAddGangMember={handleAddGangMember}
+              onUpdateGangMemberRank={handleUpdateGangMemberRank}
+              onRemoveGangMember={handleRemoveGangMember}
+              onSaveTurfZone={handleSaveTurfZone}
+              onDeleteTurfZone={handleDeleteTurfZone}
+              gangSupervisors={db.gangSupervisors}
+              gangBroadcastLogs={db.gangBroadcastLogs}
+              onSaveGangSupervisor={handleSaveGangSupervisor}
+              onDeleteGangSupervisor={handleDeleteGangSupervisor}
+              entityAccounts={db.entityAccounts}
+              entityTransactions={db.entityTransactions}
+              onSaveEntityAccount={handleSaveEntityAccount}
+              onDeleteEntityAccount={handleDeleteEntityAccount}
+              onAdminAdjustEntityAccount={handleAdminAdjustEntityAccount}
+              tikbookLiveStreams={db.tikbookLiveStreams}
+              tikbookLiveSpeechLogs={db.tikbookLiveSpeechLogs}
+              tikbookLiveGiftRecords={db.tikbookLiveGiftRecords}
+              tikbookLiveBans={db.tikbookLiveBans}
+              onAdminStopLiveStream={handleAdminStopLiveStream}
+              onToggleTikbookLiveBan={handleToggleTikbookLiveBan}
+              mapPins={db.mapPins}
+              onUpdateCityMapUrl={handleUpdateCityMapUrl}
+              onSaveMapPin={handleSaveMapPin}
+              onDeleteMapPin={handleDeleteMapPin}
+              onAdminUpdateCitizenPin={handleAdminUpdateCitizenPin}
+              cryptoAssets={db.cryptoAssets}
+              cryptoSettings={db.cryptoSettings}
+              cryptoNews={db.cryptoNews}
+              cryptoHoldings={db.cryptoHoldings}
+              cryptoTransactions={db.cryptoTransactions}
+              onAdminSetCryptoPrice={handleAdminSetCryptoPrice}
+              onAdminTriggerCryptoWave={handleAdminTriggerCryptoWave}
+              onAdminUpdateCryptoSettings={handleAdminUpdateCryptoSettings}
+              onAdminCreateCryptoNews={handleAdminCreateCryptoNews}
+              onAdminDeleteCryptoNews={handleAdminDeleteCryptoNews}
+              jobApplications={db.jobApplications}
+              onUpdateJobApplicationStatus={handleUpdateJobApplicationStatus}
+              onDeleteJobApplication={handleDeleteJobApplication}
+              cityBills={db.cityBills}
+              onAdminCreateCityBill={(payload) =>
+                handleCreateCityBill({ ...payload, forceAgency: 'admin' })
+              }
+              onAdminDeleteCityBill={handleDeleteCityBill}
+              taxiDriverApplications={db.taxiDriverApplications}
+              onReviewTaxiDriverApplication={handleReviewTaxiDriverApplication}
+              onDeleteTaxiDriverApplication={handleDeleteTaxiDriverApplication}
+            />
+          </div>
+          {selectedCitizen && (
+            <CitizenProfileModal
+              key={selectedCitizen.id}
+              citizen={selectedCitizen}
+              cityName={db.settings.cityName}
+              cityLogoUrl={db.settings.cityLogoUrl}
+              provinces={db.provinces}
+              jobs={db.jobs}
+              records={db.records}
+              warrants={db.warrants}
+              assets={db.assets}
+              healthReports={db.healthReports}
+              currentAgency="admin"
+              canManageCitizens={true}
+              canManageAssets={true}
+              canIssueCitations={true}
+              canManageVerdicts={true}
+              canManageWarrants={true}
+              canIssuePoliceWarrant={true}
+              canDeleteRecords={true}
+              canManageHealthReports={true}
+              onClose={() => setSelectedCitizenId(null)}
+              onUpdateCitizen={handleUpdateCitizen}
+              onAddRecord={handleAddRecord}
+              onUpdateRecordStatus={handleUpdateRecordStatus}
+              onDeleteRecord={handleDeleteRecord}
+              onAddWarrant={handleAddWarrant}
+              onUpdateWarrantStatus={handleUpdateWarrantStatus}
+              onAddAsset={handleAddAsset}
+              onUpdateAsset={handleUpdateAsset}
+              onDeleteAsset={handleDeleteAsset}
+              onAddHealthReport={handleCreateHealthReport}
+              onDeleteHealthReport={handleDeleteHealthReport}
+              onAddCityBill={(payload) => handleCreateCityBill({ ...payload, forceAgency: 'admin' })}
+              onSaveCitizenAvatar={(citId, avatarUrl) => {
+                runCloudOp(
+                  fsUpdateCitizen(citId, { avatarUrl: avatarUrl.trim() }),
+                  'تعذر تحديث صورة المواطن في السحابة.'
+                );
+                addToast('success', 'تم تحديث صورة المواطن الشخصية.');
+              }}
+              onNotify={(type, text) => addToast(type, text)}
+            />
+          )}
+          <ToastContainer
+            toasts={toasts}
+            onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))}
+          />
+        </div>
+      );
+    }
 
     if (phoneSession && !needsPhoneSetup && !isPhoneLocked && activePhoneApp === 'gang_tablet') {
       return (
@@ -5153,6 +7122,9 @@ export default function App() {
               mdtInstalled={isMdtInstalledForPhone}
               openReportsCount={openReportsCount}
               unreadMessagesCount={unreadMessagesCount}
+              unpaidBillsCount={unpaidBillsCount}
+              activeRidesCount={activeRidesCount}
+              activeDriverRidesCount={activeDriverRidesCount}
               activeGangSupervisor={activePhoneGangSupervisor}
               assignedSupervisorGangsCount={assignedSupervisorGangsCount}
               onOpenApp={(app) => {
@@ -5186,6 +7158,82 @@ export default function App() {
               onEntityWithdraw={handleCitizenEntityWithdraw}
               theme={phoneTheme}
               language={phoneLanguage}
+            />
+          ) : activePhoneApp === 'investments' ? (
+            <PhoneInvestmentsApp
+              currentCitizen={currentPhoneCitizen}
+              isAdminSession={isAdminPhone}
+              assets={db.cryptoAssets}
+              settings={db.cryptoSettings}
+              holdings={db.cryptoHoldings}
+              news={db.cryptoNews}
+              transactions={db.cryptoTransactions}
+              theme={phoneTheme}
+              language={phoneLanguage}
+              onBack={() => setActivePhoneApp('home')}
+              onBuyCrypto={handleBuyCrypto}
+              onSellCrypto={handleSellCrypto}
+            />
+          ) : activePhoneApp === 'market' ? (
+            <PhoneMarketApp
+              currentCitizen={currentPhoneCitizen}
+              isAdminSession={isAdminPhone}
+              listings={db.marketListings}
+              theme={phoneTheme}
+              language={phoneLanguage}
+              onBack={() => setActivePhoneApp('home')}
+              onCreateListing={handleCreateMarketListing}
+              onBuyFixed={handleBuyMarketFixed}
+              onPlaceBid={handlePlaceMarketBid}
+              onSettleAuction={handleSettleMarketAuction}
+              onDeleteListing={handleDeleteMarketListing}
+            />
+          ) : activePhoneApp === 'bills' ? (
+            <PhoneBillsApp
+              currentCitizen={currentPhoneCitizen}
+              isAdminSession={isAdminPhone}
+              canIssueBills={canIssuePhoneBills}
+              issuerAgencyLabel={phoneBillsIssuerLabel}
+              citizens={db.citizens}
+              bills={db.cityBills}
+              records={db.records}
+              theme={phoneTheme}
+              language={phoneLanguage}
+              onBack={() => setActivePhoneApp('home')}
+              onPayBill={handlePayCityBill}
+              onPayCitation={handlePayCitationRecord}
+              onCreateBill={(payload) => handleCreateCityBill(payload)}
+            />
+          ) : activePhoneApp === 'jobs_center' ? (
+            <PhoneJobsCenterApp
+              jobs={db.jobs}
+              theme={phoneTheme}
+              language={phoneLanguage}
+              onBack={() => setActivePhoneApp('home')}
+            />
+          ) : activePhoneApp === 'rides' ? (
+            <PhoneRidesApp
+              currentCitizen={currentPhoneCitizen}
+              isAdminSession={isAdminPhone}
+              rides={db.rideRequests}
+              theme={phoneTheme}
+              language={phoneLanguage}
+              onBack={() => setActivePhoneApp('home')}
+              onCreateRide={handleCreateRideRequest}
+              onCancelRide={(rideId) => handleUpdateRideStatus(rideId, 'cancelled')}
+            />
+          ) : activePhoneApp === 'taxi_driver' ? (
+            <PhoneTaxiDriverApp
+              currentCitizen={currentPhoneCitizen}
+              isAdminSession={isAdminPhone}
+              driverApplication={currentCitizenTaxiDriverApp}
+              rides={db.rideRequests}
+              theme={phoneTheme}
+              language={phoneLanguage}
+              onBack={() => setActivePhoneApp('home')}
+              onSubmitDriverApplication={handleSubmitTaxiDriverApplication}
+              onUpdateRideStatus={handleUpdateRideStatus}
+              onCompleteRide={handleCompleteRideWithPayment}
             />
           ) : activePhoneApp === 'messages' ? (
             <PhoneMessagesApp
@@ -5271,6 +7319,8 @@ export default function App() {
               likes={db.tweetLikes}
               comments={db.tweetComments}
               follows={db.taghreedaFollows}
+              theme={phoneTheme}
+              language={phoneLanguage}
               onBack={() => setActivePhoneApp('home')}
               onSaveProfile={(payload, isNew) =>
                 handleSaveSocialProfile('taghreeda', payload, isNew)
@@ -5360,7 +7410,7 @@ export default function App() {
 
   // ==================== LANDSCAPE TABLET MDT MODE ====================
 
-  if (!currentUser) {
+  if (!currentUser || currentUser.agency === 'admin') {
     return (
       <div className="min-h-screen bg-[#060911] lg:p-4 xl:p-6 flex items-stretch justify-center">
         <div className="w-full max-w-[1440px] lg:rounded-[28px] lg:border-[6px] lg:border-slate-800 lg:shadow-[0_32px_90px_-15px_rgba(0,0,0,0.9)] overflow-hidden bg-[#0B0F19]">
@@ -5395,18 +7445,12 @@ export default function App() {
       navActive: 'bg-emerald-600/15 text-emerald-300 border-emerald-500/40',
       badge: 'text-emerald-400',
     },
-    admin: {
-      label: 'إدارة النظام العام',
-      navActive: 'bg-violet-600/15 text-violet-300 border-violet-500/40',
-      badge: 'text-violet-400',
-    },
   }[currentUser.agency];
 
   const pendingReportsCount = db.emergencyReports.filter((r) => {
     if (r.status === 'مغلق') return false;
     if (isPolice) return r.agency === 'police';
     if (isHealth) return r.agency === 'health';
-    if (isAdmin) return true;
     return false;
   }).length;
 
@@ -5427,14 +7471,14 @@ export default function App() {
       id: 'reports',
       label: 'البلاغات الواردة 911',
       icon: <PhoneCall className="w-4 h-4" />,
-      visible: isPolice || isHealth || isAdmin,
+      visible: isPolice || isHealth,
       badge: pendingReportsCount,
     },
     {
       id: 'announcements',
       label: 'التعميمات الوزارية',
       icon: <Megaphone className="w-4 h-4" />,
-      visible: isPolice || isHealth || isJustice || isAdmin,
+      visible: isPolice || isHealth || isJustice,
     },
     {
       id: 'citizens',
@@ -5446,43 +7490,37 @@ export default function App() {
       id: 'records',
       label: 'المخالفات والأحكام',
       icon: <FileText className="w-4 h-4" />,
-      visible: isPolice || isJustice || isAdmin,
+      visible: isPolice || isJustice,
     },
     {
       id: 'warrants',
       label: 'نظام المطلوبين',
       icon: <Siren className="w-4 h-4" />,
-      visible: isPolice || isJustice || isAdmin,
+      visible: isPolice || isJustice,
     },
     {
       id: 'roster',
       label: 'قائمة العساكر',
       icon: <CityEmblem variant="police" size={18} />,
-      visible: isPolice || isAdmin,
+      visible: isPolice,
     },
     {
       id: 'health_roster',
       label: 'كادر وزارة الصحة',
       icon: <CityEmblem variant="health" size={18} />,
-      visible: isHealth || isAdmin,
+      visible: isHealth,
     },
     {
       id: 'health_reports',
       label: 'التقارير الصحية',
       icon: <HeartPulse className="w-4 h-4" />,
-      visible: isHealth || isAdmin,
+      visible: isHealth,
     },
     {
       id: 'live_support_ledger',
       label: 'سجل دعم البثوث',
       icon: <Gift className="w-4 h-4" />,
-      visible: isJustice || isAdmin,
-    },
-    {
-      id: 'admin',
-      label: 'لوحة تحكم المسؤول',
-      icon: <Settings2 className="w-4 h-4" />,
-      visible: isAdmin,
+      visible: isJustice,
     },
   ];
 
@@ -5873,7 +7911,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'reports' && (isPolice || isHealth || isAdmin) && (
+              {activeTab === 'reports' && (isPolice || isHealth) && (
                 <IncomingReportsView
                   currentAgency={currentUser.agency}
                   reports={db.emergencyReports}
@@ -5883,23 +7921,21 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'announcements' && (isPolice || isHealth || isJustice || isAdmin) && (
+              {activeTab === 'announcements' && (isPolice || isHealth || isJustice) && (
                 <MinistryAnnouncementsView
                   cityName={db.settings.cityName}
                   currentAgency={
-                    isAdmin ? 'admin' : isHealth ? 'health' : isJustice ? 'justice' : 'police'
+                    isHealth ? 'health' : isJustice ? 'justice' : 'police'
                   }
                   announcements={db.ministryAnnouncements}
                   defaultSenderName={currentUser.fullName}
                   defaultSenderRank={currentRankName}
                   canPublish={
-                    isAdmin ||
                     (isPolice && commandMode) ||
                     (isHealth && healthCommandMode) ||
                     (isJustice && (judgePerms.manageVerdicts || judgePerms.manageWarrants))
                   }
                   canDelete={
-                    isAdmin ||
                     (isPolice && commandMode) ||
                     (isHealth && healthCommandMode) ||
                     (isJustice && judgePerms.deleteRecords)
@@ -5914,17 +7950,15 @@ export default function App() {
                   citizens={db.citizens}
                   provinces={db.provinces}
                   jobs={db.jobs}
-                  isAdmin={isAdmin}
                   canManageCitizens={canManageCitizens}
                   onOpenCitizen={(id) => setSelectedCitizenId(id)}
-                  onCopyCitizenCredentials={handleCopyCitizenCredentials}
                   onCreateCitizen={handleCreateCitizen}
                   onUpdateCitizen={handleUpdateCitizen}
                   onDeleteCitizen={handleDeleteCitizen}
                 />
               )}
 
-              {activeTab === 'records' && (isPolice || isJustice || isAdmin) && (
+              {activeTab === 'records' && (isPolice || isJustice) && (
                 <RecordsView
                   cityName={db.settings.cityName}
                   records={db.records}
@@ -5940,7 +7974,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'warrants' && (isPolice || isJustice || isAdmin) && (
+              {activeTab === 'warrants' && (isPolice || isJustice) && (
                 <WarrantsView
                   cityName={db.settings.cityName}
                   warrants={db.warrants}
@@ -5954,7 +7988,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'roster' && (isPolice || isAdmin) && (
+              {activeTab === 'roster' && isPolice && (
                 <PoliceRosterView
                   roster={db.policeRoster}
                   citizens={db.citizens}
@@ -5978,7 +8012,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'health_roster' && (isHealth || isAdmin) && (
+              {activeTab === 'health_roster' && isHealth && (
                 <HealthRosterView
                   roster={db.healthRoster}
                   citizens={db.citizens}
@@ -6000,105 +8034,19 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'health_reports' && (isHealth || isAdmin) && (
+              {activeTab === 'health_reports' && isHealth && (
                 <HealthReportsView
                   healthReports={db.healthReports}
                   citizens={db.citizens}
-                  canDeleteReports={isAdmin || healthCommandMode}
+                  canDeleteReports={healthCommandMode}
                   onOpenCitizen={(id) => setSelectedCitizenId(id)}
                   onCreateHealthReport={handleCreateHealthReport}
                   onDeleteHealthReport={handleDeleteHealthReport}
                 />
               )}
 
-              {activeTab === 'live_support_ledger' && (isJustice || isAdmin) && (
+              {activeTab === 'live_support_ledger' && isJustice && (
                 <LiveSupportLedgerView giftRecords={db.tikbookLiveGiftRecords} />
-              )}
-
-              {activeTab === 'admin' && isAdmin && (
-                <AdminPanelView
-                  settings={db.settings}
-                  provinces={db.provinces}
-                  jobs={db.jobs}
-                  policeRanks={db.policeRanks}
-                  healthRanks={db.healthRanks}
-                  judgeRanks={db.judgeRanks}
-                  departments={db.departments}
-                  accounts={db.accounts}
-                  citizens={db.citizens}
-                  logs={db.logs}
-                  onUpdateSettings={handleUpdateSettings}
-                  onChangeAdminPassword={handleChangeAdminPassword}
-                  onExportJsonBackup={handleExportJsonBackup}
-                  onImportJsonBackup={handleImportJsonBackup}
-                  onResetDemoData={handleResetDemoData}
-                  onAddPoliceRank={handleAddPoliceRank}
-                  onUpdatePoliceRank={handleUpdatePoliceRank}
-                  onMovePoliceRank={handleMovePoliceRank}
-                  onDeletePoliceRank={handleDeletePoliceRank}
-                  onAddHealthRank={handleAddHealthRank}
-                  onUpdateHealthRank={handleUpdateHealthRank}
-                  onMoveHealthRank={handleMoveHealthRank}
-                  onDeleteHealthRank={handleDeleteHealthRank}
-                  onAddJudgeRank={handleAddJudgeRank}
-                  onUpdateJudgeRank={handleUpdateJudgeRank}
-                  onDeleteJudgeRank={handleDeleteJudgeRank}
-                  onCreateAccount={handleCreateAccount}
-                  onUpdateAccount={handleUpdateAccount}
-                  onDeleteAccount={handleDeleteAccount}
-                  onAddDepartment={handleAddDepartment}
-                  onUpdateDepartment={handleUpdateDepartment}
-                  onDeleteDepartment={handleDeleteDepartment}
-                  onCreateCitizen={handleCreateCitizen}
-                  onUpdateCitizen={handleUpdateCitizen}
-                  onOpenCitizen={(id) => setSelectedCitizenId(id)}
-                  onAddProvince={handleAddProvince}
-                  onUpdateProvince={handleUpdateProvince}
-                  onDeleteProvince={handleDeleteProvince}
-                  onAddJob={handleAddJob}
-                  onUpdateJob={handleUpdateJob}
-                  onDeleteJob={handleDeleteJob}
-                  onAdminAdjustBalance={handleAdminAdjustBalance}
-                  onAdminDisburseSalary={handleAdminDisburseSalary}
-                  onResetCitizenPhonePassword={handleResetCitizenPhonePassword}
-                  taghreedaProfiles={db.taghreedaProfiles}
-                  tikbookProfiles={db.tikbookProfiles}
-                  onAdminVerifySocialProfile={handleAdminVerifySocialProfile}
-                  actorName={currentUser.fullName}
-                  gangs={db.gangs}
-                  gangRanks={db.gangRanks}
-                  gangMembers={db.gangMembers}
-                  turfZones={db.turfZones}
-                  onSaveGang={handleSaveGang}
-                  onDeleteGang={handleDeleteGang}
-                  onSaveGangRank={handleSaveGangRank}
-                  onDeleteGangRank={handleDeleteGangRank}
-                  onAddGangMember={handleAddGangMember}
-                  onUpdateGangMemberRank={handleUpdateGangMemberRank}
-                  onRemoveGangMember={handleRemoveGangMember}
-                  onSaveTurfZone={handleSaveTurfZone}
-                  onDeleteTurfZone={handleDeleteTurfZone}
-                  gangSupervisors={db.gangSupervisors}
-                  gangBroadcastLogs={db.gangBroadcastLogs}
-                  onSaveGangSupervisor={handleSaveGangSupervisor}
-                  onDeleteGangSupervisor={handleDeleteGangSupervisor}
-                  entityAccounts={db.entityAccounts}
-                  entityTransactions={db.entityTransactions}
-                  onSaveEntityAccount={handleSaveEntityAccount}
-                  onDeleteEntityAccount={handleDeleteEntityAccount}
-                  onAdminAdjustEntityAccount={handleAdminAdjustEntityAccount}
-                  tikbookLiveStreams={db.tikbookLiveStreams}
-                  tikbookLiveSpeechLogs={db.tikbookLiveSpeechLogs}
-                  tikbookLiveGiftRecords={db.tikbookLiveGiftRecords}
-                  tikbookLiveBans={db.tikbookLiveBans}
-                  onAdminStopLiveStream={handleAdminStopLiveStream}
-                  onToggleTikbookLiveBan={handleToggleTikbookLiveBan}
-                  mapPins={db.mapPins}
-                  onUpdateCityMapUrl={handleUpdateCityMapUrl}
-                  onSaveMapPin={handleSaveMapPin}
-                  onDeleteMapPin={handleDeleteMapPin}
-                  onAdminUpdateCitizenPin={handleAdminUpdateCitizenPin}
-                />
               )}
             </div>
           </main>
@@ -6138,6 +8086,7 @@ export default function App() {
             onDeleteAsset={handleDeleteAsset}
             onAddHealthReport={handleCreateHealthReport}
             onDeleteHealthReport={handleDeleteHealthReport}
+            onAddCityBill={(payload) => handleCreateCityBill(payload)}
             onSaveCitizenAvatar={(citId, avatarUrl) => {
               runCloudOp(
                 fsUpdateCitizen(citId, { avatarUrl: avatarUrl.trim() }),

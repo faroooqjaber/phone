@@ -20,6 +20,7 @@ import {
   Eye,
   EyeOff,
   IdCard,
+  Receipt,
 } from 'lucide-react';
 import {
   AgencyType,
@@ -27,6 +28,7 @@ import {
   Citizen,
   CitizenAsset,
   CitizenStatus,
+  CityBillCategory,
   CriminalRecord,
   DEFAULT_JOB_TITLE,
   HealthReport,
@@ -125,6 +127,12 @@ interface CitizenProfileModalProps {
     notes: string;
   }) => string | null;
   onDeleteHealthReport: (reportId: string) => void;
+  onAddCityBill?: (payload: {
+    citizenId: string;
+    category: CityBillCategory;
+    amount: number;
+    reason: string;
+  }) => Promise<string | null> | string | null;
   onSaveCitizenAvatar?: (citizenId: string, avatarUrl: string) => void;
   onNotify?: (type: 'success' | 'error' | 'info' | 'warning', text: string) => void;
 }
@@ -160,6 +168,7 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
   onDeleteAsset,
   onAddHealthReport,
   onDeleteHealthReport,
+  onAddCityBill,
   onSaveCitizenAvatar,
   onNotify,
 }) => {
@@ -214,6 +223,12 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
   const [hrDiagnosis, setHrDiagnosis] = useState('');
   const [hrTreatment, setHrTreatment] = useState('');
   const [hrNotes, setHrNotes] = useState('');
+  const [showBillForm, setShowBillForm] = useState(false);
+  const [billCat, setBillCat] = useState<CityBillCategory>(
+    currentAgency === 'health' ? 'hospital' : currentAgency === 'police' ? 'traffic' : 'gov'
+  );
+  const [billAmt, setBillAmt] = useState('250');
+  const [billReason, setBillReason] = useState('');
 
   if (!citizen) return null;
 
@@ -766,6 +781,7 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
                     setShowRecordForm(false);
                     setShowWarrantForm(false);
                     setShowAssetForm(false);
+                    setShowBillForm(false);
                     setActiveTab('healthReports');
                   }}
                   className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors"
@@ -774,7 +790,104 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
                   <span>رفع تقرير صحي</span>
                 </button>
               )}
+              {onAddCityBill && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowBillForm((v) => !v);
+                    setShowRecordForm(false);
+                    setShowWarrantForm(false);
+                    setShowAssetForm(false);
+                    setShowHealthForm(false);
+                  }}
+                  className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors"
+                >
+                  <Receipt className="w-3.5 h-3.5" />
+                  <span>إصدار فاتورة مالية</span>
+                </button>
+              )}
             </div>
+
+            {showBillForm && onAddCityBill && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const amt = Number(billAmt);
+                  if (!Number.isFinite(amt) || amt < 1 || !billReason.trim()) return;
+                  const err = await onAddCityBill({
+                    citizenId: citizen.id,
+                    category: billCat,
+                    amount: Math.round(amt),
+                    reason: billReason.trim(),
+                  });
+                  if (err) {
+                    onNotify?.('error', err);
+                  } else {
+                    setBillReason('');
+                    setShowBillForm(false);
+                    onNotify?.('success', 'تم إصدار الفاتورة المالية للمواطن بنجاح.');
+                  }
+                }}
+                className="mt-4 p-4 rounded-lg bg-[#0B0F19] border border-sky-500/30 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-bold text-white">إصدار فاتورة مالية لهاتف المواطن</h4>
+                  <button
+                    type="button"
+                    onClick={() => setShowBillForm(false)}
+                    className="text-xs text-slate-400 hover:text-white py-1 px-2"
+                  >
+                    إغلاق
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">تصنيف الفاتورة</label>
+                    <select
+                      value={billCat}
+                      onChange={(e) => setBillCat(e.target.value as CityBillCategory)}
+                      className="w-full min-h-[40px] px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-xs text-white"
+                    >
+                      <option value="traffic">مخالفة مرورية</option>
+                      <option value="workshop">فاتورة ورشة</option>
+                      <option value="hospital">فاتورة مستشفى</option>
+                      <option value="gov">رسوم حكومية</option>
+                      <option value="other">فاتورة أخرى</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">المبلغ ($)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={billAmt}
+                      onChange={(e) => setBillAmt(e.target.value)}
+                      className="w-full min-h-[40px] px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-xs font-mono-tabular text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">السبب</label>
+                    <input
+                      type="text"
+                      required
+                      value={billReason}
+                      onChange={(e) => setBillReason(e.target.value)}
+                      placeholder="سبب الفاتورة أو الغرامة..."
+                      className="w-full min-h-[40px] px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-xs text-white"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white"
+                  >
+                    إصدار الفاتورة الآن
+                  </button>
+                </div>
+              </form>
+            )}
 
             {showHealthForm && canManageHealthReports && (
               <form
