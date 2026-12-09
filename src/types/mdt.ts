@@ -161,7 +161,8 @@ export type InstallableAppId =
   | 'bills'
   | 'jobs_center'
   | 'rides'
-  | 'taxi_driver';
+  | 'taxi_driver'
+  | 'notes';
 
 export type PhoneThemeMode = 'dark' | 'light';
 
@@ -188,6 +189,7 @@ export interface Citizen {
   phoneTheme?: PhoneThemeMode;
   phoneLanguage?: PhoneLanguage;
   phoneSetupCompleted?: boolean;
+  soundNotificationsEnabled?: boolean;
 }
 
 export interface PoliceOfficer {
@@ -475,6 +477,30 @@ export interface TikbookLiveStream {
   totalGiftsValue: number;
   startedAt: string;
   endedAt?: string;
+  pkActive?: boolean;
+  pkMatchId?: string;
+  pkHostStreamId?: string;
+  pkHostOwnerId?: string;
+  pkHostName?: string;
+  pkHostCharacterId?: TikbookLiveCharacterId;
+  pkOpponentStreamId?: string;
+  pkOpponentOwnerId?: string;
+  pkOpponentName?: string;
+  pkOpponentCharacterId?: TikbookLiveCharacterId;
+  pkHostScore?: number;
+  pkOpponentScore?: number;
+  pkMultiplier?: 1 | 2 | 3 | 5;
+  pkDurationSec?: number;
+  pkStartedAt?: string;
+  pkEndsAt?: string;
+  pkWinner?: 'host' | 'opponent' | 'draw' | '';
+  pkInviteStatus?: 'none' | 'sent' | 'received' | 'accepted' | '';
+  pkInviteFromStreamId?: string;
+  pkInviteFromOwnerId?: string;
+  pkInviteFromName?: string;
+  pkInviteFromCharacterId?: TikbookLiveCharacterId;
+  pkInviteTargetStreamId?: string;
+  pkInviteTargetName?: string;
 }
 
 export interface TikbookLiveMessage {
@@ -795,6 +821,7 @@ export interface SystemSettings {
   adminPhonePin?: string;
   adminPhoneTheme?: PhoneThemeMode;
   adminPhoneLanguage?: PhoneLanguage;
+  adminSoundNotificationsEnabled?: boolean;
   jobsInitialized?: boolean;
 }
 
@@ -864,6 +891,7 @@ export interface MDTDatabase {
   jobApplications: JobApplication[];
   rideRequests: RideRequest[];
   taxiDriverApplications: TaxiDriverApplication[];
+  citizenNotes: CitizenNote[];
 }
 
 export interface ToastMessage {
@@ -1076,6 +1104,27 @@ export interface TaxiDriverApplication {
   reviewedAt?: string;
 }
 
+export type CitizenNoteColorTag = 'amber' | 'sky' | 'emerald' | 'rose' | 'violet' | 'slate';
+
+export interface CitizenNoteChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface CitizenNote {
+  id: string;
+  ownerId: string;
+  ownerType: 'citizen' | 'admin';
+  title: string;
+  content: string;
+  checklist: CitizenNoteChecklistItem[];
+  isPinned: boolean;
+  colorTag: CitizenNoteColorTag;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type PhoneAppId =
   | 'home'
   | 'admin_app'
@@ -1095,4 +1144,5 @@ export type PhoneAppId =
   | 'jobs_center'
   | 'rides'
   | 'taxi_driver'
+  | 'notes'
   | 'settings';

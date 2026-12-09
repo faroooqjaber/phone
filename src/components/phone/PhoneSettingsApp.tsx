@@ -1,18 +1,20 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowRight,
+  Bell,
+  BellRing,
   Camera,
   Check,
   Globe,
   Image as ImageIcon,
   KeyRound,
   Link2,
-  Moon,
   Palette,
   ShieldCheck,
-  Sun,
   Trash2,
   Upload,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   Citizen,
@@ -24,6 +26,16 @@ import {
 import { getCitizenFullName } from '../../utils/mdtHelpers';
 import { getPhoneCopy } from '../../utils/phoneI18n';
 import { AVATAR_PRESETS, PHONE_WALLPAPERS } from '../../utils/phoneThemes';
+import {
+  getBrowserPushEnabled,
+  getNotificationPermission,
+  playNotificationChime,
+  requestNotificationPermission,
+  setBrowserPushEnabled,
+  showBrowserNotification,
+  unlockAudioContext,
+  type BrowserNotificationPermissionState,
+} from '../../utils/notificationSound';
 import { AvatarBadge } from './AvatarBadge';
 import { ImageCropperModal } from '../ImageCropperModal';
 
@@ -36,6 +48,9 @@ interface PhoneSettingsAppProps {
   currentPin: string;
   currentTheme: PhoneThemeMode;
   currentLanguage: PhoneLanguage;
+  soundNotificationsEnabled?: boolean;
+  browserNotifPerm?: BrowserNotificationPermissionState;
+  onBrowserNotifPermChange?: (perm: BrowserNotificationPermissionState) => void;
   onBack: () => void;
   onSaveAvatar: (avatarUrl: string) => void;
   onSaveWallpaper: (wallpaperId: PhoneWallpaperId) => void;
@@ -43,6 +58,7 @@ interface PhoneSettingsAppProps {
     phonePin?: string;
     phoneTheme?: PhoneThemeMode;
     phoneLanguage?: PhoneLanguage;
+    soundNotificationsEnabled?: boolean;
   }) => Promise<void>;
 }
 
@@ -53,15 +69,17 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
   currentAvatarUrl,
   currentWallpaperId,
   currentPin,
-  currentTheme,
   currentLanguage,
+  soundNotificationsEnabled = true,
+  browserNotifPerm,
+  onBrowserNotifPermChange,
   onBack,
   onSaveAvatar,
   onSaveWallpaper,
   onSavePreferences,
 }) => {
   const copy = getPhoneCopy(currentLanguage);
-  const isDark = currentTheme === 'dark';
+  const isDark = true;
   const isEn = currentLanguage === 'en';
   const displayName = isAdminSession
     ? adminAccount?.fullName ?? (isEn ? 'System Admin' : 'المسؤول العام')
@@ -79,6 +97,72 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
   const [pinInput, setPinInput] = useState(currentPin || '');
   const [pinStatus, setPinStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [savingPref, setSavingPref] = useState(false);
+  const [localPushPerm, setLocalPushPerm] = useState<BrowserNotificationPermissionState>(() =>
+    getNotificationPermission()
+  );
+  const pushPerm = browserNotifPerm ?? localPushPerm;
+  const [browserPushEnabled, setBrowserPushEnabledState] = useState<boolean>(() =>
+    getBrowserPushEnabled()
+  );
+  const [pushFeedback, setPushFeedback] = useState<{ type: 'ok' | 'warn'; text: string } | null>(null);
+
+  const isPushFullyActive = pushPerm === 'granted' && browserPushEnabled;
+
+  const handleToggleSound = async () => {
+    const next = !soundNotificationsEnabled;
+    unlockAudioContext();
+    if (next) {
+      playNotificationChime('success');
+    }
+    setSavingPref(true);
+    try {
+      await onSavePreferences({ soundNotificationsEnabled: next });
+    } finally {
+      setSavingPref(false);
+    }
+  };
+
+  const fireBrowserTestNotification = () => {
+    showBrowserNotification({
+      title: isEn ? 'Browser Notifications Active' : 'إشعارات المتصفح تعمل بنجاح',
+      body: isEn
+        ? 'You will receive instant alerts for live streams, PK invites & messages.'
+        : 'ستصلك تنبيهات البثوث المباشرة ودعوات التحدي والرسائل فوراً!',
+      tag: 'settings-browser-push-test',
+      onlyWhenBackground: false,
+    });
+  };
+
+  const handleEnableBrowserPush = async () => {
+    unlockAudioContext();
+    setPushFeedback(null);
+    setBrowserPushEnabled(true);
+    setBrowserPushEnabledState(true);
+
+    const res = await requestNotificationPermission();
+    setLocalPushPerm(res);
+    onBrowserNotifPermChange?.(res);
+
+    if (res === 'granted') {
+      playNotificationChime('success');
+      fireBrowserTestNotification();
+      setPushFeedback({ type: 'ok', text: copy.settings.browserPushActivatedNotice });
+    } else if (res === 'denied') {
+      setPushFeedback({ type: 'warn', text: copy.settings.browserPushBlockedHint });
+    } else if (res === 'unsupported') {
+      setPushFeedback({ type: 'warn', text: copy.settings.browserPushUnsupported });
+    }
+  };
+
+  const handleToggleBrowserPush = async () => {
+    if (isPushFullyActive) {
+      setBrowserPushEnabled(false);
+      setBrowserPushEnabledState(false);
+      setPushFeedback(null);
+      return;
+    }
+    await handleEnableBrowserPush();
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -206,61 +290,10 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
           </button>
         </section>
 
-        {/* Display, Appearance & Language Group */}
+        {/* Language Group */}
         <div className="space-y-1.5">
           <p className={sectionLabelClass}>{copy.settings.appearanceSection}</p>
           <section className={groupCardClass}>
-            {/* Theme Row */}
-            <div className={`p-3.5 space-y-2.5 border-b ${rowDividerClass}`}>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-blue-600 text-white flex items-center justify-center shadow-sm">
-                    {isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
-                  </span>
-                  <span className="text-xs font-bold">{copy.settings.themeLabel}</span>
-                </div>
-              </div>
-
-              {/* iOS Segmented Pill Control */}
-              <div
-                className={`grid grid-cols-2 p-1 rounded-xl ${
-                  isDark ? 'bg-black/60' : 'bg-slate-100'
-                }`}
-              >
-                <button
-                  type="button"
-                  disabled={savingPref}
-                  onClick={() => onSavePreferences({ phoneTheme: 'dark' })}
-                  className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                    currentTheme === 'dark'
-                      ? isDark
-                        ? 'bg-[#2C2C2E] text-white shadow'
-                        : 'bg-white text-slate-900 shadow-sm'
-                      : 'opacity-60 hover:opacity-100'
-                  }`}
-                >
-                  <Moon className="w-3.5 h-3.5" />
-                  <span>{copy.settings.darkMode}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={savingPref}
-                  onClick={() => onSavePreferences({ phoneTheme: 'light' })}
-                  className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                    currentTheme === 'light'
-                      ? isDark
-                        ? 'bg-[#2C2C2E] text-white shadow'
-                        : 'bg-white text-slate-900 shadow-sm'
-                      : 'opacity-60 hover:opacity-100'
-                  }`}
-                >
-                  <Sun className="w-3.5 h-3.5" />
-                  <span>{copy.settings.lightMode}</span>
-                </button>
-              </div>
-            </div>
-
             {/* Language Row */}
             <div className="p-3.5 space-y-2.5">
               <div className="flex items-center gap-2.5">
@@ -305,6 +338,177 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
                   English (EN)
                 </button>
               </div>
+            </div>
+          </section>
+        </div>
+
+        {/* Notifications & Sound Alerts Group */}
+        <div className="space-y-1.5">
+          <p className={sectionLabelClass}>{copy.settings.notificationsSection}</p>
+          <section className={groupCardClass}>
+            {/* Sound Alerts Row */}
+            <div className={`p-3.5 flex items-center justify-between gap-3 border-b ${rowDividerClass}`}>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className={`w-7 h-7 rounded-lg text-white flex items-center justify-center shadow-sm shrink-0 ${
+                    soundNotificationsEnabled
+                      ? 'bg-gradient-to-br from-emerald-500 to-teal-600'
+                      : 'bg-slate-500'
+                  }`}
+                >
+                  {soundNotificationsEnabled ? (
+                    <Volume2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <VolumeX className="w-3.5 h-3.5" />
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold truncate">{copy.settings.soundAlertsLabel}</p>
+                  <p className="text-[10px] opacity-60 leading-snug">
+                    {copy.settings.soundAlertsDesc}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockAudioContext();
+                    playNotificationChime('default');
+                  }}
+                  className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold transition-colors ${
+                    isDark
+                      ? 'bg-white/10 hover:bg-white/15 text-sky-300'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {copy.settings.testSoundBtn}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingPref}
+                  onClick={handleToggleSound}
+                  role="switch"
+                  aria-checked={soundNotificationsEnabled}
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center ${
+                    soundNotificationsEnabled
+                      ? 'bg-emerald-500 justify-end'
+                      : isDark
+                        ? 'bg-white/20 justify-start'
+                        : 'bg-slate-300 justify-start'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
+                </button>
+              </div>
+            </div>
+
+            {/* Browser Push Notifications Row */}
+            <div className="p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-7 h-7 rounded-lg text-white flex items-center justify-center shadow-sm shrink-0 ${
+                      isPushFullyActive
+                        ? 'bg-gradient-to-br from-rose-500 to-pink-600'
+                        : 'bg-slate-600'
+                    }`}
+                  >
+                    {isPushFullyActive ? (
+                      <BellRing className="w-3.5 h-3.5" />
+                    ) : (
+                      <Bell className="w-3.5 h-3.5" />
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold truncate">{copy.settings.browserPushLabel}</p>
+                    <p className="text-[10px] opacity-60 leading-snug">
+                      {copy.settings.browserPushDesc}
+                    </p>
+                  </div>
+                </div>
+
+                {pushPerm !== 'unsupported' && (
+                  <button
+                    type="button"
+                    onClick={handleToggleBrowserPush}
+                    role="switch"
+                    aria-checked={isPushFullyActive}
+                    aria-label={copy.settings.browserPushLabel}
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                      isPushFullyActive
+                        ? 'bg-emerald-500 justify-end'
+                        : 'bg-white/20 justify-start'
+                    }`}
+                  >
+                    <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <div>
+                  {isPushFullyActive ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 text-[10px] font-bold">
+                      <Check className="w-3 h-3" />
+                      <span>{copy.settings.browserPushEnabled}</span>
+                    </span>
+                  ) : pushPerm === 'granted' && !browserPushEnabled ? (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-400 text-[10px] font-bold">
+                      {copy.settings.browserPushPaused}
+                    </span>
+                  ) : pushPerm === 'denied' ? (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-400 text-[10px] font-bold">
+                      {copy.settings.browserPushBlocked}
+                    </span>
+                  ) : pushPerm === 'unsupported' ? (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-500/15 text-slate-400 text-[10px] font-bold">
+                      {copy.settings.browserPushUnsupported}
+                    </span>
+                  ) : null}
+                </div>
+
+                {pushPerm !== 'unsupported' && (
+                  <div className="flex items-center gap-1.5">
+                    {isPushFullyActive ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          unlockAudioContext();
+                          playNotificationChime('default');
+                          fireBrowserTestNotification();
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-sky-300 text-[11px] font-bold transition-colors"
+                      >
+                        <BellRing className="w-3.5 h-3.5" />
+                        <span>{copy.settings.browserPushTestBtn}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleEnableBrowserPush}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-[11px] font-bold text-white shadow-sm transition-colors"
+                      >
+                        <BellRing className="w-3.5 h-3.5" />
+                        <span>{copy.settings.browserPushEnableBtn}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {(pushFeedback || pushPerm === 'denied') && (
+                <p
+                  className={`text-[10.5px] leading-relaxed font-medium rounded-xl px-2.5 py-2 border ${
+                    pushFeedback?.type === 'ok'
+                      ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                      : 'bg-amber-500/10 border-amber-500/25 text-amber-300'
+                  }`}
+                >
+                  {pushFeedback?.text ?? copy.settings.browserPushBlockedHint}
+                </p>
+              )}
             </div>
           </section>
         </div>

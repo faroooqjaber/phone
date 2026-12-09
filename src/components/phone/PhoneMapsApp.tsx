@@ -164,14 +164,15 @@ export const PhoneMapsApp: React.FC<PhoneMapsAppProps> = ({
               ? { width: '100%' }
               : { width: `${Math.round(zoom * 100)}%`, minWidth: '100%' }
           }
-          className="relative mx-auto transition-[width] duration-150 ease-out pb-24"
+          className="mx-auto transition-[width] duration-150 ease-out pb-24"
         >
-          <img
-            src={effectiveMapUrl}
-            alt={cityName}
-            draggable={false}
-            className="w-full h-auto block select-none pointer-events-none"
-          />
+          <div className="relative w-full">
+            <img
+              src={effectiveMapUrl}
+              alt={cityName}
+              draggable={false}
+              className="w-full h-auto block select-none pointer-events-none"
+            />
 
           {/* Landmark Pin Markers */}
           {filteredPins.map((pin) => {
@@ -213,14 +214,15 @@ export const PhoneMapsApp: React.FC<PhoneMapsAppProps> = ({
               </button>
             );
           })}
+          </div>
         </div>
       </div>
 
       {/* 2. Floating Translucent Apple Maps Search & Category Chips Bar */}
-      <div className="pointer-events-none absolute top-2.5 inset-x-2.5 z-20 space-y-2">
+      <div className="pointer-events-none absolute top-2.5 inset-x-2.5 z-20 space-y-2 max-w-full min-w-0 overflow-hidden">
         {/* Search Row */}
         <div
-          className={`pointer-events-auto flex items-center gap-1.5 p-1.5 rounded-2xl border backdrop-blur-xl shadow-xl ${surfaceGlass}`}
+          className={`pointer-events-auto flex items-center gap-1.5 p-1.5 rounded-2xl border backdrop-blur-xl shadow-xl min-w-0 ${surfaceGlass}`}
         >
           <button
             type="button"
@@ -288,7 +290,7 @@ export const PhoneMapsApp: React.FC<PhoneMapsAppProps> = ({
         </div>
 
         {/* Floating Horizontal Category Pills */}
-        <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+        <div className="pointer-events-auto w-full max-w-full min-w-0 flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
           <button
             type="button"
             onClick={() => setActiveCategory('all')}
@@ -370,8 +372,12 @@ export const PhoneMapsApp: React.FC<PhoneMapsAppProps> = ({
       {/* Empty State Indicator */}
       {filteredPins.length === 0 && (
         <div className="pointer-events-none absolute inset-x-4 top-28 z-10 flex justify-center">
-          <div className="px-3.5 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[11px] text-slate-200 flex items-center gap-1.5 shadow">
-            <MapPinIcon className="w-3.5 h-3.5 text-sky-400" />
+          <div className={`px-3.5 py-1.5 rounded-full backdrop-blur-md border text-[11px] flex items-center gap-1.5 shadow ${
+            isLight
+              ? 'bg-white/92 border-slate-200 text-slate-800'
+              : 'bg-black/75 border-white/15 text-slate-200'
+          }`}>
+            <MapPinIcon className="w-3.5 h-3.5 text-sky-500" />
             <span>{copy.maps.noPins}</span>
           </div>
         </div>
@@ -508,7 +514,7 @@ export const PhoneMapsApp: React.FC<PhoneMapsAppProps> = ({
 
           {/* Expanded Landmarks List */}
           {sheetExpanded && (
-            <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-1.5 border-t border-black/5 dark:border-white/10 pt-2">
+            <div className={`flex-1 overflow-y-auto px-3 pb-3 space-y-1.5 border-t pt-2 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
               {filteredPins.length === 0 ? (
                 <p className="py-6 text-center text-xs opacity-60">{copy.maps.noPins}</p>
               ) : (

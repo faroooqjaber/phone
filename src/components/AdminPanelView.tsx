@@ -3778,7 +3778,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                           <AvatarBadge
                             avatarUrl={matchedCitizen?.avatarUrl}
                             name={app.citizenName}
-                            size={44}
+                            sizeClass="w-11 h-11"
                           />
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">

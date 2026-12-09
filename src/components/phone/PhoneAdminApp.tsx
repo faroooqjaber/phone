@@ -333,9 +333,17 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
 
   const renderSidebarContent = () => (
     <div className="flex flex-col h-full">
-      <div className="p-4 border-b border-white/10 flex items-center gap-3 shrink-0">
-        <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-600 to-amber-500 p-[1.5px] shadow-lg shadow-indigo-950/50 shrink-0">
-          <div className="w-full h-full rounded-[14px] bg-[#0B0F19] flex items-center justify-center overflow-hidden">
+      <div
+        className={`p-4 border-b flex items-center gap-3 shrink-0 ${
+          isLight ? 'border-slate-200' : 'border-white/10'
+        }`}
+      >
+        <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-600 to-amber-500 p-[1.5px] shadow-md shrink-0">
+          <div
+            className={`w-full h-full rounded-[14px] flex items-center justify-center overflow-hidden ${
+              isLight ? 'bg-white' : 'bg-[#0B0F19]'
+            }`}
+          >
             <CityLogo
               logoUrl={adminProps.settings.cityLogoUrl}
               cityName={adminProps.settings.cityName}
@@ -346,10 +354,14 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
           </div>
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-black text-white truncate">
+          <p className={`text-xs font-black truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
             {adminProps.settings.cityName || 'المدينة الذكية'}
           </p>
-          <p className="text-[11px] font-semibold text-indigo-300 truncate">
+          <p
+            className={`text-[11px] font-semibold truncate ${
+              isLight ? 'text-indigo-600' : 'text-indigo-300'
+            }`}
+          >
             تطبيق الإدارة المستقل
           </p>
         </div>
@@ -358,20 +370,31 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
       <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
         {sidebarGroups.map((group) => (
           <div key={group.title} className="space-y-1">
-            <p className="px-2.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+            <p
+              className={`px-2.5 text-[10px] font-extrabold uppercase tracking-wider ${
+                isLight ? 'text-slate-500' : 'text-slate-400'
+              }`}
+            >
               {group.title}
             </p>
             <div className="space-y-0.5">
               {group.items.map((item) => {
                 const isActive = activeSection === item.id;
-                const badgeClass =
-                  item.badgeTone === 'emerald'
+                const badgeClass = isLight
+                  ? item.badgeTone === 'emerald'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : item.badgeTone === 'rose'
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : item.badgeTone === 'amber'
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                        : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                  : item.badgeTone === 'emerald'
                     ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
                     : item.badgeTone === 'rose'
-                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                    : item.badgeTone === 'amber'
-                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
-                    : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30';
+                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                      : item.badgeTone === 'amber'
+                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                        : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30';
 
                 return (
                   <button
@@ -380,12 +403,22 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                     onClick={() => handleSelectSection(item.id)}
                     className={`w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition-all ${
                       isActive
-                        ? 'bg-gradient-to-l from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-950/60'
-                        : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
+                        ? 'bg-gradient-to-l from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/20'
+                        : isLight
+                          ? 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                          : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
-                      <span className={isActive ? 'text-white' : 'text-slate-400'}>
+                      <span
+                        className={
+                          isActive
+                            ? 'text-white'
+                            : isLight
+                              ? 'text-slate-500'
+                              : 'text-slate-400'
+                        }
+                      >
                         {item.icon}
                       </span>
                       <span className="truncate">{item.label}</span>
@@ -393,9 +426,7 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                     {item.badge !== undefined && (
                       <span
                         className={`px-1.5 py-0.5 rounded-md border text-[10px] font-mono-tabular font-bold shrink-0 ${
-                          isActive
-                            ? 'bg-white/20 text-white border-white/25'
-                            : badgeClass
+                          isActive ? 'bg-white/20 text-white border-white/25' : badgeClass
                         }`}
                       >
                         {item.badge}
@@ -409,11 +440,19 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
         ))}
       </div>
 
-      <div className="p-3 border-t border-white/10 shrink-0">
+      <div
+        className={`p-3 border-t shrink-0 ${
+          isLight ? 'border-slate-200' : 'border-white/10'
+        }`}
+      >
         <button
           type="button"
           onClick={onBack}
-          className="w-full py-2.5 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-xs font-bold text-slate-200 flex items-center justify-center gap-2 transition-colors"
+          className={`w-full py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-colors ${
+            isLight
+              ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
+              : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-slate-200'
+          }`}
         >
           <ArrowRight className="w-4 h-4" />
           <span>العودة إلى شاشة الهاتف</span>
@@ -425,17 +464,27 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
   return (
     <div
       className={`flex-1 flex flex-col min-h-0 overflow-hidden ${
-        isLight ? 'bg-[#0D1322] text-white' : 'bg-[#070B14] text-white'
+        isLight ? 'bg-[#F2F2F7] text-slate-900' : 'bg-[#070B14] text-white'
       }`}
       dir="rtl"
     >
       {/* Top Tablet Command Bar */}
-      <header className="h-14 px-3.5 sm:px-5 bg-[#0D1322]/95 backdrop-blur-xl border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+      <header
+        className={`h-14 px-3.5 sm:px-5 backdrop-blur-xl border-b flex items-center justify-between gap-3 shrink-0 ${
+          isLight
+            ? 'bg-white/90 border-slate-200 text-slate-900'
+            : 'bg-[#0D1322]/95 border-white/10 text-white'
+        }`}
+      >
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(true)}
-            className="lg:hidden w-9 h-9 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 flex items-center justify-center text-slate-200 shrink-0"
+            className={`lg:hidden w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+              isLight
+                ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+                : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-slate-200'
+            }`}
             aria-label="القائمة"
           >
             <Menu className="w-4 h-4" />
@@ -444,7 +493,11 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-xs font-bold text-slate-200 transition-colors shrink-0"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors shrink-0 ${
+              isLight
+                ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
+                : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-slate-200'
+            }`}
           >
             <ArrowRight className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">الهاتف</span>
@@ -452,11 +505,21 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
 
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/30 text-[10px] font-extrabold text-amber-300 shrink-0">
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-extrabold shrink-0 ${
+                  isLight
+                    ? 'bg-amber-50 border-amber-200 text-amber-700'
+                    : 'bg-amber-500/15 border-amber-400/30 text-amber-300'
+                }`}
+              >
                 <Crown className="w-3 h-3" />
                 ADMIN
               </span>
-              <h1 className="text-sm sm:text-base font-extrabold text-white truncate">
+              <h1
+                className={`text-sm sm:text-base font-extrabold truncate ${
+                  isLight ? 'text-slate-900' : 'text-white'
+                }`}
+              >
                 {activeSectionLabel}
               </h1>
             </div>
@@ -465,7 +528,13 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
 
         <div className="flex items-center gap-2.5 shrink-0">
           <div className="hidden sm:flex flex-col items-end">
-            <span className="text-xs font-bold text-white leading-tight">{adminName}</span>
+            <span
+              className={`text-xs font-bold leading-tight ${
+                isLight ? 'text-slate-900' : 'text-white'
+              }`}
+            >
+              {adminName}
+            </span>
             <span className="text-[10px] font-mono-tabular text-slate-400 leading-tight">
               @{adminUsername}
             </span>
@@ -479,24 +548,34 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
       {/* Main Split Workspace */}
       <div className="flex-1 flex min-h-0 overflow-hidden relative">
         {/* Desktop Sidebar */}
-        <aside className="hidden lg:flex w-64 xl:w-72 shrink-0 flex-col bg-[#0B101D] border-l border-white/10 overflow-hidden">
+        <aside
+          className={`hidden lg:flex w-64 xl:w-72 shrink-0 flex-col border-l overflow-hidden ${
+            isLight ? 'bg-white border-slate-200' : 'bg-[#0B101D] border-white/10'
+          }`}
+        >
           {renderSidebarContent()}
         </aside>
 
         {/* Mobile Slide-Over Sidebar Drawer */}
         {mobileDrawerOpen && (
           <div
-            className="lg:hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex"
+            className="lg:hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex"
             onClick={() => setMobileDrawerOpen(false)}
           >
             <div
-              className="w-72 max-w-[85vw] h-full bg-[#0B101D] border-l border-white/15 flex flex-col shadow-2xl relative"
+              className={`w-72 max-w-[85vw] h-full border-l flex flex-col shadow-2xl relative ${
+                isLight
+                  ? 'bg-white border-slate-200 text-slate-900'
+                  : 'bg-[#0B101D] border-white/15 text-white'
+              }`}
               onClick={(e) => e.stopPropagation()}
             >
               <button
                 type="button"
                 onClick={() => setMobileDrawerOpen(false)}
-                className="absolute top-3 left-3 w-8 h-8 rounded-xl bg-white/10 text-slate-200 flex items-center justify-center z-10"
+                className={`absolute top-3 left-3 w-8 h-8 rounded-xl flex items-center justify-center z-10 ${
+                  isLight ? 'bg-slate-100 text-slate-700' : 'bg-white/10 text-slate-200'
+                }`}
                 aria-label="إغلاق القائمة"
               >
                 <X className="w-4 h-4" />
@@ -507,20 +586,44 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
         )}
 
         {/* Active Scrollable Content Area */}
-        <main className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 sm:p-6 bg-[#070B14]">
+        <main
+          className={`flex-1 min-w-0 min-h-0 overflow-y-auto p-4 sm:p-6 ${
+            isLight ? 'bg-[#F2F2F7]' : 'bg-[#070B14]'
+          }`}
+        >
           {activeSection === 'overview' && (
             <div className="space-y-6 max-w-6xl mx-auto">
               {/* Hero Summary Banner */}
-              <div className="rounded-2xl bg-gradient-to-l from-indigo-950/90 via-[#111827] to-[#0D1322] border border-indigo-500/30 p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xl">
+              <div
+                className={`rounded-2xl border p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+                  isLight
+                    ? 'bg-gradient-to-l from-indigo-50 via-white to-slate-50 border-indigo-200 shadow-sm'
+                    : 'bg-gradient-to-l from-indigo-950/90 via-[#111827] to-[#0D1322] border-indigo-500/30 shadow-xl'
+                }`}
+              >
                 <div className="space-y-1.5">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-[11px] font-bold text-indigo-200">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  <div
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                      isLight
+                        ? 'bg-indigo-100 border-indigo-200 text-indigo-800'
+                        : 'bg-indigo-500/20 border-indigo-400/30 text-indigo-200'
+                    }`}
+                  >
+                    <Sparkles className={`w-3.5 h-3.5 ${isLight ? 'text-amber-500' : 'text-amber-300'}`} />
                     <span>نظام الإدارة المستقل • خارج جهاز MDT</span>
                   </div>
-                  <h2 className="text-xl sm:text-2xl font-black text-white">
+                  <h2
+                    className={`text-xl sm:text-2xl font-black ${
+                      isLight ? 'text-slate-900' : 'text-white'
+                    }`}
+                  >
                     مرحباً، {adminName}
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
+                  <p
+                    className={`text-xs sm:text-sm max-w-2xl leading-relaxed ${
+                      isLight ? 'text-slate-600' : 'text-slate-300'
+                    }`}
+                  >
                     كافة صلاحيات المدينة، الأرصدة المالية، الهويات، رموز القفل (PIN)، العصابات والخريطة، والرقابة متاحة هنا بشكل معزول وآمن.
                   </p>
                 </div>
@@ -529,7 +632,7 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSelectSection('citizen_pins')}
-                    className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-lg transition-colors"
+                    className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow transition-colors"
                   >
                     <Lock className="w-4 h-4" />
                     <span>إدارة رموز PIN للمواطنين</span>
@@ -547,38 +650,90 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
 
               {/* KPI Grid */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-                <div className="p-4 rounded-2xl bg-[#111827] border border-slate-800 space-y-1.5">
-                  <p className="text-xs font-semibold text-slate-400">إجمالي المواطنين</p>
-                  <p className="text-2xl font-mono-tabular font-black text-white">
+                <div
+                  className={`p-4 rounded-2xl border space-y-1.5 ${
+                    isLight
+                      ? 'bg-white border-slate-200 shadow-sm'
+                      : 'bg-[#111827] border-slate-800'
+                  }`}
+                >
+                  <p className={`text-xs font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    إجمالي المواطنين
+                  </p>
+                  <p
+                    className={`text-2xl font-mono-tabular font-black ${
+                      isLight ? 'text-slate-900' : 'text-white'
+                    }`}
+                  >
                     {stats.totalCitizens}
                   </p>
-                  <p className="text-[11px] text-indigo-300">
+                  <p className={`text-[11px] ${isLight ? 'text-indigo-600' : 'text-indigo-300'}`}>
                     {stats.pinsConfigured} لديهم رمز PIN مفعّل
                   </p>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-[#111827] border border-slate-800 space-y-1.5">
-                  <p className="text-xs font-semibold text-slate-400">السيولة المصرفية</p>
-                  <p className="text-2xl font-mono-tabular font-black text-emerald-400">
+                <div
+                  className={`p-4 rounded-2xl border space-y-1.5 ${
+                    isLight
+                      ? 'bg-white border-slate-200 shadow-sm'
+                      : 'bg-[#111827] border-slate-800'
+                  }`}
+                >
+                  <p className={`text-xs font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    السيولة المصرفية
+                  </p>
+                  <p
+                    className={`text-2xl font-mono-tabular font-black ${
+                      isLight ? 'text-emerald-600' : 'text-emerald-400'
+                    }`}
+                  >
                     {formatCurrency(stats.totalTreasury)}
                   </p>
-                  <p className="text-[11px] text-slate-400">مجموع أرصدة المواطنين</p>
+                  <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    مجموع أرصدة المواطنين
+                  </p>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-[#111827] border border-slate-800 space-y-1.5">
-                  <p className="text-xs font-semibold text-slate-400">حسابات القطاعات</p>
-                  <p className="text-2xl font-mono-tabular font-black text-sky-400">
+                <div
+                  className={`p-4 rounded-2xl border space-y-1.5 ${
+                    isLight
+                      ? 'bg-white border-slate-200 shadow-sm'
+                      : 'bg-[#111827] border-slate-800'
+                  }`}
+                >
+                  <p className={`text-xs font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    حسابات القطاعات
+                  </p>
+                  <p
+                    className={`text-2xl font-mono-tabular font-black ${
+                      isLight ? 'text-sky-600' : 'text-sky-400'
+                    }`}
+                  >
                     {stats.activeAccounts}
                   </p>
-                  <p className="text-[11px] text-slate-400">الشرطة • الصحة • القضاء</p>
+                  <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    الشرطة • الصحة • القضاء
+                  </p>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-[#111827] border border-slate-800 space-y-1.5">
-                  <p className="text-xs font-semibold text-slate-400">العصابات والبثوث</p>
-                  <p className="text-2xl font-mono-tabular font-black text-rose-400">
+                <div
+                  className={`p-4 rounded-2xl border space-y-1.5 ${
+                    isLight
+                      ? 'bg-white border-slate-200 shadow-sm'
+                      : 'bg-[#111827] border-slate-800'
+                  }`}
+                >
+                  <p className={`text-xs font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    العصابات والبثوث
+                  </p>
+                  <p
+                    className={`text-2xl font-mono-tabular font-black ${
+                      isLight ? 'text-rose-600' : 'text-rose-400'
+                    }`}
+                  >
                     {stats.gangsCount}
                   </p>
-                  <p className="text-[11px] text-slate-400">
+                  <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                     {stats.liveStreams} بث مباشر نشط الآن
                   </p>
                 </div>
@@ -586,7 +741,11 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
 
               {/* Quick Launch Cards */}
               <div>
-                <h3 className="text-sm font-extrabold text-slate-200 mb-3">
+                <h3
+                  className={`text-sm font-extrabold mb-3 ${
+                    isLight ? 'text-slate-800' : 'text-slate-200'
+                  }`}
+                >
                   أقسام الإدارة السريعة
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -596,57 +755,73 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                         id: 'citizen_pins',
                         title: 'إدارة رموز القفل (PIN)',
                         desc: 'عرض وتعديل وتوليد رمز القفل الرباعي لأي مواطن بالاسم أو الرقم الوطني.',
-                        icon: <Lock className="w-5 h-5 text-amber-400" />,
-                        accent: 'border-amber-500/30 hover:border-amber-400/60',
+                        icon: <Lock className={`w-5 h-5 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />,
+                        accent: isLight
+                          ? 'border-amber-200 hover:border-amber-400'
+                          : 'border-amber-500/30 hover:border-amber-400/60',
                       },
                       {
                         id: 'bank_admin',
                         title: 'البنك المركزي والرواتب',
                         desc: 'تعديل الأرصدة، صرف الرواتب الجماعية، وإعادة تعيين كلمات مرور الهواتف.',
-                        icon: <Landmark className="w-5 h-5 text-emerald-400" />,
-                        accent: 'border-emerald-500/25 hover:border-emerald-400/50',
+                        icon: <Landmark className={`w-5 h-5 ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`} />,
+                        accent: isLight
+                          ? 'border-emerald-200 hover:border-emerald-400'
+                          : 'border-emerald-500/25 hover:border-emerald-400/50',
                       },
                       {
                         id: 'accounts',
                         title: 'حسابات القطاعات الحكومية',
                         desc: 'إنشاء وتعديل صلاحيات منسوبي الشرطة والصحة والقضاء وربطهم بهوياتهم.',
-                        icon: <Users className="w-5 h-5 text-sky-400" />,
-                        accent: 'border-sky-500/25 hover:border-sky-400/50',
+                        icon: <Users className={`w-5 h-5 ${isLight ? 'text-sky-600' : 'text-sky-400'}`} />,
+                        accent: isLight
+                          ? 'border-sky-200 hover:border-sky-400'
+                          : 'border-sky-500/25 hover:border-sky-400/50',
                       },
                       {
                         id: 'gangs_turf',
                         title: 'العصابات ومناطق النفوذ',
                         desc: 'إدارة العصابات، الأعضاء، الرتب، وخريطة السيطرة والمناطق.',
-                        icon: <Skull className="w-5 h-5 text-purple-400" />,
-                        accent: 'border-purple-500/25 hover:border-purple-400/50',
+                        icon: <Skull className={`w-5 h-5 ${isLight ? 'text-purple-600' : 'text-purple-400'}`} />,
+                        accent: isLight
+                          ? 'border-purple-200 hover:border-purple-400'
+                          : 'border-purple-500/25 hover:border-purple-400/50',
                       },
                       {
                         id: 'city_map',
                         title: 'خريطة المدينة والمعالم',
                         desc: 'تحديث رابط الخريطة وإضافة وتعديل دبابيس ومعالم المدينة.',
-                        icon: <MapPin className="w-5 h-5 text-indigo-400" />,
-                        accent: 'border-indigo-500/25 hover:border-indigo-400/50',
+                        icon: <MapPin className={`w-5 h-5 ${isLight ? 'text-indigo-600' : 'text-indigo-400'}`} />,
+                        accent: isLight
+                          ? 'border-indigo-200 hover:border-indigo-400'
+                          : 'border-indigo-500/25 hover:border-indigo-400/50',
                       },
                       {
                         id: 'tikbook_live',
                         title: 'رقابة وبثوث تيك بوك',
                         desc: 'متابعة البثوث المباشرة، إيقاف البثوث المخالفة، وحظر الحسابات.',
-                        icon: <Radio className="w-5 h-5 text-rose-400" />,
-                        accent: 'border-rose-500/25 hover:border-rose-400/50',
+                        icon: <Radio className={`w-5 h-5 ${isLight ? 'text-rose-600' : 'text-rose-400'}`} />,
+                        accent: isLight
+                          ? 'border-rose-200 hover:border-rose-400'
+                          : 'border-rose-500/25 hover:border-rose-400/50',
                       },
                       {
                         id: 'investments_admin',
                         title: 'إدارة سوق الاستثمار والعملات',
                         desc: 'التحكم بأسعار العملات، موجات الصعود والانهيار، الضرائب، وأخبار السوق.',
-                        icon: <CandlestickChart className="w-5 h-5 text-emerald-400" />,
-                        accent: 'border-emerald-500/30 hover:border-emerald-400/60',
+                        icon: <CandlestickChart className={`w-5 h-5 ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`} />,
+                        accent: isLight
+                          ? 'border-emerald-200 hover:border-emerald-400'
+                          : 'border-emerald-500/30 hover:border-emerald-400/60',
                       },
                       {
                         id: 'taxi_drivers',
                         title: 'طلبات سائقي التاكسي',
                         desc: 'مراجعة طلبات الانضمام لسائقي التاكسي، الموافقة، الرفض، أو سحب الصلاحية.',
-                        icon: <CarTaxiFront className="w-5 h-5 text-amber-400" />,
-                        accent: 'border-amber-500/30 hover:border-amber-400/60',
+                        icon: <CarTaxiFront className={`w-5 h-5 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />,
+                        accent: isLight
+                          ? 'border-amber-200 hover:border-amber-400'
+                          : 'border-amber-500/30 hover:border-amber-400/60',
                       },
                     ] as const
                   ).map((card) => (
@@ -654,14 +829,34 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                       key={card.id}
                       type="button"
                       onClick={() => handleSelectSection(card.id)}
-                      className={`text-right p-4 rounded-2xl bg-[#111827] border ${card.accent} transition-all hover:bg-[#151D30] space-y-2`}
+                      className={`text-right p-4 rounded-2xl border transition-all space-y-2 ${card.accent} ${
+                        isLight
+                          ? 'bg-white hover:bg-slate-50 shadow-sm'
+                          : 'bg-[#111827] hover:bg-[#151D30]'
+                      }`}
                     >
-                      <div className="w-10 h-10 rounded-xl bg-white/[0.05] flex items-center justify-center">
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                          isLight ? 'bg-slate-100' : 'bg-white/[0.05]'
+                        }`}
+                      >
                         {card.icon}
                       </div>
                       <div>
-                        <p className="text-sm font-extrabold text-white">{card.title}</p>
-                        <p className="text-xs text-slate-400 mt-1 leading-relaxed">{card.desc}</p>
+                        <p
+                          className={`text-sm font-extrabold ${
+                            isLight ? 'text-slate-900' : 'text-white'
+                          }`}
+                        >
+                          {card.title}
+                        </p>
+                        <p
+                          className={`text-xs mt-1 leading-relaxed ${
+                            isLight ? 'text-slate-500' : 'text-slate-400'
+                          }`}
+                        >
+                          {card.desc}
+                        </p>
                       </div>
                     </button>
                   ))}
@@ -673,19 +868,35 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
           {/* Dedicated Citizen PIN Manager Section */}
           {activeSection === 'citizen_pins' && (
             <div className="space-y-5 max-w-6xl mx-auto">
-              <div className="rounded-2xl bg-[#111827] border border-slate-800 p-4 sm:p-6 space-y-4">
+              <div
+                className={`rounded-2xl border p-4 sm:p-6 space-y-4 ${
+                  isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-[#111827] border-slate-800'
+                }`}
+              >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                      <KeyRound className="w-5 h-5 text-amber-400" />
+                    <h2
+                      className={`text-base sm:text-lg font-black flex items-center gap-2 ${
+                        isLight ? 'text-slate-900' : 'text-white'
+                      }`}
+                    >
+                      <KeyRound
+                        className={`w-5 h-5 ${isLight ? 'text-amber-600' : 'text-amber-400'}`}
+                      />
                       <span>إدارة رموز قفل الهواتف (Citizen PIN)</span>
                     </h2>
-                    <p className="text-xs text-slate-400 mt-1">
+                    <p className={`text-xs mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                       ابحث بالاسم أو الرقم الوطني للاطلاع على الرمز الرباعي الحالي وتعديله أو توليده مباشرة وحفظه في Firestore.
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1.5 bg-[#0B0F19] p-1 rounded-xl border border-slate-800 shrink-0">
+                  <div
+                    className={`flex items-center gap-1.5 p-1 rounded-xl border shrink-0 ${
+                      isLight
+                        ? 'bg-slate-100 border-slate-200'
+                        : 'bg-[#0B0F19] border-slate-800'
+                    }`}
+                  >
                     {(
                       [
                         { id: 'all', label: `الكل (${stats.totalCitizens})` },
@@ -700,7 +911,9 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                         className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
                           pinFilter === f.id
                             ? 'bg-indigo-600 text-white'
-                            : 'text-slate-400 hover:text-white'
+                            : isLight
+                              ? 'text-slate-600 hover:text-slate-900'
+                              : 'text-slate-400 hover:text-white'
                         }`}
                       >
                         {f.label}
@@ -717,7 +930,11 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                     value={pinSearch}
                     onChange={(e) => setPinSearch(e.target.value)}
                     placeholder="ابحث باسم المواطن أو الرقم الوطني الموحد (6 أرقام)..."
-                    className="w-full pr-10 pl-4 py-2.5 rounded-xl bg-[#0B0F19] border border-slate-700 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+                    className={`w-full pr-10 pl-4 py-2.5 rounded-xl border text-sm focus:outline-none focus:border-indigo-500 ${
+                      isLight
+                        ? 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400'
+                        : 'bg-[#0B0F19] border-slate-700 text-white placeholder:text-slate-500'
+                    }`}
                   />
                 </div>
 
@@ -725,8 +942,12 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                   <div
                     className={`px-4 py-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
                       pinFeedback.type === 'success'
-                        ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                        : 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                        ? isLight
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                        : isLight
+                          ? 'bg-rose-50 border-rose-200 text-rose-700'
+                          : 'bg-rose-500/15 border-rose-500/35 text-rose-300'
                     }`}
                   >
                     <span className="flex items-center gap-2">
@@ -746,7 +967,13 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                 {/* Citizens PIN Table / Cards */}
                 <div className="space-y-2.5">
                   {filteredPinCitizens.length === 0 ? (
-                    <div className="py-10 text-center text-xs text-slate-400 bg-[#0B0F19] rounded-xl border border-slate-800">
+                    <div
+                      className={`py-10 text-center text-xs rounded-xl border ${
+                        isLight
+                          ? 'text-slate-500 bg-slate-50 border-slate-200'
+                          : 'text-slate-400 bg-[#0B0F19] border-slate-800'
+                      }`}
+                    >
                       لا يوجد مواطنون مطابقون لنتيجة البحث الحالية.
                     </div>
                   ) : (
@@ -759,7 +986,11 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                       return (
                         <div
                           key={cit.id}
-                          className="p-3.5 rounded-xl bg-[#0B0F19] border border-slate-800/90 hover:border-slate-700 flex flex-col md:flex-row md:items-center justify-between gap-3 transition-colors"
+                          className={`p-3.5 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-3 transition-colors ${
+                            isLight
+                              ? 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                              : 'bg-[#0B0F19] border-slate-800/90 hover:border-slate-700'
+                          }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <AvatarBadge
@@ -770,23 +1001,49 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                             />
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-sm font-extrabold text-white truncate">
+                                <span
+                                  className={`text-sm font-extrabold truncate ${
+                                    isLight ? 'text-slate-900' : 'text-white'
+                                  }`}
+                                >
                                   {getCitizenFullName(cit)}
                                 </span>
-                                <span className="px-2 py-0.5 rounded-md bg-slate-800 text-[11px] font-mono-tabular font-bold text-sky-300">
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[11px] font-mono-tabular font-bold ${
+                                    isLight
+                                      ? 'bg-slate-200 text-sky-700'
+                                      : 'bg-slate-800 text-sky-300'
+                                  }`}
+                                >
                                   #{cit.nationalId}
                                 </span>
                                 {hasValidPin ? (
-                                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-mono-tabular font-bold text-emerald-300">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md border text-[11px] font-mono-tabular font-bold ${
+                                      isLight
+                                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                        : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                                    }`}
+                                  >
                                     PIN: {currentPin}
                                   </span>
                                 ) : (
-                                  <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold text-amber-300">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md border text-[11px] font-bold ${
+                                      isLight
+                                        ? 'bg-amber-50 border-amber-200 text-amber-700'
+                                        : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                                    }`}
+                                  >
                                     غير مُعيّن
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[11px] text-slate-400 mt-0.5">
+                              <p
+                                className={`text-[11px] mt-0.5 ${
+                                  isLight ? 'text-slate-500' : 'text-slate-400'
+                                }`}
+                              >
                                 {cit.province} • الرصيد: {formatCurrency(cit.balance ?? 0)}
                               </p>
                             </div>
@@ -804,13 +1061,21 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                                 setDraftPins((prev) => ({ ...prev, [cit.id]: cleaned }));
                               }}
                               placeholder="0000"
-                              className="w-28 px-3 py-2 rounded-xl bg-[#111827] border border-slate-700 text-sm font-mono-tabular font-bold text-white text-center tracking-[0.35em] focus:outline-none focus:border-amber-400"
+                              className={`w-28 px-3 py-2 rounded-xl border text-sm font-mono-tabular font-bold text-center tracking-[0.35em] focus:outline-none focus:border-amber-400 ${
+                                isLight
+                                  ? 'bg-white border-slate-300 text-slate-900'
+                                  : 'bg-[#111827] border-slate-700 text-white'
+                              }`}
                             />
 
                             <button
                               type="button"
                               onClick={() => generateRandomPinFor(cit.id)}
-                              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 inline-flex items-center gap-1.5 transition-colors"
+                              className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                                isLight
+                                  ? 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700'
+                                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+                              }`}
                               title="توليد رمز عشوائي"
                             >
                               <RefreshCw className="w-3.5 h-3.5" />
@@ -826,7 +1091,9 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                                   ? isDirty
                                     ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow'
                                     : 'bg-indigo-600 hover:bg-indigo-500 text-white'
-                                  : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                                  : isLight
+                                    ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                                    : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                               }`}
                             >
                               <Save className="w-3.5 h-3.5" />
@@ -842,9 +1109,15 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
             </div>
           )}
 
-          {/* Embedded AdminPanelView Sections (driven directly by the wide tablet sidebar) */}
+          {/* Embedded AdminPanelView Sections (kept in dark scoped panel for guaranteed contrast) */}
           {activeSection !== 'overview' && activeSection !== 'citizen_pins' && (
-            <div className="max-w-7xl mx-auto">
+            <div
+              className={
+                isLight
+                  ? 'dark max-w-7xl mx-auto rounded-2xl bg-[#0B0F19] text-slate-100 p-3 sm:p-5 border border-slate-200 shadow-sm'
+                  : 'max-w-7xl mx-auto'
+              }
+            >
               <AdminPanelView
                 {...adminProps}
                 controlledSubTab={activeSection}

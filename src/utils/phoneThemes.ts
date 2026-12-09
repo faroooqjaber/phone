@@ -154,44 +154,83 @@ export interface AvatarPreset {
   label: string;
   bgClass: string;
   textClass: string;
+  ringColor: string;
+  accentHex: [string, string];
+  glyph: 'crown' | 'shield' | 'flame' | 'star' | 'gem' | 'bolt' | 'feather' | 'compass';
 }
 
 export const AVATAR_PRESETS: AvatarPreset[] = [
   {
     id: 'preset:sapphire',
     label: 'أزرق ملكي',
-    bgClass: 'bg-gradient-to-br from-sky-500 to-blue-700',
+    bgClass: 'bg-gradient-to-br from-sky-400 via-blue-600 to-indigo-900',
     textClass: 'text-white',
+    ringColor: 'ring-sky-400/50',
+    accentHex: ['#38bdf8', '#1d4ed8'],
+    glyph: 'shield',
   },
   {
     id: 'preset:emerald',
     label: 'زمردي',
-    bgClass: 'bg-gradient-to-br from-emerald-500 to-teal-700',
+    bgClass: 'bg-gradient-to-br from-emerald-400 via-teal-600 to-emerald-950',
     textClass: 'text-white',
+    ringColor: 'ring-emerald-400/50',
+    accentHex: ['#34d399', '#0f766e'],
+    glyph: 'compass',
   },
   {
     id: 'preset:amber',
     label: 'ذهبي',
-    bgClass: 'bg-gradient-to-br from-amber-500 to-orange-700',
+    bgClass: 'bg-gradient-to-br from-amber-300 via-orange-500 to-amber-900',
     textClass: 'text-white',
+    ringColor: 'ring-amber-300/50',
+    accentHex: ['#fbbf24', '#c2410c'],
+    glyph: 'crown',
   },
   {
     id: 'preset:rose',
     label: 'قرمزي',
-    bgClass: 'bg-gradient-to-br from-rose-500 to-pink-700',
+    bgClass: 'bg-gradient-to-br from-rose-400 via-pink-600 to-rose-950',
     textClass: 'text-white',
+    ringColor: 'ring-rose-400/50',
+    accentHex: ['#fb7185', '#be185d'],
+    glyph: 'flame',
   },
   {
     id: 'preset:violet',
     label: 'أرجواني',
-    bgClass: 'bg-gradient-to-br from-violet-500 to-purple-700',
+    bgClass: 'bg-gradient-to-br from-violet-400 via-purple-600 to-indigo-950',
     textClass: 'text-white',
+    ringColor: 'ring-violet-400/50',
+    accentHex: ['#a78bfa', '#6d28d9'],
+    glyph: 'gem',
   },
   {
     id: 'preset:slate',
     label: 'فولاذي',
-    bgClass: 'bg-gradient-to-br from-slate-600 to-slate-900',
+    bgClass: 'bg-gradient-to-br from-slate-500 via-slate-700 to-slate-950',
     textClass: 'text-slate-100',
+    ringColor: 'ring-slate-400/40',
+    accentHex: ['#94a3b8', '#0f172a'],
+    glyph: 'star',
+  },
+  {
+    id: 'preset:cyber',
+    label: 'نيون سماوي',
+    bgClass: 'bg-gradient-to-br from-cyan-400 via-sky-600 to-slate-950',
+    textClass: 'text-white',
+    ringColor: 'ring-cyan-400/50',
+    accentHex: ['#22d3ee', '#0369a1'],
+    glyph: 'bolt',
+  },
+  {
+    id: 'preset:gold_vip',
+    label: 'ملكي فاخر',
+    bgClass: 'bg-gradient-to-br from-yellow-300 via-amber-600 to-stone-950',
+    textClass: 'text-white',
+    ringColor: 'ring-yellow-400/55',
+    accentHex: ['#fde047', '#92400e'],
+    glyph: 'feather',
   },
 ];
 

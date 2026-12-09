@@ -26,6 +26,7 @@ import {
   ChatMessage,
   Citizen,
   CitizenAsset,
+  CitizenNote,
   CitizenPresence,
   CitizenStatus,
   CityBill,
@@ -242,12 +243,19 @@ import {
   fsUpdateChatPresence,
   fsStartTikbookLiveStream,
   fsEndTikbookLiveStream,
+  fsSendTikbookPkInvite,
+  fsCancelTikbookPkInvite,
+  fsRespondTikbookPkInvite,
+  fsSetTikbookPkMultiplier,
+  fsEndTikbookPkBattle,
   fsSendTikbookLiveSpeech,
   fsSendTikbookLiveChatMessage,
   fsIncrementTikbookLiveLikes,
   fsSendTikbookLiveGift,
   fsSetTikbookLiveBan,
   fsUpsertLiveViewer,
+  fsSaveCitizenNote,
+  fsDeleteCitizenNote,
   fsExecuteCryptoBuyTrade,
   fsExecuteCryptoSellTrade,
   fsSaveCryptoAssets,
@@ -314,8 +322,19 @@ import { PhoneBillsApp } from './components/phone/PhoneBillsApp';
 import { PhoneJobsCenterApp } from './components/phone/PhoneJobsCenterApp';
 import { PhoneRidesApp } from './components/phone/PhoneRidesApp';
 import { PhoneTaxiDriverApp } from './components/phone/PhoneTaxiDriverApp';
+import { PhoneNotesApp } from './components/phone/PhoneNotesApp';
 import { getCitizenStatusStyle } from './utils/statusStyles';
 import { PHONE_WALLPAPERS } from './utils/phoneThemes';
+import {
+  getNotificationPermission,
+  isBrowserNotificationsSupported,
+  playNotificationChime,
+  requestNotificationPermission,
+  setBrowserPushEnabled,
+  showBrowserNotification,
+  unlockAudioContext,
+  type BrowserNotificationPermissionState,
+} from './utils/notificationSound';
 
 const SESSION_USER_KEY = 'mdt_active_user_id';
 const PHONE_SESSION_KEY = 'mdt_phone_session_v2';
@@ -368,6 +387,7 @@ export default function App() {
     groupMsgIds: Set<string>;
     txIds: Set<string>;
     liveIds: Set<string>;
+    pkInviteReceivedIds: Set<string>;
     annIds: Set<string>;
     gangAnnIds: Set<string>;
     repStatusMap: Map<string, string>;
@@ -379,6 +399,11 @@ export default function App() {
   } | null>(null);
   const [gangTabletSupervisorLaunch, setGangTabletSupervisorLaunch] = useState(false);
   const [initialTikbookVideoId, setInitialTikbookVideoId] = useState<string | null>(null);
+  const [browserNotifPerm, setBrowserNotifPerm] = useState<BrowserNotificationPermissionState>(() =>
+    getNotificationPermission()
+  );
+  const [dismissedNotifBanner, setDismissedNotifBanner] = useState(false);
+  const soundEnabledRef = useRef<boolean>(true);
   const [lastWallpaperId, setLastWallpaperId] = useState<PhoneWallpaperId>(() => {
     try {
       const saved = localStorage.getItem(LAST_WALLPAPER_KEY);
@@ -433,6 +458,11 @@ export default function App() {
     };
     setPhoneNotifications((prev) => [fullItem, ...prev].slice(0, 40));
     setActiveBannerNotif(fullItem);
+    if (soundEnabledRef.current) {
+      const variant =
+        item.appId === 'reports' ? 'urgent' : item.appId === 'bank' ? 'success' : 'default';
+      playNotificationChime(variant);
+    }
     if (bannerTimerRef.current !== null) {
       window.clearTimeout(bannerTimerRef.current);
     }
@@ -567,6 +597,72 @@ export default function App() {
     return db.gangs.filter((g) => activePhoneGangSupervisor.assignedGangIds.includes(g.id)).length;
   }, [activePhoneGangSupervisor, db.gangs]);
 
+  useEffect(() => {
+    soundEnabledRef.current =
+      phoneSession?.kind === 'admin'
+        ? db.settings.adminSoundNotificationsEnabled !== false
+        : currentPhoneCitizen?.soundNotificationsEnabled !== false;
+  }, [
+    phoneSession?.kind,
+    db.settings.adminSoundNotificationsEnabled,
+    currentPhoneCitizen?.soundNotificationsEnabled,
+  ]);
+
+  useEffect(() => {
+    let active = true;
+    const syncPermission = async () => {
+      const current = getNotificationPermission();
+      if (!active) return;
+      setBrowserNotifPerm(current);
+      if (current === 'default') {
+        const res = await requestNotificationPermission();
+        if (active) setBrowserNotifPerm(res);
+      }
+    };
+    void syncPermission();
+
+    let gesturePrompted = false;
+    const handleUnlock = () => {
+      unlockAudioContext();
+      if (!gesturePrompted && getNotificationPermission() === 'default') {
+        gesturePrompted = true;
+        void requestNotificationPermission().then((res) => {
+          if (active) setBrowserNotifPerm(res);
+        });
+      }
+    };
+    window.addEventListener('pointerdown', handleUnlock, { passive: true });
+    window.addEventListener('keydown', handleUnlock, { passive: true });
+    return () => {
+      active = false;
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+  }, []);
+
+  const handleEnableBrowserNotifications = async () => {
+    unlockAudioContext();
+    setBrowserPushEnabled(true);
+    const res = await requestNotificationPermission();
+    setBrowserNotifPerm(res);
+    const isEn =
+      phoneSession?.kind === 'admin'
+        ? db.settings.adminPhoneLanguage === 'en'
+        : currentPhoneCitizen?.phoneLanguage === 'en';
+    if (res === 'granted') {
+      playNotificationChime('success');
+      showBrowserNotification({
+        title: isEn ? 'Browser Notifications Active' : 'تم تفعيل إشعارات المتصفح',
+        body: isEn
+          ? 'You will now receive instant alerts for live streams & messages.'
+          : 'ستصلك الآن إشعارات البثوث المباشرة والرسائل فوراً!',
+        tag: 'browser-push-enabled',
+        onlyWhenBackground: false,
+      });
+      addToast('success', 'تم تفعيل إشعارات المتصفح الفورية بنجاح!');
+    }
+  };
+
   const typingThrottleRef = useRef<{ ts: number; key: string }>({ ts: 0, key: '' });
   const typingClearTimerRef = useRef<number | null>(null);
   const lastSpeechSentAtRef = useRef<Record<string, number>>({});
@@ -699,11 +795,23 @@ export default function App() {
       : currentPhoneCitizen?.phoneLanguage ?? 'ar';
     const isEn = viewerLang === 'en';
 
+    const myOwnerId = isAdminSess ? phoneAdminAccount?.id ?? 'acc-admin' : myCitId;
     const curMsgIds = new Set(db.messages.map((m) => m.id));
     const curGroupMsgIds = new Set(db.chatGroupMessages.map((m) => m.id));
     const curTxIds = new Set(db.bankTransactions.map((t) => t.id));
     const curLiveIds = new Set(
       db.tikbookLiveStreams.filter((s) => s.status === 'live').map((s) => s.id)
+    );
+    const curPkInviteReceivedIds = new Set(
+      db.tikbookLiveStreams
+        .filter(
+          (s) =>
+            s.status === 'live' &&
+            s.pkInviteStatus === 'received' &&
+            Boolean(s.pkInviteFromStreamId) &&
+            s.broadcasterOwnerId === myOwnerId
+        )
+        .map((s) => `${s.id}:${s.pkInviteFromStreamId ?? ''}`)
     );
     const curAnnIds = new Set(db.ministryAnnouncements.map((a) => a.id));
     const curGangAnnIds = new Set(db.gangAnnouncements.map((a) => a.id));
@@ -725,6 +833,7 @@ export default function App() {
         groupMsgIds: curGroupMsgIds,
         txIds: curTxIds,
         liveIds: curLiveIds,
+        pkInviteReceivedIds: curPkInviteReceivedIds,
         annIds: curAnnIds,
         gangAnnIds: curGangAnnIds,
         repStatusMap: curRepStatusMap,
@@ -742,11 +851,22 @@ export default function App() {
     if (myCitId) {
       for (const msg of db.messages) {
         if (!prev.msgIds.has(msg.id) && msg.receiverId === myCitId && msg.senderId !== myCitId) {
+          const title = isEn ? `Message from ${msg.senderName}` : `رسالة جديدة من ${msg.senderName}`;
           pushPhoneNotification({
             appId: 'messages',
-            title: isEn ? `Message from ${msg.senderName}` : `رسالة جديدة من ${msg.senderName}`,
+            title,
             body: msg.text,
             accent: 'emerald',
+          });
+          showBrowserNotification({
+            title,
+            body: msg.text,
+            tag: `msg-${msg.senderId}`,
+            onClick: () => {
+              setDeviceMode('phone');
+              setIsPhoneLocked(false);
+              setActivePhoneApp('messages');
+            },
           });
         }
       }
@@ -758,11 +878,22 @@ export default function App() {
           myGroupIds.has(gmsg.groupId)
         ) {
           const grp = db.chatGroups.find((g) => g.id === gmsg.groupId);
+          const title = grp ? `${grp.name} · ${gmsg.senderName}` : gmsg.senderName;
           pushPhoneNotification({
             appId: 'messages',
-            title: grp ? `${grp.name} · ${gmsg.senderName}` : gmsg.senderName,
+            title,
             body: gmsg.text,
             accent: 'emerald',
+          });
+          showBrowserNotification({
+            title,
+            body: gmsg.text,
+            tag: `gmsg-${gmsg.groupId}`,
+            onClick: () => {
+              setDeviceMode('phone');
+              setIsPhoneLocked(false);
+              setActivePhoneApp('messages');
+            },
           });
         }
       }
@@ -904,13 +1035,57 @@ export default function App() {
       if (
         st.status === 'live' &&
         !prev.liveIds.has(st.id) &&
-        st.broadcasterOwnerId !== (isAdminSess ? phoneAdminAccount?.id ?? 'acc-admin' : myCitId)
+        st.broadcasterOwnerId !== myOwnerId
       ) {
+        const title = isEn ? `${st.broadcasterName} is Live!` : `${st.broadcasterName} بدأ بثاً مباشراً`;
+        const browserBody = isEn
+          ? `Check the phone site — a live stream just started: ${st.title}`
+          : `قم بالاطلاع على موقع الهاتف، يوجد بث بدأ الآن! (${st.title})`;
         pushPhoneNotification({
           appId: 'tikbook',
-          title: isEn ? `${st.broadcasterName} is Live!` : `${st.broadcasterName} بدأ بثاً مباشراً`,
+          title,
           body: st.title,
           accent: 'rose',
+        });
+        showBrowserNotification({
+          title,
+          body: browserBody,
+          tag: `live-${st.id}`,
+          onClick: () => {
+            setDeviceMode('phone');
+            setIsPhoneLocked(false);
+            setActivePhoneApp('tikbook');
+          },
+        });
+      }
+
+      const pkInviteKey = `${st.id}:${st.pkInviteFromStreamId ?? ''}`;
+      if (
+        st.status === 'live' &&
+        st.pkInviteStatus === 'received' &&
+        Boolean(st.pkInviteFromStreamId) &&
+        st.broadcasterOwnerId === myOwnerId &&
+        !prev.pkInviteReceivedIds.has(pkInviteKey)
+      ) {
+        const inviteTitle = isEn ? 'Live PK Battle Challenge!' : 'دعوة تحدي PK مباشرة!';
+        const inviteBody = isEn
+          ? `${st.pkInviteFromName ?? 'A streamer'} challenged your stream to a PK battle.`
+          : `${st.pkInviteFromName ?? 'مذيع'} دعاك إلى جولة تحدي PK الآن!`;
+        pushPhoneNotification({
+          appId: 'tikbook',
+          title: inviteTitle,
+          body: inviteBody,
+          accent: 'amber',
+        });
+        showBrowserNotification({
+          title: inviteTitle,
+          body: inviteBody,
+          tag: `pk-invite-${st.id}`,
+          onClick: () => {
+            setDeviceMode('phone');
+            setIsPhoneLocked(false);
+            setActivePhoneApp('tikbook');
+          },
         });
       }
     }
@@ -940,6 +1115,7 @@ export default function App() {
       groupMsgIds: curGroupMsgIds,
       txIds: curTxIds,
       liveIds: curLiveIds,
+      pkInviteReceivedIds: curPkInviteReceivedIds,
       annIds: curAnnIds,
       gangAnnIds: curGangAnnIds,
       repStatusMap: curRepStatusMap,
@@ -1106,7 +1282,7 @@ export default function App() {
     if (!currentPhoneCitizen) return;
     await fsUpdateCitizen(currentPhoneCitizen.id, {
       phonePin: prefs.phonePin,
-      phoneTheme: prefs.phoneTheme,
+      phoneTheme: 'dark',
       phoneLanguage: prefs.phoneLanguage,
       phoneSetupCompleted: true,
     });
@@ -1118,13 +1294,17 @@ export default function App() {
     phonePin?: string;
     phoneTheme?: PhoneThemeMode;
     phoneLanguage?: PhoneLanguage;
+    soundNotificationsEnabled?: boolean;
   }) => {
     if (phoneSession?.kind === 'admin') {
       const nextSettings: SystemSettings = {
         ...db.settings,
         ...(prefs.phonePin !== undefined ? { adminPhonePin: prefs.phonePin } : {}),
-        ...(prefs.phoneTheme !== undefined ? { adminPhoneTheme: prefs.phoneTheme } : {}),
+        adminPhoneTheme: 'dark',
         ...(prefs.phoneLanguage !== undefined ? { adminPhoneLanguage: prefs.phoneLanguage } : {}),
+        ...(prefs.soundNotificationsEnabled !== undefined
+          ? { adminSoundNotificationsEnabled: prefs.soundNotificationsEnabled }
+          : {}),
       };
       await fsUpdateSettings(nextSettings);
       addToast('success', 'تم تحديث إعدادات هاتف المسؤول.');
@@ -1133,8 +1313,11 @@ export default function App() {
     if (!currentPhoneCitizen) return;
     await fsUpdateCitizen(currentPhoneCitizen.id, {
       ...(prefs.phonePin !== undefined ? { phonePin: prefs.phonePin } : {}),
-      ...(prefs.phoneTheme !== undefined ? { phoneTheme: prefs.phoneTheme } : {}),
+      phoneTheme: 'dark',
       ...(prefs.phoneLanguage !== undefined ? { phoneLanguage: prefs.phoneLanguage } : {}),
+      ...(prefs.soundNotificationsEnabled !== undefined
+        ? { soundNotificationsEnabled: prefs.soundNotificationsEnabled }
+        : {}),
       phoneSetupCompleted: true,
     });
     addToast('success', prefs.phoneLanguage === 'en' ? 'Settings updated.' : 'تم تحديث تفضيلات الهاتف بنجاح.');
@@ -1195,6 +1378,7 @@ export default function App() {
       jobs_center: 'مركز التوظيف',
       rides: 'طلب التاكسي',
       taxi_driver: 'سائقي التاكسي',
+      notes: 'الملاحظات',
     };
     addToast('success', `تم تحميل وتثبيت تطبيق ${labelMap[appId]} في هاتفك!`);
   };
@@ -1765,6 +1949,34 @@ export default function App() {
     }
   };
 
+  const getPkPartnerStreamId = (s: TikbookLiveStream): string | undefined => {
+    if (!s.pkHostStreamId || !s.pkOpponentStreamId) return undefined;
+    return s.id === s.pkHostStreamId ? s.pkOpponentStreamId : s.pkHostStreamId;
+  };
+
+  const buildLiveEndPkCleanup = (stream: TikbookLiveStream) => {
+    const partnerStreamId = stream.pkActive ? getPkPartnerStreamId(stream) : undefined;
+    const h = stream.pkHostScore ?? 0;
+    const o = stream.pkOpponentScore ?? 0;
+    const winner: 'host' | 'opponent' | 'draw' | undefined = partnerStreamId
+      ? h > o
+        ? 'host'
+        : o > h
+          ? 'opponent'
+          : 'draw'
+      : undefined;
+    const clearTargetStreamId =
+      stream.pkInviteStatus === 'sent' && stream.pkInviteTargetStreamId
+        ? stream.pkInviteTargetStreamId
+        : undefined;
+    const clearFromStreamId =
+      stream.pkInviteStatus === 'received' && stream.pkInviteFromStreamId
+        ? stream.pkInviteFromStreamId
+        : undefined;
+    if (!partnerStreamId && !clearTargetStreamId && !clearFromStreamId) return undefined;
+    return { partnerStreamId, winner, clearTargetStreamId, clearFromStreamId };
+  };
+
   const handleEndLiveStream = (streamId: string) => {
     const identity = getPhoneSocialIdentity();
     const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
@@ -1787,7 +1999,14 @@ export default function App() {
       createdAt: nowIso,
     };
     runCloudOp(
-      fsEndTikbookLiveStream(streamId, 'owner_ended', nowIso, sysMsg),
+      fsEndTikbookLiveStream(
+        streamId,
+        'owner_ended',
+        nowIso,
+        sysMsg,
+        undefined,
+        buildLiveEndPkCleanup(stream)
+      ),
       'تعذر إنهاء البث المباشر.'
     );
   };
@@ -1864,19 +2083,35 @@ export default function App() {
     }
   };
 
-  const handleTapLiveLike = (streamId: string, delta: number) => {
+  const handleTapLiveLike = (
+    streamId: string,
+    delta: number,
+    pkTargetSide?: 'host' | 'opponent'
+  ) => {
     if (delta <= 0) return;
     const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
     if (!stream || stream.status !== 'live') return;
+    const isPk = Boolean(stream.pkActive && pkTargetSide);
+    const mult = stream.pkMultiplier === 2 || stream.pkMultiplier === 3 || stream.pkMultiplier === 5
+      ? stream.pkMultiplier
+      : 1;
+    const partnerStreamId = isPk ? getPkPartnerStreamId(stream) : undefined;
     runCloudOp(
-      fsIncrementTikbookLiveLikes(streamId, delta),
+      fsIncrementTikbookLiveLikes(
+        streamId,
+        delta,
+        isPk ? pkTargetSide : undefined,
+        isPk ? mult : undefined,
+        partnerStreamId
+      ),
       'تعذر تحديث عداد الإعجابات.'
     );
   };
 
   const handleSendLiveGift = async (
     streamId: string,
-    giftId: TikbookLiveGiftId
+    giftId: TikbookLiveGiftId,
+    pkTargetSide?: 'host' | 'opponent'
   ): Promise<string | null> => {
     if (!currentPhoneCitizen) {
       return 'إرسال الهدايا متاح من حسابات المواطنين المرتبطة بالبنك الوطني.';
@@ -1893,12 +2128,34 @@ export default function App() {
       return `رصيدك البنكي (${balance}$) غير كافٍ لإرسال ${gift.name}.`;
     }
 
+    const isPk = Boolean(stream.pkActive && pkTargetSide);
+    const targetStream = isPk
+      ? db.tikbookLiveStreams.find(
+          (s) =>
+            s.id ===
+            (pkTargetSide === 'host' ? stream.pkHostStreamId : stream.pkOpponentStreamId)
+        ) ?? stream
+      : stream;
+    if (targetStream.broadcasterOwnerId === currentPhoneCitizen.id) {
+      return 'لا يمكنك إرسال هدية دعم مالية لنفسك.';
+    }
+
     const supporterName = getCitizenFullName(currentPhoneCitizen);
     const nowIso = new Date().toISOString();
     const broadcasterCitizen =
-      stream.broadcasterOwnerType === 'citizen'
-        ? db.citizens.find((c) => c.id === stream.broadcasterOwnerId) ?? null
+      targetStream.broadcasterOwnerType === 'citizen'
+        ? db.citizens.find((c) => c.id === targetStream.broadcasterOwnerId) ?? null
         : null;
+
+    const mult = stream.pkMultiplier === 2 || stream.pkMultiplier === 3 || stream.pkMultiplier === 5
+      ? stream.pkMultiplier
+      : 1;
+    const pkPointsDelta = isPk ? gift.price * mult : undefined;
+    const partnerStreamId = isPk ? getPkPartnerStreamId(stream) : undefined;
+    const supportedLabel =
+      pkTargetSide === 'host'
+        ? stream.pkHostName || stream.broadcasterName
+        : stream.pkOpponentName || targetStream.broadcasterName;
 
     const liveMessage: TikbookLiveMessage = {
       id: generateId('lmsg'),
@@ -1907,7 +2164,9 @@ export default function App() {
       senderName: supporterName,
       senderNationalId: currentPhoneCitizen.nationalId,
       kind: 'gift',
-      text: `أرسل هدية ${gift.name} (${gift.price}$)`,
+      text: isPk
+        ? `أرسل هدية ${gift.name} (${gift.price}$) ← ${supportedLabel} (+${pkPointsDelta} نقطة)`
+        : `أرسل هدية ${gift.name} (${gift.price}$)`,
       giftId: gift.id,
       giftName: gift.name,
       giftAmount: gift.price,
@@ -1916,14 +2175,14 @@ export default function App() {
 
     const giftRecord: TikbookLiveGiftRecord = {
       id: generateId('lgift'),
-      streamId: stream.id,
-      streamTitle: stream.title,
+      streamId: targetStream.id,
+      streamTitle: targetStream.title,
       supporterCitizenId: currentPhoneCitizen.id,
       supporterName,
       supporterNationalId: currentPhoneCitizen.nationalId,
-      broadcasterOwnerId: stream.broadcasterOwnerId,
-      broadcasterName: stream.broadcasterName,
-      broadcasterNationalId: stream.broadcasterNationalId,
+      broadcasterOwnerId: targetStream.broadcasterOwnerId,
+      broadcasterName: targetStream.broadcasterName,
+      broadcasterNationalId: targetStream.broadcasterNationalId,
       giftId: gift.id,
       giftName: gift.name,
       amount: gift.price,
@@ -1940,7 +2199,7 @@ export default function App() {
           toName: getCitizenFullName(broadcasterCitizen),
           toNationalId: broadcasterCitizen.nationalId,
           amount: gift.price,
-          reason: `هدية بث تيك بوك (${gift.name}) — ${stream.title}`,
+          reason: `هدية بث تيك بوك (${gift.name}) — ${targetStream.title}`,
           type: 'transfer',
           createdAt: nowIso,
         }
@@ -1949,18 +2208,246 @@ export default function App() {
     try {
       await fsSendTikbookLiveGift({
         streamId: stream.id,
+        pkPartnerStreamId: partnerStreamId,
         supporterCitizenId: currentPhoneCitizen.id,
         broadcasterCitizenId: broadcasterCitizen?.id ?? null,
         giftAmount: gift.price,
         liveMessage,
         giftRecord,
         bankTx,
+        pkTargetSide: isPk ? pkTargetSide : undefined,
+        pkPointsDelta,
       });
-      addToast('success', `تم إرسال ${gift.emoji} ${gift.name} لدعم ${stream.broadcasterName}!`);
+      addToast(
+        'success',
+        `تم إرسال ${gift.emoji} ${gift.name} لدعم ${isPk ? supportedLabel : stream.broadcasterName}!`
+      );
       return null;
     } catch {
       return 'تعذر إتمام إرسال الهدية في السحابة.';
     }
+  };
+
+  const handleSendLivePkInvite = async (
+    streamId: string,
+    payload: {
+      targetStreamId: string;
+      durationSec: 60 | 180 | 300;
+    }
+  ): Promise<string | null> => {
+    const identity = getPhoneSocialIdentity();
+    if (!identity) return 'يجب تسجيل الدخول أولاً.';
+    const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!stream || stream.status !== 'live') return 'بثك المباشر غير نشط حالياً.';
+    if (stream.broadcasterOwnerId !== identity.ownerId) {
+      return 'فقط صاحب البث يمكنه إرسال دعوة PK.';
+    }
+    if (stream.pkActive) return 'يوجد تحدي PK نشط حالياً في هذا البث.';
+    const target = db.tikbookLiveStreams.find((s) => s.id === payload.targetStreamId);
+    if (!target || target.status !== 'live') {
+      return 'البث المباشر المختار لم يعد نشطاً.';
+    }
+    if (target.id === stream.id || target.broadcasterOwnerId === identity.ownerId) {
+      return 'لا يمكنك إرسال دعوة تحدي PK لنفسك؛ يجب اختيار مذيع حقيقي آخر.';
+    }
+    if (target.pkActive || target.pkInviteStatus === 'received' || target.pkInviteStatus === 'sent') {
+      return 'هذا البث مشغول حالياً بجولة أو دعوة PK أخرى.';
+    }
+    try {
+      await fsSendTikbookPkInvite({
+        fromStreamId: stream.id,
+        fromOwnerId: stream.broadcasterOwnerId,
+        fromName: stream.broadcasterName,
+        fromCharacterId: stream.characterId,
+        targetStreamId: target.id,
+        targetName: target.broadcasterName,
+        durationSec: payload.durationSec,
+      });
+      addToast('success', `تم إرسال دعوة تحدي PK إلى ${target.broadcasterName}!`);
+      return null;
+    } catch {
+      return 'تعذر إرسال دعوة PK عبر السحابة.';
+    }
+  };
+
+  const handleCancelLivePkInvite = async (streamId: string) => {
+    const identity = getPhoneSocialIdentity();
+    const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!stream || !identity || stream.broadcasterOwnerId !== identity.ownerId) return;
+    runCloudOp(
+      fsCancelTikbookPkInvite({
+        fromStreamId: stream.id,
+        targetStreamId: stream.pkInviteTargetStreamId || undefined,
+      }),
+      'تعذر إلغاء دعوة التحدي.'
+    );
+  };
+
+  const handleRespondLivePkInvite = async (
+    streamId: string,
+    accept: boolean
+  ): Promise<string | null> => {
+    const identity = getPhoneSocialIdentity();
+    if (!identity) return 'يجب تسجيل الدخول أولاً.';
+    const opponentStream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!opponentStream || opponentStream.status !== 'live') return 'بثك المباشر غير نشط.';
+    if (opponentStream.broadcasterOwnerId !== identity.ownerId) {
+      return 'فقط صاحب البث يمكنه الرد على دعوة التحدي.';
+    }
+    if (opponentStream.pkInviteStatus !== 'received' || !opponentStream.pkInviteFromStreamId) {
+      return 'لا توجد دعوة تحدي PK نشطة حالياً.';
+    }
+    const hostStream = db.tikbookLiveStreams.find(
+      (s) => s.id === opponentStream.pkInviteFromStreamId
+    );
+    if (!hostStream || hostStream.status !== 'live') {
+      await fsCancelTikbookPkInvite({
+        fromStreamId: opponentStream.pkInviteFromStreamId,
+        targetStreamId: opponentStream.id,
+      }).catch(() => {});
+      return accept ? 'البث المرسل للدعوة قد انتهى ولم يعد متاحاً.' : null;
+    }
+
+    const safeDur = Math.max(60, Math.min(600, Math.round(opponentStream.pkDurationSec ?? 180)));
+    const nowMs = Date.now();
+    const startedAt = new Date(nowMs).toISOString();
+    const endsAt = new Date(nowMs + safeDur * 1000).toISOString();
+    const matchId = generateId('pk');
+
+    const hostSysMsg: TikbookLiveMessage | undefined = accept
+      ? {
+          id: generateId('lmsg'),
+          streamId: hostStream.id,
+          senderOwnerId: hostStream.broadcasterOwnerId,
+          senderName: hostStream.broadcasterName,
+          senderNationalId: hostStream.broadcasterNationalId,
+          kind: 'system',
+          text: `قبل ${opponentStream.broadcasterName} التحدي! بدأت جولة PK المباشرة لمدة ${Math.round(safeDur / 60)} دقائق.`,
+          createdAt: startedAt,
+        }
+      : {
+          id: generateId('lmsg'),
+          streamId: hostStream.id,
+          senderOwnerId: opponentStream.broadcasterOwnerId,
+          senderName: opponentStream.broadcasterName,
+          senderNationalId: opponentStream.broadcasterNationalId,
+          kind: 'system',
+          text: `اعتذر ${opponentStream.broadcasterName} عن قبول جولة التحدي.`,
+          createdAt: startedAt,
+        };
+
+    const opponentSysMsg: TikbookLiveMessage | undefined = accept
+      ? {
+          id: generateId('lmsg'),
+          streamId: opponentStream.id,
+          senderOwnerId: opponentStream.broadcasterOwnerId,
+          senderName: opponentStream.broadcasterName,
+          senderNationalId: opponentStream.broadcasterNationalId,
+          kind: 'system',
+          text: `بدأت جولة تحدي PK المباشرة ضد ${hostStream.broadcasterName} لمدة ${Math.round(safeDur / 60)} دقائق!`,
+          createdAt: startedAt,
+        }
+      : undefined;
+
+    try {
+      await fsRespondTikbookPkInvite({
+        accept,
+        matchId,
+        hostStreamId: hostStream.id,
+        hostOwnerId: hostStream.broadcasterOwnerId,
+        hostName: hostStream.broadcasterName,
+        hostCharacterId: hostStream.characterId,
+        opponentStreamId: opponentStream.id,
+        opponentOwnerId: opponentStream.broadcasterOwnerId,
+        opponentName: opponentStream.broadcasterName,
+        opponentCharacterId: opponentStream.characterId,
+        durationSec: safeDur,
+        startedAt,
+        endsAt,
+        hostSysMsg,
+        opponentSysMsg,
+      });
+      if (accept) {
+        addToast('success', `بدأت جولة PK المباشرة ضد ${hostStream.broadcasterName}!`);
+      } else {
+        addToast('info', 'تم رفض دعوة التحدي.');
+      }
+      return null;
+    } catch {
+      return 'تعذر تنفيذ الرد على دعوة PK في السحابة.';
+    }
+  };
+
+  const handleSetLivePkMultiplier = async (streamId: string, multiplier: 1 | 2 | 3 | 5) => {
+    const identity = getPhoneSocialIdentity();
+    const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!stream || !identity || stream.broadcasterOwnerId !== identity.ownerId || !stream.pkActive) {
+      return;
+    }
+    runCloudOp(
+      fsSetTikbookPkMultiplier(streamId, multiplier, getPkPartnerStreamId(stream)),
+      'تعذر تحديث مضاعف النقاط للجولة.'
+    );
+  };
+
+  const handleEndLivePkBattle = async (
+    streamId: string,
+    winner: 'host' | 'opponent' | 'draw'
+  ) => {
+    const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!stream || !stream.pkActive) return;
+    const hostDisplay = stream.pkHostName || stream.broadcasterName;
+    const oppDisplay = stream.pkOpponentName || 'الخصم';
+    const resultLabel =
+      winner === 'host'
+        ? `فاز ${hostDisplay} في جولة التحدي!`
+        : winner === 'opponent'
+          ? `فاز ${oppDisplay} في جولة التحدي!`
+          : 'انتهت جولة التحدي بالتعادل!';
+    const nowIso = new Date().toISOString();
+    const sysMsg: TikbookLiveMessage = {
+      id: generateId('lmsg'),
+      streamId,
+      senderOwnerId: stream.broadcasterOwnerId,
+      senderName: stream.broadcasterName,
+      senderNationalId: stream.broadcasterNationalId,
+      kind: 'system',
+      text: resultLabel,
+      createdAt: nowIso,
+    };
+    const partnerStreamId = getPkPartnerStreamId(stream);
+    const partnerSystemMsg: TikbookLiveMessage | undefined = partnerStreamId
+      ? {
+          id: generateId('lmsg'),
+          streamId: partnerStreamId,
+          senderOwnerId: stream.broadcasterOwnerId,
+          senderName: stream.broadcasterName,
+          senderNationalId: stream.broadcasterNationalId,
+          kind: 'system',
+          text: resultLabel,
+          createdAt: nowIso,
+        }
+      : undefined;
+    runCloudOp(
+      fsEndTikbookPkBattle({
+        streamId,
+        partnerStreamId,
+        winner,
+        systemMsg: sysMsg,
+        partnerSystemMsg,
+      }),
+      'تعذر إنهاء جولة التحدي.'
+    );
+  };
+
+  const handleSaveCitizenNote = async (note: CitizenNote) => {
+    const isNew = !db.citizenNotes.some((n) => n.id === note.id);
+    await fsSaveCitizenNote(note, isNew);
+  };
+
+  const handleDeleteCitizenNote = async (noteId: string) => {
+    await fsDeleteCitizenNote(noteId);
+    addToast('info', 'تم حذف الملاحظة.');
   };
 
   const handleJoinLiveStream = (streamId: string) => {
@@ -2013,7 +2500,14 @@ export default function App() {
       phoneAdminAccount
     );
     runCloudOp(
-      fsEndTikbookLiveStream(streamId, 'admin_stopped', nowIso, sysMsg, log),
+      fsEndTikbookLiveStream(
+        streamId,
+        'admin_stopped',
+        nowIso,
+        sysMsg,
+        log,
+        buildLiveEndPkCleanup(stream)
+      ),
       'تعذر إيقاف البث من السحابة.'
     );
     addToast('warning', `تم إيقاف بث "${stream.title}" فورياً.`);
@@ -4619,6 +5113,7 @@ export default function App() {
       jobApplicationIds: db.jobApplications.map((a) => a.id),
       rideRequestIds: db.rideRequests.map((r) => r.id),
       taxiDriverApplicationIds: db.taxiDriverApplications.map((a) => a.id),
+      citizenNoteIds: db.citizenNotes.map((n) => n.id),
       adminAccountId: adminAcc?.id ?? 'acc-admin',
     };
   };
@@ -4720,6 +5215,7 @@ export default function App() {
         taxiDriverApplications: Array.isArray(parsed.taxiDriverApplications)
           ? parsed.taxiDriverApplications
           : [],
+        citizenNotes: Array.isArray(parsed.citizenNotes) ? parsed.citizenNotes : [],
       };
       runCloudOp(
         fsReplaceEntireDatabase(nextDb, buildExistingIdsSnapshot()),
@@ -6678,6 +7174,7 @@ export default function App() {
           'jobs_center',
           'rides',
           'taxi_driver',
+          'notes',
         ]
       : Array.isArray(currentPhoneCitizen?.installedApps)
         ? currentPhoneCitizen.installedApps
@@ -6692,9 +7189,7 @@ export default function App() {
             r.reporterCitizenId === currentPhoneCitizen?.id && r.status !== 'مغلق'
         ).length;
 
-    const phoneTheme: PhoneThemeMode = isAdminPhone
-      ? db.settings.adminPhoneTheme ?? 'dark'
-      : currentPhoneCitizen?.phoneTheme ?? 'dark';
+    const phoneTheme: PhoneThemeMode = 'dark';
     const phoneLanguage: PhoneLanguage = isAdminPhone
       ? db.settings.adminPhoneLanguage ?? 'ar'
       : currentPhoneCitizen?.phoneLanguage ?? 'ar';
@@ -6829,10 +7324,10 @@ export default function App() {
     ) {
       return (
         <div
-          className="min-h-screen bg-[#04060D] flex flex-col items-center justify-center lg:p-4 xl:p-6"
+          className="min-h-screen flex flex-col items-center justify-center lg:p-4 xl:p-6 bg-[#04060D]"
           dir="rtl"
         >
-          <div className="w-full max-w-[1440px] flex-1 min-h-screen lg:min-h-[calc(100vh-3rem)] lg:max-h-[940px] lg:rounded-[28px] lg:border-[6px] lg:border-slate-800 bg-[#070B14] shadow-2xl overflow-hidden flex flex-col relative">
+          <div className="w-full max-w-[1440px] flex-1 min-h-screen lg:min-h-[calc(100vh-3rem)] lg:max-h-[940px] lg:rounded-[28px] lg:border-[6px] shadow-2xl overflow-hidden flex flex-col relative lg:border-slate-800 bg-[#070B14]">
             <PhoneAdminApp
               adminName={phoneAdminAccount?.fullName ?? 'المسؤول العام'}
               adminUsername={phoneAdminAccount?.username ?? EXCLUSIVE_ADMIN_USERNAME}
@@ -7056,11 +7551,63 @@ export default function App() {
       );
     }
 
+    const showBrowserNotifPrompt =
+      Boolean(phoneSession && !needsPhoneSetup && !isPhoneLocked) &&
+      isBrowserNotificationsSupported() &&
+      browserNotifPerm === 'default' &&
+      !dismissedNotifBanner;
+
+    const noteOwnerId = isAdminPhone
+      ? phoneAdminAccount?.id ?? 'acc-admin'
+      : currentPhoneCitizen?.id ?? '';
+    const noteOwnerType: 'citizen' | 'admin' = isAdminPhone ? 'admin' : 'citizen';
+    const ownerNotes = db.citizenNotes.filter(
+      (n) => n.ownerId === noteOwnerId && n.ownerType === noteOwnerType
+    );
+
     return (
       <>
+        {showBrowserNotifPrompt && (
+          <div
+            dir={phoneLanguage === 'ar' ? 'rtl' : 'ltr'}
+            className="fixed top-3 left-1/2 -translate-x-1/2 z-50 w-[92vw] max-w-md rounded-2xl border backdrop-blur-xl px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-2.5 bg-slate-900/95 border-white/15 text-white"
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold truncate">
+                {phoneLanguage === 'en'
+                  ? 'Enable Browser Alerts'
+                  : 'تفعيل تنبيهات المتصفح الفورية'}
+              </p>
+              <p className="text-[10.5px] truncate text-slate-300">
+                {phoneLanguage === 'en'
+                  ? 'Get instant alerts for new messages & live streams.'
+                  : 'استلم إشعارات الرسائل والبثوث حتى عند تصغير النافذة.'}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleEnableBrowserNotifications}
+                className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold transition-colors"
+              >
+                {phoneLanguage === 'en' ? 'Allow' : 'تفعيل'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedNotifBanner(true)}
+                className="px-2 py-1.5 rounded-xl text-[11px] font-bold text-slate-400 hover:bg-white/10"
+              >
+                {phoneLanguage === 'en' ? 'Later' : 'لاحقاً'}
+              </button>
+            </div>
+          </div>
+        )}
         <SmartphoneFrame
           cityName={db.settings.cityName}
           showHomeBar={Boolean(phoneSession) && !needsPhoneSetup && !isPhoneLocked}
+          wideLayout={Boolean(
+            phoneSession && !needsPhoneSetup && !isPhoneLocked && activePhoneApp === 'investments'
+          )}
           theme={phoneTheme}
           language={phoneLanguage}
           notifications={phoneNotifications}
@@ -7243,6 +7790,8 @@ export default function App() {
               chatGroups={db.chatGroups}
               chatGroupMessages={db.chatGroupMessages}
               chatPresence={db.chatPresence}
+              theme={phoneTheme}
+              language={phoneLanguage}
               onBack={() => setActivePhoneApp('home')}
               onSendMessage={handleSendPhoneMessage}
               onEditMessage={handleEditPhoneMessage}
@@ -7260,6 +7809,17 @@ export default function App() {
                 setInitialTikbookVideoId(videoId);
                 setActivePhoneApp('tikbook');
               }}
+            />
+          ) : activePhoneApp === 'notes' ? (
+            <PhoneNotesApp
+              notes={ownerNotes}
+              ownerId={noteOwnerId}
+              ownerType={noteOwnerType}
+              theme={phoneTheme}
+              language={phoneLanguage}
+              onBack={() => setActivePhoneApp('home')}
+              onSaveNote={handleSaveCitizenNote}
+              onDeleteNote={handleDeleteCitizenNote}
             />
           ) : activePhoneApp === 'reports' ? (
             <PhoneReportsApp
@@ -7304,6 +7864,13 @@ export default function App() {
               currentPin={expectedPhonePin}
               currentTheme={phoneTheme}
               currentLanguage={phoneLanguage}
+              soundNotificationsEnabled={
+                isAdminPhone
+                  ? db.settings.adminSoundNotificationsEnabled !== false
+                  : currentPhoneCitizen?.soundNotificationsEnabled !== false
+              }
+              browserNotifPerm={browserNotifPerm}
+              onBrowserNotifPermChange={setBrowserNotifPerm}
               onBack={() => setActivePhoneApp('home')}
               onSaveAvatar={handleSavePhoneAvatar}
               onSaveWallpaper={handleSavePhoneWallpaper}
@@ -7377,8 +7944,14 @@ export default function App() {
               onSendLiveChatMessage={handleSendLiveChatMessage}
               onTapLiveLike={handleTapLiveLike}
               onSendLiveGift={handleSendLiveGift}
+              onSendLivePkInvite={handleSendLivePkInvite}
+              onCancelLivePkInvite={handleCancelLivePkInvite}
+              onRespondLivePkInvite={handleRespondLivePkInvite}
+              onSetLivePkMultiplier={handleSetLivePkMultiplier}
+              onEndLivePkBattle={handleEndLivePkBattle}
               onJoinLiveStream={handleJoinLiveStream}
               onLeaveLiveStream={handleLeaveLiveStream}
+              theme={phoneTheme}
               language={phoneLanguage}
             />
           ) : (

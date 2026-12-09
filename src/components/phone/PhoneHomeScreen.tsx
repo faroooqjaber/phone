@@ -61,6 +61,7 @@ const REMOVABLE_IDS = new Set<InstallableAppId>([
   'jobs_center',
   'rides',
   'taxi_driver',
+  'notes',
 ]);
 
 export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
@@ -106,6 +107,7 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
   const hasJobsCenter = isAdminSession || installedApps.includes('jobs_center');
   const hasRides = isAdminSession || installedApps.includes('rides');
   const hasTaxiDriver = isAdminSession || installedApps.includes('taxi_driver');
+  const hasNotes = isAdminSession || installedApps.includes('notes');
   const isActiveGangSupervisor = Boolean(
     !isAdminSession && activeGangSupervisor?.active && onOpenGangSupervisorPortal
   );
@@ -225,6 +227,13 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
         onClick: () => onOpenApp('taxi_driver'),
       },
       {
+        id: 'notes',
+        installableId: 'notes',
+        label: copy.appNames.notes,
+        visible: hasNotes,
+        onClick: () => onOpenApp('notes'),
+      },
+      {
         id: 'gang_supervisor',
         label: copy.appNames.gang_supervisor,
         badge: assignedSupervisorGangsCount > 0 ? assignedSupervisorGangsCount : undefined,
@@ -245,6 +254,7 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
     hasJobsCenter,
     hasMarket,
     hasMdt,
+    hasNotes,
     hasRides,
     hasTaxiDriver,
     hasTaghreeda,
@@ -392,7 +402,7 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
         className={`absolute inset-0 pointer-events-none ${
           isDark
             ? 'bg-gradient-to-b from-black/25 via-transparent to-black/45'
-            : 'bg-gradient-to-b from-white/10 via-transparent to-black/20'
+            : 'bg-gradient-to-b from-black/20 via-transparent to-black/40'
         }`}
       />
 
@@ -424,7 +434,11 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
                 )}
               </div>
               {citizen && !isAdminSession ? (
-                <p className="text-[11px] font-mono-tabular font-extrabold text-emerald-400 leading-tight mt-0.5">
+                <p
+                  className={`text-[11px] font-mono-tabular font-extrabold leading-tight mt-0.5 ${
+                    isDark ? 'text-emerald-400' : 'text-emerald-700'
+                  }`}
+                >
                   {formatCurrency(citizen.balance ?? 0)}
                 </p>
               ) : (
@@ -654,7 +668,7 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmRemoveApp(null)}
-                className="py-3 hover:bg-black/5 dark:hover:bg-white/5"
+                className={`py-3 ${isDark ? 'hover:bg-white/5' : 'hover:bg-black/5'}`}
               >
                 {copy.cancel}
               </button>

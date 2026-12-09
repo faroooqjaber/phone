@@ -201,20 +201,26 @@ export const PhoneInvestmentsApp: React.FC<PhoneInvestmentsAppProps> = ({
     if (status === 'crash_risk') {
       return {
         label: t.statusCrashRisk,
-        cls: 'bg-rose-500/15 text-rose-400 border-rose-500/35',
+        cls: isDark
+          ? 'bg-rose-500/15 text-rose-400 border-rose-500/35'
+          : 'bg-rose-50 text-rose-700 border-rose-200',
         icon: <Flame className="w-3 h-3" />,
       };
     }
     if (status === 'volatile') {
       return {
         label: t.statusVolatile,
-        cls: 'bg-amber-500/15 text-amber-400 border-amber-500/35',
+        cls: isDark
+          ? 'bg-amber-500/15 text-amber-400 border-amber-500/35'
+          : 'bg-amber-50 text-amber-700 border-amber-200',
         icon: <AlertTriangle className="w-3 h-3" />,
       };
     }
     return {
       label: t.statusBullish,
-      cls: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/35',
+      cls: isDark
+        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/35'
+        : 'bg-emerald-50 text-emerald-700 border-emerald-200',
       icon: <TrendingUp className="w-3 h-3" />,
     };
   };
@@ -224,22 +230,30 @@ export const PhoneInvestmentsApp: React.FC<PhoneInvestmentsAppProps> = ({
       case 'bullish':
         return {
           label: t.impactPositive,
-          cls: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+          cls: isDark
+            ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+            : 'bg-emerald-50 text-emerald-700 border-emerald-200',
         };
       case 'bearish':
         return {
           label: t.impactNegative,
-          cls: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+          cls: isDark
+            ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+            : 'bg-amber-50 text-amber-700 border-amber-200',
         };
       case 'crash':
         return {
           label: t.impactCrash,
-          cls: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+          cls: isDark
+            ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+            : 'bg-rose-50 text-rose-700 border-rose-200',
         };
       default:
         return {
           label: t.impactNeutral,
-          cls: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
+          cls: isDark
+            ? 'bg-sky-500/15 text-sky-400 border-sky-500/30'
+            : 'bg-sky-50 text-sky-700 border-sky-200',
         };
     }
   };
@@ -407,6 +421,857 @@ export const PhoneInvestmentsApp: React.FC<PhoneInvestmentsAppProps> = ({
   const activePoint =
     chartData && hoveredIdx !== null ? chartData.coords[hoveredIdx] ?? null : null;
 
+  const cardSurface = isDark
+    ? 'bg-[#12151C] border-white/10'
+    : 'bg-white border-slate-200 shadow-sm';
+  const dividerBorder = isDark ? 'border-white/10' : 'border-slate-200';
+  const subBoxSurface = isDark
+    ? 'bg-[#090C11] border-white/[0.08]'
+    : 'bg-slate-50 border-slate-200';
+
+  const renderAssetCards = () => (
+    <div className="grid grid-cols-2 gap-2">
+      {assets.map((asset) => {
+        const isSelected = selectedAsset?.id === asset.id;
+        const up = asset.changePercent >= 0;
+        const st = statusMeta(asset.marketStatus);
+        return (
+          <button
+            key={asset.id}
+            type="button"
+            onClick={() => {
+              setSelectedAssetId(asset.id);
+              setHoveredIdx(null);
+              setFeedback(null);
+            }}
+            className={`p-2.5 rounded-2xl border text-start transition-all space-y-1.5 ${
+              isSelected
+                ? isDark
+                  ? 'bg-[#18212C] border-emerald-500/60 shadow-lg shadow-emerald-950/30'
+                  : 'bg-emerald-50/40 border-emerald-600 shadow-md ring-1 ring-emerald-500/20'
+                : isDark
+                  ? 'bg-[#12151C] border-white/10 hover:border-white/20'
+                  : 'bg-white border-slate-200 hover:border-slate-300 shadow-xs'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: asset.accentColor || '#10b981' }}
+                />
+                <span className="text-xs font-black tracking-tight">{asset.symbol}</span>
+              </div>
+              <span
+                className={`text-[10px] font-mono-tabular font-bold inline-flex items-center ${
+                  up ? 'text-emerald-500' : 'text-rose-500'
+                }`}
+              >
+                {up ? '+' : ''}
+                {asset.changePercent.toFixed(2)}%
+              </span>
+            </div>
+            <div className="flex items-end justify-between gap-1">
+              <span className="text-xs font-mono-tabular font-extrabold">
+                {formatCryptoPrice(asset.currentPrice)}
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded-md border text-[9px] font-bold inline-flex items-center gap-0.5 ${st.cls}`}
+              >
+                {st.icon}
+                <span>{st.label}</span>
+              </span>
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const renderChartCard = (variant: 'mobile' | 'tablet') => {
+    if (!selectedAsset || !chartData) return null;
+    const gradId = `grad-${variant}-${selectedAsset.id}`;
+    return (
+      <div className={`p-3.5 lg:p-4 rounded-2xl border space-y-3 ${cardSurface}`}>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <span
+                className="w-3 h-3 rounded-full"
+                style={{ backgroundColor: selectedAsset.accentColor || '#10b981' }}
+              />
+              <h3 className="text-sm lg:text-base font-black">
+                {isEn ? selectedAsset.nameEn : selectedAsset.nameAr}
+              </h3>
+              <span className="text-[11px] font-mono-tabular opacity-55">
+                ({selectedAsset.symbol})
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-xl lg:text-2xl font-mono-tabular font-black">
+                {activePoint
+                  ? formatCryptoPrice(activePoint.val)
+                  : formatCryptoPrice(selectedAsset.currentPrice)}
+              </span>
+              <span
+                className={`text-xs font-mono-tabular font-bold inline-flex items-center gap-0.5 ${
+                  selectedAsset.changePercent >= 0 ? 'text-emerald-500' : 'text-rose-500'
+                }`}
+              >
+                {selectedAsset.changePercent >= 0 ? (
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                ) : (
+                  <ArrowDownRight className="w-3.5 h-3.5" />
+                )}
+                {selectedAsset.changePercent >= 0 ? '+' : ''}
+                {selectedAsset.changePercent.toFixed(2)}%
+              </span>
+            </div>
+          </div>
+
+          <div className="text-end space-y-1">
+            {(() => {
+              const st = statusMeta(selectedAsset.marketStatus);
+              return (
+                <span
+                  className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 ${st.cls}`}
+                >
+                  {st.icon}
+                  <span>{st.label}</span>
+                </span>
+              );
+            })()}
+            <p className="text-[10px] font-mono-tabular opacity-60">
+              {t.low24}: {formatCryptoPrice(chartData.min)} · {t.high24}:{' '}
+              {formatCryptoPrice(chartData.max)}
+            </p>
+          </div>
+        </div>
+
+        {/* SVG Line & Area Chart */}
+        <div
+          className={`rounded-xl p-2 lg:p-3 border ${
+            isDark ? 'bg-[#090C11] border-white/[0.06]' : 'bg-slate-50 border-slate-200/80'
+          }`}
+          dir="ltr"
+        >
+          <svg
+            viewBox={`0 0 ${chartData.width} ${chartData.height}`}
+            className={`w-full ${variant === 'tablet' ? 'h-48' : 'h-32'} overflow-visible touch-none`}
+            onMouseLeave={() => setHoveredIdx(null)}
+          >
+            <defs>
+              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                <stop
+                  offset="0%"
+                  stopColor={chartData.isUp ? '#10B981' : '#F43F5E'}
+                  stopOpacity="0.35"
+                />
+                <stop
+                  offset="100%"
+                  stopColor={chartData.isUp ? '#10B981' : '#F43F5E'}
+                  stopOpacity="0"
+                />
+              </linearGradient>
+            </defs>
+            <line
+              x1="0"
+              y1={chartData.height * 0.25}
+              x2={chartData.width}
+              y2={chartData.height * 0.25}
+              stroke="currentColor"
+              strokeOpacity="0.08"
+              strokeDasharray="3 3"
+            />
+            <line
+              x1="0"
+              y1={chartData.height * 0.55}
+              x2={chartData.width}
+              y2={chartData.height * 0.55}
+              stroke="currentColor"
+              strokeOpacity="0.08"
+              strokeDasharray="3 3"
+            />
+            <line
+              x1="0"
+              y1={chartData.height * 0.85}
+              x2={chartData.width}
+              y2={chartData.height * 0.85}
+              stroke="currentColor"
+              strokeOpacity="0.08"
+              strokeDasharray="3 3"
+            />
+            <path d={chartData.areaPath} fill={`url(#${gradId})`} />
+            <path
+              d={chartData.linePath}
+              fill="none"
+              stroke={chartData.isUp ? '#10B981' : '#F43F5E'}
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {chartData.coords.map((pt) => (
+              <rect
+                key={pt.idx}
+                x={Math.max(0, pt.x - chartData.width / chartData.coords.length / 2)}
+                y={0}
+                width={chartData.width / chartData.coords.length}
+                height={chartData.height}
+                fill="transparent"
+                className="cursor-crosshair"
+                onMouseEnter={() => setHoveredIdx(pt.idx)}
+                onClick={() => setHoveredIdx(pt.idx)}
+              />
+            ))}
+            {(() => {
+              const focus = activePoint ?? chartData.coords[chartData.coords.length - 1];
+              return (
+                <>
+                  <line
+                    x1={focus.x}
+                    y1={0}
+                    x2={focus.x}
+                    y2={chartData.height}
+                    stroke={chartData.isUp ? '#34D399' : '#FB7185'}
+                    strokeOpacity="0.45"
+                    strokeDasharray="2 2"
+                  />
+                  <circle
+                    cx={focus.x}
+                    cy={focus.y}
+                    r="4"
+                    fill={chartData.isUp ? '#10B981' : '#F43F5E'}
+                    stroke="#FFFFFF"
+                    strokeWidth="1.5"
+                  />
+                </>
+              );
+            })()}
+          </svg>
+        </div>
+
+        {/* Ask / Bid Spread Strip */}
+        <div className="grid grid-cols-2 gap-2">
+          <div
+            className={`p-2 rounded-xl border ${
+              isDark
+                ? 'bg-emerald-500/[0.07] border-emerald-500/20'
+                : 'bg-emerald-50 border-emerald-200'
+            }`}
+          >
+            <p className="text-[10px] opacity-70">
+              {t.buyPrice} (+{settings.buySpreadPercent}%)
+            </p>
+            <p className="text-xs font-mono-tabular font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+              <span className={isDark ? 'text-emerald-400' : 'text-emerald-600'}>
+                {formatCryptoPrice(buyUnitPrice)}
+              </span>
+            </p>
+          </div>
+          <div
+            className={`p-2 rounded-xl border ${
+              isDark ? 'bg-rose-500/[0.07] border-rose-500/20' : 'bg-rose-50 border-rose-200'
+            }`}
+          >
+            <p className="text-[10px] opacity-70">
+              {t.sellPrice} (-{settings.sellSpreadPercent}%)
+            </p>
+            <p className="text-xs font-mono-tabular font-black mt-0.5">
+              <span className={isDark ? 'text-rose-400' : 'text-rose-600'}>
+                {formatCryptoPrice(sellUnitPrice)}
+              </span>
+            </p>
+          </div>
+        </div>
+
+        {/* Per-Coin Cap Meter */}
+        {currentCitizen && (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="opacity-70">{t.capLabel}</span>
+              <span className="font-mono-tabular font-bold">
+                {formatCurrency(activePrincipalOnCoin)} /{' '}
+                {formatCurrency(settings.maxInvestmentPerCoin)}
+              </span>
+            </div>
+            <div
+              className={`w-full h-1.5 rounded-full overflow-hidden ${
+                isDark ? 'bg-white/10' : 'bg-slate-200'
+              }`}
+            >
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 to-amber-500 transition-all"
+                style={{
+                  width: `${Math.min(
+                    100,
+                    (activePrincipalOnCoin / Math.max(1, settings.maxInvestmentPerCoin)) * 100
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderOrderPad = () => {
+    if (!selectedAsset) return null;
+    return (
+      <form
+        onSubmit={handleSubmitTrade}
+        className={`p-3.5 rounded-2xl border space-y-3 ${cardSurface}`}
+      >
+        <div
+          className={`grid grid-cols-2 p-1 rounded-xl gap-1 ${
+            isDark ? 'bg-white/[0.06]' : 'bg-slate-100'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setTradeSide('buy');
+              setFeedback(null);
+            }}
+            className={`min-h-[38px] rounded-lg text-xs font-black transition-all ${
+              tradeSide === 'buy' ? 'bg-emerald-600 text-white shadow' : 'opacity-65 hover:opacity-100'
+            }`}
+          >
+            {t.buy} {selectedAsset.symbol}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTradeSide('sell');
+              setFeedback(null);
+              if (selectedHolding && !sellQtyInput) {
+                setSellQtyInput(String(selectedHolding.quantity));
+              }
+            }}
+            className={`min-h-[38px] rounded-lg text-xs font-black transition-all ${
+              tradeSide === 'sell' ? 'bg-rose-600 text-white shadow' : 'opacity-65 hover:opacity-100'
+            }`}
+          >
+            {t.sell} {selectedAsset.symbol}
+          </button>
+        </div>
+
+        {tradeSide === 'buy' ? (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <label className="font-bold opacity-80">{t.amountUsd}</label>
+              <span className="font-mono-tabular opacity-65">
+                {t.remainingCap}: {formatCurrency(remainingCapUsd)}
+              </span>
+            </div>
+            <input
+              type="number"
+              min="1"
+              step="any"
+              dir="ltr"
+              value={buyUsdInput}
+              onChange={(e) => setBuyUsdInput(e.target.value)}
+              className={`w-full min-h-[44px] px-3.5 rounded-xl border text-sm font-mono-tabular font-bold focus:outline-none focus:border-emerald-500 ${
+                isDark
+                  ? 'bg-[#090C11] border-white/15 text-white'
+                  : 'bg-slate-50 border-slate-200 text-slate-900'
+              }`}
+            />
+            <div className="grid grid-cols-4 gap-1.5">
+              {[100, 500, 2500].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setBuyUsdInput(String(preset))}
+                  className={`min-h-[34px] rounded-lg text-[11px] font-mono-tabular font-bold border ${
+                    isDark
+                      ? 'bg-white/[0.05] border-white/10 hover:bg-white/10'
+                      : 'bg-slate-100 border-slate-200 hover:bg-slate-200'
+                  }`}
+                >
+                  ${preset}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setBuyUsdInput(String(Math.floor(maxAllowedBuyUsd)))}
+                className={`min-h-[34px] rounded-lg text-[11px] font-bold border ${
+                  isDark
+                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                }`}
+              >
+                {t.max}
+              </button>
+            </div>
+
+            {/* Transparent Buy Cost Breakdown */}
+            <div className={`p-2.5 rounded-xl border text-[11px] space-y-1.5 ${subBoxSurface}`}>
+              <div className="flex justify-between">
+                <span className="opacity-70">{t.estimatedQty}</span>
+                <span className="font-mono-tabular font-bold">
+                  {formatCryptoQty(estimatedBuyQty)} {selectedAsset.symbol}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="opacity-70">
+                  {t.buyFeeLabel} ({settings.buyFeePercent}%)
+                </span>
+                <span
+                  className={`font-mono-tabular font-bold ${
+                    isDark ? 'text-amber-400' : 'text-amber-600'
+                  }`}
+                >
+                  +{formatCurrency(buyFeeUsd)}
+                </span>
+              </div>
+              <div className={`flex justify-between pt-1 border-t ${dividerBorder}`}>
+                <span className="font-bold">{t.totalBankDebit}</span>
+                <span
+                  className={`font-mono-tabular font-black ${
+                    isDark ? 'text-rose-400' : 'text-rose-600'
+                  }`}
+                >
+                  {formatCurrency(totalBuyDebit)}
+                </span>
+              </div>
+              <div
+                className={`flex items-center gap-1.5 text-[10px] pt-0.5 ${
+                  isDark ? 'text-amber-400/90' : 'text-amber-700'
+                }`}
+              >
+                <Clock className="w-3 h-3 shrink-0" />
+                <span>
+                  {t.cooldownLabel}: {settings.cooldownMinutes}{' '}
+                  {isEn ? 'min after buy' : 'دقيقة بعد الشراء'}
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {isSellLocked && (
+              <div
+                className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs ${
+                  isDark
+                    ? 'bg-amber-500/15 border-amber-500/35 text-amber-400'
+                    : 'bg-amber-50 border-amber-200 text-amber-700'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="font-bold">{t.cooldownActive}</p>
+                    <p className="text-[10px] opacity-80 truncate">{t.cooldownDesc}</p>
+                  </div>
+                </div>
+                <span
+                  className={`px-2 py-1 rounded-lg font-mono-tabular font-black shrink-0 ${
+                    isDark ? 'bg-amber-500/20' : 'bg-amber-100'
+                  }`}
+                >
+                  {formatCountdownMs(selectedCooldownMs)}
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between text-[11px]">
+              <label className="font-bold opacity-80">{t.ownedQty}</label>
+              <span className="font-mono-tabular font-bold">
+                {formatCryptoQty(ownedQty)} {selectedAsset.symbol}
+              </span>
+            </div>
+
+            <input
+              type="number"
+              min="0"
+              step="any"
+              dir="ltr"
+              value={sellQtyInput}
+              onChange={(e) => setSellQtyInput(e.target.value)}
+              placeholder="0.0000"
+              className={`w-full min-h-[44px] px-3.5 rounded-xl border text-sm font-mono-tabular font-bold focus:outline-none focus:border-rose-500 ${
+                isDark
+                  ? 'bg-[#090C11] border-white/15 text-white'
+                  : 'bg-slate-50 border-slate-200 text-slate-900'
+              }`}
+            />
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { label: t.quarter, ratio: 0.25 },
+                { label: t.half, ratio: 0.5 },
+                { label: t.max, ratio: 1 },
+              ].map((btn) => (
+                <button
+                  key={btn.label}
+                  type="button"
+                  disabled={ownedQty <= 0}
+                  onClick={() =>
+                    setSellQtyInput(
+                      ownedQty > 0 ? String(Number((ownedQty * btn.ratio).toFixed(6))) : ''
+                    )
+                  }
+                  className={`min-h-[34px] rounded-lg text-[11px] font-bold border disabled:opacity-40 ${
+                    btn.ratio === 1
+                      ? isDark
+                        ? 'bg-rose-500/15 border-rose-500/30 text-rose-400'
+                        : 'bg-rose-50 border-rose-200 text-rose-700'
+                      : isDark
+                        ? 'bg-white/[0.05] border-white/10'
+                        : 'bg-slate-100 border-slate-200'
+                  }`}
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Transparent Sell Proceeds Breakdown */}
+            <div className={`p-2.5 rounded-xl border text-[11px] space-y-1.5 ${subBoxSurface}`}>
+              <div className="flex justify-between">
+                <span className="opacity-70">{t.grossProceeds}</span>
+                <span className="font-mono-tabular font-bold">
+                  {formatCurrency(grossSellUsd)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="opacity-70">
+                  {t.sellTaxLabel} ({settings.sellTaxPercent}%)
+                </span>
+                <span
+                  className={`font-mono-tabular font-bold ${
+                    isDark ? 'text-rose-400' : 'text-rose-600'
+                  }`}
+                >
+                  -{formatCurrency(sellTaxUsd)}
+                </span>
+              </div>
+              <div className={`flex justify-between pt-1 border-t ${dividerBorder}`}>
+                <span className="font-bold">{t.netBankCredit}</span>
+                <span
+                  className={`font-mono-tabular font-black ${
+                    isDark ? 'text-emerald-400' : 'text-emerald-600'
+                  }`}
+                >
+                  {formatCurrency(netSellCredit)}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {feedback && (
+          <div
+            className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+              feedback.type === 'success'
+                ? isDark
+                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-400'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                : isDark
+                  ? 'bg-rose-500/15 border-rose-500/35 text-rose-400'
+                  : 'bg-rose-50 border-rose-200 text-rose-700'
+            }`}
+          >
+            {feedback.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+            )}
+            <span>{feedback.text}</span>
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={
+            isSubmitting ||
+            !settings.tradingEnabled ||
+            !currentCitizen ||
+            (tradeSide === 'sell' && (isSellLocked || ownedQty <= 0.000001))
+          }
+          className={`w-full min-h-[44px] rounded-xl text-xs font-black text-white shadow-lg transition-all disabled:opacity-45 disabled:cursor-not-allowed ${
+            tradeSide === 'buy'
+              ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500'
+              : 'bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500'
+          }`}
+        >
+          {!settings.tradingEnabled
+            ? t.tradingHaltedBtn
+            : tradeSide === 'buy'
+              ? t.confirmBuy
+              : isSellLocked
+                ? `${t.cooldownActive} (${formatCountdownMs(selectedCooldownMs)})`
+                : t.confirmSell}
+        </button>
+
+        <p className="text-[10px] opacity-55 text-center leading-relaxed">{t.riskNotice}</p>
+      </form>
+    );
+  };
+
+  const renderPortfolioSummaryCard = () => (
+    <div
+      className={`p-4 rounded-2xl border space-y-3 ${
+        isDark
+          ? 'bg-gradient-to-br from-[#0F241D] via-[#12151C] to-[#12151C] border-emerald-500/30'
+          : 'bg-gradient-to-br from-emerald-50 via-white to-white border-emerald-200 shadow-sm'
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="text-[11px] opacity-70 font-bold">{t.portfolioNetValue}</p>
+          <p className="text-2xl font-mono-tabular font-black mt-0.5">
+            {formatCurrency(portfolioSummary.totalNetExitValue)}
+          </p>
+        </div>
+        <div className="text-end">
+          <p className="text-[10px] opacity-65">{t.unrealizedPnl}</p>
+          <p
+            className={`text-sm font-mono-tabular font-black mt-0.5 ${
+              portfolioSummary.totalNetPnl >= 0
+                ? isDark
+                  ? 'text-emerald-400'
+                  : 'text-emerald-600'
+                : isDark
+                  ? 'text-rose-400'
+                  : 'text-rose-600'
+            }`}
+          >
+            {portfolioSummary.totalNetPnl >= 0 ? '+' : ''}
+            {formatCurrency(portfolioSummary.totalNetPnl)} (
+            {portfolioSummary.totalNetPnlPct >= 0 ? '+' : ''}
+            {portfolioSummary.totalNetPnlPct.toFixed(1)}%)
+          </p>
+        </div>
+      </div>
+
+      <div className={`grid grid-cols-2 gap-2 pt-2 border-t ${dividerBorder} text-[11px]`}>
+        <div>
+          <span className="opacity-65 block">{t.grossValue}</span>
+          <span className="font-mono-tabular font-bold">
+            {formatCurrency(portfolioSummary.totalGrossValue)}
+          </span>
+        </div>
+        <div className="text-end">
+          <span className="opacity-65 block">{t.investedPrincipal}</span>
+          <span className="font-mono-tabular font-bold">
+            {formatCurrency(portfolioSummary.totalCostWithFees)}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderHoldingsList = (switchToMarketOnSell: boolean) =>
+    portfolioSummary.items.length === 0 ? (
+      <div className={`p-6 rounded-2xl border text-center space-y-2 ${cardSurface}`}>
+        <Coins className="w-8 h-8 mx-auto opacity-35" />
+        <p className="text-xs font-bold opacity-70">{t.noHoldingsYet}</p>
+      </div>
+    ) : (
+      <div className="space-y-2.5">
+        {portfolioSummary.items.map((item) => {
+          const positive = item.netPnl >= 0;
+          return (
+            <div key={item.holding.id} className={`p-3.5 rounded-2xl border space-y-2.5 ${cardSurface}`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-3 h-3 rounded-full shrink-0"
+                    style={{ backgroundColor: item.asset.accentColor || '#10b981' }}
+                  />
+                  <div className="min-w-0">
+                    <h4 className="text-xs font-black truncate">
+                      {isEn ? item.asset.nameEn : item.asset.nameAr} ({item.asset.symbol})
+                    </h4>
+                    <p className="text-[10px] font-mono-tabular opacity-65">
+                      {t.ownedQty}: {formatCryptoQty(item.holding.quantity)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="text-end shrink-0">
+                  <p className="text-xs font-mono-tabular font-black">
+                    {formatCurrency(item.netExitValue)}
+                  </p>
+                  <p
+                    className={`text-[10px] font-mono-tabular font-bold ${
+                      positive
+                        ? isDark
+                          ? 'text-emerald-400'
+                          : 'text-emerald-600'
+                        : isDark
+                          ? 'text-rose-400'
+                          : 'text-rose-600'
+                    }`}
+                  >
+                    {positive ? '+' : ''}
+                    {formatCurrency(item.netPnl)} ({positive ? '+' : ''}
+                    {item.netPnlPct.toFixed(1)}%)
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-[10px] opacity-75">
+                <div>
+                  <span>{t.avgBuyPrice}: </span>
+                  <span className="font-mono-tabular font-bold">
+                    {formatCryptoPrice(item.holding.avgBuyPrice)}
+                  </span>
+                </div>
+                <div className="text-end">
+                  <span>{t.netAfterFees}: </span>
+                  <span className="font-mono-tabular font-bold">
+                    {formatCurrency(item.netExitValue)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                {item.cooldownMsRemaining > 0 ? (
+                  <span
+                    className={`px-2 py-1 rounded-lg border text-[10px] font-mono-tabular font-bold inline-flex items-center gap-1 ${
+                      isDark
+                        ? 'bg-amber-500/15 border-amber-500/30 text-amber-400'
+                        : 'bg-amber-50 border-amber-200 text-amber-700'
+                    }`}
+                  >
+                    <Lock className="w-3 h-3" />
+                    {formatCountdownMs(item.cooldownMsRemaining)}
+                  </span>
+                ) : (
+                  <span
+                    className={`text-[10px] font-bold inline-flex items-center gap-1 ${
+                      isDark ? 'text-emerald-400' : 'text-emerald-600'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3 h-3" />
+                    {isEn ? 'Ready to sell' : 'جاهز للبيع'}
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedAssetId(item.asset.id);
+                    setTradeSide('sell');
+                    setSellQtyInput(String(item.holding.quantity));
+                    if (switchToMarketOnSell) setActiveTab('market');
+                    setFeedback(null);
+                  }}
+                  className="px-3.5 min-h-[34px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-extrabold"
+                >
+                  {t.sell}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+
+  const renderNewsFeed = (limit?: number) => {
+    const items = limit ? sortedNews.slice(0, limit) : sortedNews;
+    return (
+      <div className="space-y-2">
+        <h3 className="text-xs font-black flex items-center gap-1.5">
+          <Newspaper className="w-4 h-4 text-amber-500" />
+          <span>{t.breakingNews}</span>
+        </h3>
+        {items.length === 0 ? (
+          <div className={`p-5 rounded-2xl border text-center text-xs opacity-60 ${cardSurface}`}>
+            {t.noNews}
+          </div>
+        ) : (
+          items.map((item) => {
+            const meta = newsImpactMeta(item.impact);
+            const target = assets.find((a) => a.id === item.targetAssetId);
+            return (
+              <div key={item.id} className={`p-3 rounded-2xl border space-y-1.5 ${cardSurface}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${meta.cls}`}>
+                      {meta.label}
+                    </span>
+                    {target && (
+                      <span className="text-[10px] font-mono-tabular font-bold opacity-70">
+                        {target.symbol}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] opacity-50 font-mono-tabular">
+                    {formatDateTime(item.createdAt)}
+                  </span>
+                </div>
+                <h4 className="text-xs font-black">{item.title}</h4>
+                <p className="text-[11px] opacity-75 leading-relaxed">{item.body}</p>
+              </div>
+            );
+          })
+        )}
+      </div>
+    );
+  };
+
+  const renderTransactionsList = (limit?: number) => {
+    const list = limit ? myTransactions.slice(0, limit) : myTransactions;
+    return (
+      <div className="space-y-2">
+        <h3 className="text-xs font-black flex items-center gap-1.5">
+          <History className="w-4 h-4 text-sky-500" />
+          <span>{t.txHistory}</span>
+        </h3>
+        {list.length === 0 ? (
+          <div className={`p-5 rounded-2xl border text-center text-xs opacity-60 ${cardSurface}`}>
+            {t.noTxHistory}
+          </div>
+        ) : (
+          list.map((tx) => {
+            const isBuy = tx.side === 'buy';
+            return (
+              <div
+                key={tx.id}
+                className={`p-3 rounded-2xl border flex items-center justify-between gap-2 ${cardSurface}`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                      isBuy ? 'bg-emerald-500/15 text-emerald-500' : 'bg-rose-500/15 text-rose-500'
+                    }`}
+                  >
+                    {isBuy ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-black truncate">
+                      {isBuy ? t.buy : t.sell} {formatCryptoQty(tx.quantity)} {tx.assetSymbol}
+                    </p>
+                    <p className="text-[10px] opacity-60 font-mono-tabular truncate">
+                      @ {formatCryptoPrice(tx.executedUnitPrice)} · {formatDateTime(tx.createdAt)}
+                    </p>
+                  </div>
+                </div>
+                <div className="text-end shrink-0">
+                  <p
+                    className={`text-xs font-mono-tabular font-black ${
+                      isBuy ? 'text-rose-500' : 'text-emerald-500'
+                    }`}
+                  >
+                    {isBuy ? '-' : '+'}
+                    {formatCurrency(tx.netBankAmount)}
+                  </p>
+                  <p className="text-[9px] font-mono-tabular opacity-55">
+                    {isEn ? 'Fee/Tax' : 'رسوم'}: {formatCurrency(tx.feeOrTaxAmount)}
+                  </p>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    );
+  };
+
   return (
     <div
       className={`flex-1 flex flex-col overflow-hidden ${
@@ -415,12 +1280,12 @@ export const PhoneInvestmentsApp: React.FC<PhoneInvestmentsAppProps> = ({
     >
       {/* Compact iOS Sticky Header */}
       <div
-        className={`px-3.5 pt-2.5 pb-2 border-b shrink-0 backdrop-blur-xl space-y-2 ${
-          isDark ? 'bg-[#111318]/92 border-white/10' : 'bg-white/90 border-slate-200'
+        className={`px-3.5 lg:px-6 pt-2.5 pb-2 lg:py-3 border-b shrink-0 backdrop-blur-xl space-y-2 ${
+          isDark ? 'bg-[#111318]/92 border-white/10' : 'bg-white/95 border-slate-200'
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center justify-between gap-2 max-w-[1280px] w-full mx-auto">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={onBack}
@@ -437,30 +1302,47 @@ export const PhoneInvestmentsApp: React.FC<PhoneInvestmentsAppProps> = ({
               <CandlestickChart className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-black truncate leading-tight">{t.title}</h2>
-              <p className="text-[10px] opacity-60 truncate leading-tight">{t.subtitle}</p>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm lg:text-base font-black truncate leading-tight">{t.title}</h2>
+                <span
+                  className={`hidden lg:inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                    isDark
+                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  }`}
+                >
+                  {isEn ? 'Tablet Desk' : 'وضع التابلت'}
+                </span>
+              </div>
+              <p className="text-[10px] lg:text-xs opacity-60 truncate leading-tight">{t.subtitle}</p>
             </div>
           </div>
 
-          {!isAdminSession && currentCitizen && (
-            <div
-              className={`px-2.5 py-1 rounded-xl border text-end shrink-0 ${
-                isDark
-                  ? 'bg-emerald-500/10 border-emerald-500/25'
-                  : 'bg-emerald-50 border-emerald-200'
-              }`}
-            >
-              <p className="text-[9px] font-semibold opacity-65 leading-none">{t.bankBalance}</p>
-              <p className="text-xs font-mono-tabular font-black text-emerald-500 leading-tight mt-0.5">
-                {formatCurrency(bankBalance)}
-              </p>
-            </div>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {!isAdminSession && currentCitizen && (
+              <div
+                className={`px-2.5 lg:px-3.5 py-1 lg:py-1.5 rounded-xl border text-end shrink-0 ${
+                  isDark
+                    ? 'bg-emerald-500/10 border-emerald-500/25'
+                    : 'bg-emerald-50 border-emerald-200'
+                }`}
+              >
+                <p className="text-[9px] font-semibold opacity-65 leading-none">{t.bankBalance}</p>
+                <p
+                  className={`text-xs lg:text-sm font-mono-tabular font-black leading-tight mt-0.5 ${
+                    isDark ? 'text-emerald-400' : 'text-emerald-700'
+                  }`}
+                >
+                  {formatCurrency(bankBalance)}
+                </p>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Segmented Control */}
+        {/* Mobile Segmented Control (< lg) */}
         <div
-          className={`grid grid-cols-3 p-1 rounded-xl gap-1 ${
+          className={`grid lg:hidden grid-cols-3 p-1 rounded-xl gap-1 ${
             isDark ? 'bg-white/[0.06]' : 'bg-slate-200/75'
           }`}
         >
@@ -492,8 +1374,8 @@ export const PhoneInvestmentsApp: React.FC<PhoneInvestmentsAppProps> = ({
                       ? 'bg-[#2C2C2E] text-white shadow'
                       : 'bg-white text-slate-900 shadow-sm'
                     : isDark
-                    ? 'text-slate-400 hover:text-white'
-                    : 'text-slate-600 hover:text-slate-900'
+                      ? 'text-slate-400 hover:text-white'
+                      : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {tab.icon}
@@ -510,876 +1392,105 @@ export const PhoneInvestmentsApp: React.FC<PhoneInvestmentsAppProps> = ({
       </div>
 
       {/* Main Scrollable Content */}
-      <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3">
-        {/* Market Halted Banner */}
-        {!settings.tradingEnabled && (
-          <div className="p-3 rounded-2xl bg-rose-500/15 border border-rose-500/35 text-rose-400 flex items-center gap-2.5 text-xs font-bold">
-            <Ban className="w-4 h-4 shrink-0" />
-            <span>{t.marketHaltedBanner}</span>
-          </div>
-        )}
-
-        {/* Latest Breaking Market News Ticker */}
-        {sortedNews.length > 0 && activeTab !== 'news' && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('news')}
-            className={`w-full px-3 py-2 rounded-2xl border text-start flex items-center justify-between gap-2 transition-colors ${
-              isDark
-                ? 'bg-[#161922] border-amber-500/25 hover:border-amber-400/50'
-                : 'bg-amber-50/90 border-amber-200 hover:border-amber-300'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <span
-                className={`px-1.5 py-0.5 rounded-md border text-[9px] font-black shrink-0 ${
-                  newsImpactMeta(sortedNews[0].impact).cls
-                }`}
-              >
-                {newsImpactMeta(sortedNews[0].impact).label}
-              </span>
-              <p className="text-[11px] font-bold truncate">{sortedNews[0].title}</p>
-            </div>
-            <Newspaper className="w-3.5 h-3.5 opacity-55 shrink-0" />
-          </button>
-        )}
-
-        {/* ==================== TAB 1: MARKET & TRADING ==================== */}
-        {activeTab === 'market' && (
-          <div className="space-y-3">
-            {/* 4 Coin Selector Strip */}
-            <div className="grid grid-cols-2 gap-2">
-              {assets.map((asset) => {
-                const isSelected = selectedAsset?.id === asset.id;
-                const up = asset.changePercent >= 0;
-                const st = statusMeta(asset.marketStatus);
-                return (
-                  <button
-                    key={asset.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedAssetId(asset.id);
-                      setHoveredIdx(null);
-                      setFeedback(null);
-                    }}
-                    className={`p-2.5 rounded-2xl border text-start transition-all space-y-1.5 ${
-                      isSelected
-                        ? isDark
-                          ? 'bg-[#18212C] border-emerald-500/60 shadow-lg shadow-emerald-950/30'
-                          : 'bg-white border-emerald-600 shadow-md ring-1 ring-emerald-500/20'
-                        : isDark
-                        ? 'bg-[#12151C] border-white/10 hover:border-white/20'
-                        : 'bg-white border-slate-200 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: asset.accentColor || '#10b981' }}
-                        />
-                        <span className="text-xs font-black tracking-tight">{asset.symbol}</span>
-                      </div>
-                      <span
-                        className={`text-[10px] font-mono-tabular font-bold inline-flex items-center ${
-                          up ? 'text-emerald-400' : 'text-rose-400'
-                        }`}
-                      >
-                        {up ? '+' : ''}
-                        {asset.changePercent.toFixed(2)}%
-                      </span>
-                    </div>
-                    <div className="flex items-end justify-between gap-1">
-                      <span className="text-xs font-mono-tabular font-extrabold">
-                        {formatCryptoPrice(asset.currentPrice)}
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded-md border text-[9px] font-bold inline-flex items-center gap-0.5 ${st.cls}`}
-                      >
-                        {st.icon}
-                        <span>{st.label}</span>
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Selected Asset Detail + Interactive Chart */}
-            {selectedAsset && chartData && (
-              <div
-                className={`p-3.5 rounded-2xl border space-y-3 ${
-                  isDark
-                    ? 'bg-[#12151C] border-white/10'
-                    : 'bg-white border-slate-200 shadow-sm'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="w-3 h-3 rounded-full"
-                        style={{ backgroundColor: selectedAsset.accentColor || '#10b981' }}
-                      />
-                      <h3 className="text-sm font-black">
-                        {isEn ? selectedAsset.nameEn : selectedAsset.nameAr}
-                      </h3>
-                      <span className="text-[11px] font-mono-tabular opacity-55">
-                        ({selectedAsset.symbol})
-                      </span>
-                    </div>
-                    <div className="flex items-baseline gap-2 mt-1">
-                      <span className="text-xl font-mono-tabular font-black">
-                        {activePoint
-                          ? formatCryptoPrice(activePoint.val)
-                          : formatCryptoPrice(selectedAsset.currentPrice)}
-                      </span>
-                      <span
-                        className={`text-xs font-mono-tabular font-bold inline-flex items-center gap-0.5 ${
-                          selectedAsset.changePercent >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                        }`}
-                      >
-                        {selectedAsset.changePercent >= 0 ? (
-                          <ArrowUpRight className="w-3.5 h-3.5" />
-                        ) : (
-                          <ArrowDownRight className="w-3.5 h-3.5" />
-                        )}
-                        {selectedAsset.changePercent >= 0 ? '+' : ''}
-                        {selectedAsset.changePercent.toFixed(2)}%
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="text-end space-y-1">
-                    {(() => {
-                      const st = statusMeta(selectedAsset.marketStatus);
-                      return (
-                        <span
-                          className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 ${st.cls}`}
-                        >
-                          {st.icon}
-                          <span>{st.label}</span>
-                        </span>
-                      );
-                    })()}
-                    <p className="text-[10px] font-mono-tabular opacity-60">
-                      {t.low24}: {formatCryptoPrice(chartData.min)} · {t.high24}:{' '}
-                      {formatCryptoPrice(chartData.max)}
-                    </p>
-                  </div>
-                </div>
-
-                {/* SVG Line & Area Chart */}
-                <div
-                  className={`rounded-xl p-2 border ${
-                    isDark ? 'bg-[#090C11] border-white/[0.06]' : 'bg-slate-50 border-slate-200/80'
-                  }`}
-                  dir="ltr"
-                >
-                  <svg
-                    viewBox={`0 0 ${chartData.width} ${chartData.height}`}
-                    className="w-full h-32 overflow-visible touch-none"
-                    onMouseLeave={() => setHoveredIdx(null)}
-                  >
-                    <defs>
-                      <linearGradient id={`grad-${selectedAsset.id}`} x1="0" y1="0" x2="0" y2="1">
-                        <stop
-                          offset="0%"
-                          stopColor={chartData.isUp ? '#10B981' : '#F43F5E'}
-                          stopOpacity="0.35"
-                        />
-                        <stop
-                          offset="100%"
-                          stopColor={chartData.isUp ? '#10B981' : '#F43F5E'}
-                          stopOpacity="0"
-                        />
-                      </linearGradient>
-                    </defs>
-                    <line
-                      x1="0"
-                      y1={chartData.height * 0.25}
-                      x2={chartData.width}
-                      y2={chartData.height * 0.25}
-                      stroke="currentColor"
-                      strokeOpacity="0.08"
-                      strokeDasharray="3 3"
-                    />
-                    <line
-                      x1="0"
-                      y1={chartData.height * 0.55}
-                      x2={chartData.width}
-                      y2={chartData.height * 0.55}
-                      stroke="currentColor"
-                      strokeOpacity="0.08"
-                      strokeDasharray="3 3"
-                    />
-                    <line
-                      x1="0"
-                      y1={chartData.height * 0.85}
-                      x2={chartData.width}
-                      y2={chartData.height * 0.85}
-                      stroke="currentColor"
-                      strokeOpacity="0.08"
-                      strokeDasharray="3 3"
-                    />
-                    <path d={chartData.areaPath} fill={`url(#grad-${selectedAsset.id})`} />
-                    <path
-                      d={chartData.linePath}
-                      fill="none"
-                      stroke={chartData.isUp ? '#10B981' : '#F43F5E'}
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    {chartData.coords.map((pt) => (
-                      <rect
-                        key={pt.idx}
-                        x={Math.max(0, pt.x - chartData.width / chartData.coords.length / 2)}
-                        y={0}
-                        width={chartData.width / chartData.coords.length}
-                        height={chartData.height}
-                        fill="transparent"
-                        className="cursor-crosshair"
-                        onMouseEnter={() => setHoveredIdx(pt.idx)}
-                        onClick={() => setHoveredIdx(pt.idx)}
-                      />
-                    ))}
-                    {(() => {
-                      const focus =
-                        activePoint ?? chartData.coords[chartData.coords.length - 1];
-                      return (
-                        <>
-                          <line
-                            x1={focus.x}
-                            y1={0}
-                            x2={focus.x}
-                            y2={chartData.height}
-                            stroke={chartData.isUp ? '#34D399' : '#FB7185'}
-                            strokeOpacity="0.45"
-                            strokeDasharray="2 2"
-                          />
-                          <circle
-                            cx={focus.x}
-                            cy={focus.y}
-                            r="4"
-                            fill={chartData.isUp ? '#10B981' : '#F43F5E'}
-                            stroke="#FFFFFF"
-                            strokeWidth="1.5"
-                          />
-                        </>
-                      );
-                    })()}
-                  </svg>
-                </div>
-
-                {/* Ask / Bid Spread Strip */}
-                <div className="grid grid-cols-2 gap-2">
-                  <div
-                    className={`p-2 rounded-xl border ${
-                      isDark
-                        ? 'bg-emerald-500/[0.07] border-emerald-500/20'
-                        : 'bg-emerald-50 border-emerald-200'
-                    }`}
-                  >
-                    <p className="text-[10px] opacity-70">
-                      {t.buyPrice} (+{settings.buySpreadPercent}%)
-                    </p>
-                    <p className="text-xs font-mono-tabular font-black text-emerald-500 mt-0.5">
-                      {formatCryptoPrice(buyUnitPrice)}
-                    </p>
-                  </div>
-                  <div
-                    className={`p-2 rounded-xl border ${
-                      isDark
-                        ? 'bg-rose-500/[0.07] border-rose-500/20'
-                        : 'bg-rose-50 border-rose-200'
-                    }`}
-                  >
-                    <p className="text-[10px] opacity-70">
-                      {t.sellPrice} (-{settings.sellSpreadPercent}%)
-                    </p>
-                    <p className="text-xs font-mono-tabular font-black text-rose-500 mt-0.5">
-                      {formatCryptoPrice(sellUnitPrice)}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Per-Coin Cap Meter */}
-                {currentCitizen && (
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="opacity-70">{t.capLabel}</span>
-                      <span className="font-mono-tabular font-bold">
-                        {formatCurrency(activePrincipalOnCoin)} /{' '}
-                        {formatCurrency(settings.maxInvestmentPerCoin)}
-                      </span>
-                    </div>
-                    <div
-                      className={`w-full h-1.5 rounded-full overflow-hidden ${
-                        isDark ? 'bg-white/10' : 'bg-slate-200'
-                      }`}
-                    >
-                      <div
-                        className="h-full bg-gradient-to-r from-emerald-500 to-amber-500 transition-all"
-                        style={{
-                          width: `${Math.min(
-                            100,
-                            (activePrincipalOnCoin / Math.max(1, settings.maxInvestmentPerCoin)) * 100
-                          )}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Buy / Sell Execution Box */}
-            {selectedAsset && (
-              <form
-                onSubmit={handleSubmitTrade}
-                className={`p-3.5 rounded-2xl border space-y-3 ${
-                  isDark
-                    ? 'bg-[#12151C] border-white/10'
-                    : 'bg-white border-slate-200 shadow-sm'
-                }`}
-              >
-                <div
-                  className={`grid grid-cols-2 p-1 rounded-xl gap-1 ${
-                    isDark ? 'bg-white/[0.06]' : 'bg-slate-100'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTradeSide('buy');
-                      setFeedback(null);
-                    }}
-                    className={`min-h-[38px] rounded-lg text-xs font-black transition-all ${
-                      tradeSide === 'buy'
-                        ? 'bg-emerald-600 text-white shadow'
-                        : 'opacity-65 hover:opacity-100'
-                    }`}
-                  >
-                    {t.buy} {selectedAsset.symbol}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTradeSide('sell');
-                      setFeedback(null);
-                      if (selectedHolding && !sellQtyInput) {
-                        setSellQtyInput(String(selectedHolding.quantity));
-                      }
-                    }}
-                    className={`min-h-[38px] rounded-lg text-xs font-black transition-all ${
-                      tradeSide === 'sell'
-                        ? 'bg-rose-600 text-white shadow'
-                        : 'opacity-65 hover:opacity-100'
-                    }`}
-                  >
-                    {t.sell} {selectedAsset.symbol}
-                  </button>
-                </div>
-
-                {tradeSide === 'buy' ? (
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <label className="font-bold opacity-80">{t.amountUsd}</label>
-                      <span className="font-mono-tabular opacity-65">
-                        {t.remainingCap}: {formatCurrency(remainingCapUsd)}
-                      </span>
-                    </div>
-                    <input
-                      type="number"
-                      min="1"
-                      step="any"
-                      dir="ltr"
-                      value={buyUsdInput}
-                      onChange={(e) => setBuyUsdInput(e.target.value)}
-                      className={`w-full min-h-[44px] px-3.5 rounded-xl border text-sm font-mono-tabular font-bold focus:outline-none focus:border-emerald-500 ${
-                        isDark
-                          ? 'bg-[#090C11] border-white/15 text-white'
-                          : 'bg-slate-50 border-slate-200 text-slate-900'
-                      }`}
-                    />
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {[100, 500, 2500].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setBuyUsdInput(String(preset))}
-                          className={`min-h-[34px] rounded-lg text-[11px] font-mono-tabular font-bold border ${
-                            isDark
-                              ? 'bg-white/[0.05] border-white/10 hover:bg-white/10'
-                              : 'bg-slate-100 border-slate-200 hover:bg-slate-200'
-                          }`}
-                        >
-                          ${preset}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => setBuyUsdInput(String(Math.floor(maxAllowedBuyUsd)))}
-                        className="min-h-[34px] rounded-lg text-[11px] font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400"
-                      >
-                        {t.max}
-                      </button>
-                    </div>
-
-                    {/* Transparent Buy Cost Breakdown */}
-                    <div
-                      className={`p-2.5 rounded-xl border text-[11px] space-y-1.5 ${
-                        isDark ? 'bg-[#090C11] border-white/[0.08]' : 'bg-slate-50 border-slate-200'
-                      }`}
-                    >
-                      <div className="flex justify-between">
-                        <span className="opacity-70">{t.estimatedQty}</span>
-                        <span className="font-mono-tabular font-bold">
-                          {formatCryptoQty(estimatedBuyQty)} {selectedAsset.symbol}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="opacity-70">
-                          {t.buyFeeLabel} ({settings.buyFeePercent}%)
-                        </span>
-                        <span className="font-mono-tabular font-bold text-amber-400">
-                          +{formatCurrency(buyFeeUsd)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between pt-1 border-t border-white/10">
-                        <span className="font-bold">{t.totalBankDebit}</span>
-                        <span className="font-mono-tabular font-black text-rose-400">
-                          {formatCurrency(totalBuyDebit)}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[10px] text-amber-400/90 pt-0.5">
-                        <Clock className="w-3 h-3 shrink-0" />
-                        <span>
-                          {t.cooldownLabel}: {settings.cooldownMinutes}{' '}
-                          {isEn ? 'min after buy' : 'دقيقة بعد الشراء'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {isSellLocked && (
-                      <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 flex items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Lock className="w-4 h-4 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="font-bold">{t.cooldownActive}</p>
-                            <p className="text-[10px] opacity-80 truncate">{t.cooldownDesc}</p>
-                          </div>
-                        </div>
-                        <span className="px-2 py-1 rounded-lg bg-amber-500/20 font-mono-tabular font-black shrink-0">
-                          {formatCountdownMs(selectedCooldownMs)}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-between text-[11px]">
-                      <label className="font-bold opacity-80">{t.ownedQty}</label>
-                      <span className="font-mono-tabular font-bold">
-                        {formatCryptoQty(ownedQty)} {selectedAsset.symbol}
-                      </span>
-                    </div>
-
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      dir="ltr"
-                      value={sellQtyInput}
-                      onChange={(e) => setSellQtyInput(e.target.value)}
-                      placeholder="0.0000"
-                      className={`w-full min-h-[44px] px-3.5 rounded-xl border text-sm font-mono-tabular font-bold focus:outline-none focus:border-rose-500 ${
-                        isDark
-                          ? 'bg-[#090C11] border-white/15 text-white'
-                          : 'bg-slate-50 border-slate-200 text-slate-900'
-                      }`}
-                    />
-
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[
-                        { label: t.quarter, ratio: 0.25 },
-                        { label: t.half, ratio: 0.5 },
-                        { label: t.max, ratio: 1 },
-                      ].map((btn) => (
-                        <button
-                          key={btn.label}
-                          type="button"
-                          disabled={ownedQty <= 0}
-                          onClick={() =>
-                            setSellQtyInput(
-                              ownedQty > 0 ? String(Number((ownedQty * btn.ratio).toFixed(6))) : ''
-                            )
-                          }
-                          className={`min-h-[34px] rounded-lg text-[11px] font-bold border disabled:opacity-40 ${
-                            btn.ratio === 1
-                              ? 'bg-rose-500/15 border-rose-500/30 text-rose-400'
-                              : isDark
-                              ? 'bg-white/[0.05] border-white/10'
-                              : 'bg-slate-100 border-slate-200'
-                          }`}
-                        >
-                          {btn.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Transparent Sell Proceeds Breakdown */}
-                    <div
-                      className={`p-2.5 rounded-xl border text-[11px] space-y-1.5 ${
-                        isDark ? 'bg-[#090C11] border-white/[0.08]' : 'bg-slate-50 border-slate-200'
-                      }`}
-                    >
-                      <div className="flex justify-between">
-                        <span className="opacity-70">{t.grossProceeds}</span>
-                        <span className="font-mono-tabular font-bold">
-                          {formatCurrency(grossSellUsd)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="opacity-70">
-                          {t.sellTaxLabel} ({settings.sellTaxPercent}%)
-                        </span>
-                        <span className="font-mono-tabular font-bold text-rose-400">
-                          -{formatCurrency(sellTaxUsd)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between pt-1 border-t border-white/10">
-                        <span className="font-bold">{t.netBankCredit}</span>
-                        <span className="font-mono-tabular font-black text-emerald-400">
-                          {formatCurrency(netSellCredit)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {feedback && (
-                  <div
-                    className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
-                      feedback.type === 'success'
-                        ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-400'
-                        : 'bg-rose-500/15 border-rose-500/35 text-rose-400'
-                    }`}
-                  >
-                    {feedback.type === 'success' ? (
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    ) : (
-                      <ShieldAlert className="w-4 h-4 shrink-0" />
-                    )}
-                    <span>{feedback.text}</span>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={
-                    isSubmitting ||
-                    !settings.tradingEnabled ||
-                    !currentCitizen ||
-                    (tradeSide === 'sell' && (isSellLocked || ownedQty <= 0.000001))
-                  }
-                  className={`w-full min-h-[44px] rounded-xl text-xs font-black text-white shadow-lg transition-all disabled:opacity-45 disabled:cursor-not-allowed ${
-                    tradeSide === 'buy'
-                      ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500'
-                      : 'bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500'
-                  }`}
-                >
-                  {!settings.tradingEnabled
-                    ? t.tradingHaltedBtn
-                    : tradeSide === 'buy'
-                    ? t.confirmBuy
-                    : isSellLocked
-                    ? `${t.cooldownActive} (${formatCountdownMs(selectedCooldownMs)})`
-                    : t.confirmSell}
-                </button>
-
-                <p className="text-[10px] opacity-55 text-center leading-relaxed">
-                  {t.riskNotice}
-                </p>
-              </form>
-            )}
-          </div>
-        )}
-
-        {/* ==================== TAB 2: PORTFOLIO ==================== */}
-        {activeTab === 'portfolio' && (
-          <div className="space-y-3">
+      <div className="flex-1 overflow-y-auto px-3.5 lg:px-6 py-3 lg:py-4">
+        <div className="max-w-[1280px] mx-auto space-y-3">
+          {/* Market Halted Banner */}
+          {!settings.tradingEnabled && (
             <div
-              className={`p-4 rounded-2xl border space-y-3 ${
+              className={`p-3 rounded-2xl border flex items-center gap-2.5 text-xs font-bold ${
                 isDark
-                  ? 'bg-gradient-to-br from-[#0F241D] via-[#12151C] to-[#12151C] border-emerald-500/30'
-                  : 'bg-gradient-to-br from-emerald-50 via-white to-white border-emerald-200 shadow-sm'
+                  ? 'bg-rose-500/15 border-rose-500/35 text-rose-400'
+                  : 'bg-rose-50 border-rose-200 text-rose-700'
               }`}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[11px] opacity-70 font-bold">{t.portfolioNetValue}</p>
-                  <p className="text-2xl font-mono-tabular font-black mt-0.5">
-                    {formatCurrency(portfolioSummary.totalNetExitValue)}
-                  </p>
-                </div>
-                <div className="text-end">
-                  <p className="text-[10px] opacity-65">{t.unrealizedPnl}</p>
-                  <p
-                    className={`text-sm font-mono-tabular font-black mt-0.5 ${
-                      portfolioSummary.totalNetPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                    }`}
-                  >
-                    {portfolioSummary.totalNetPnl >= 0 ? '+' : ''}
-                    {formatCurrency(portfolioSummary.totalNetPnl)} (
-                    {portfolioSummary.totalNetPnlPct >= 0 ? '+' : ''}
-                    {portfolioSummary.totalNetPnlPct.toFixed(1)}%)
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10 text-[11px]">
-                <div>
-                  <span className="opacity-65 block">{t.grossValue}</span>
-                  <span className="font-mono-tabular font-bold">
-                    {formatCurrency(portfolioSummary.totalGrossValue)}
-                  </span>
-                </div>
-                <div className="text-end">
-                  <span className="opacity-65 block">{t.investedPrincipal}</span>
-                  <span className="font-mono-tabular font-bold">
-                    {formatCurrency(portfolioSummary.totalCostWithFees)}
-                  </span>
-                </div>
-              </div>
+              <Ban className="w-4 h-4 shrink-0" />
+              <span>{t.marketHaltedBanner}</span>
             </div>
+          )}
 
-            {portfolioSummary.items.length === 0 ? (
-              <div
-                className={`p-8 rounded-2xl border text-center space-y-2 ${
-                  isDark ? 'bg-[#12151C] border-white/10' : 'bg-white border-slate-200'
+          {/* ==================== MOBILE VIEW (< lg) ==================== */}
+          <div className="lg:hidden space-y-3">
+            {sortedNews.length > 0 && activeTab !== 'news' && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('news')}
+                className={`w-full px-3 py-2 rounded-2xl border text-start flex items-center justify-between gap-2 transition-colors ${
+                  isDark
+                    ? 'bg-[#161922] border-amber-500/25 hover:border-amber-400/50'
+                    : 'bg-amber-50/90 border-amber-200 hover:border-amber-300'
                 }`}
               >
-                <Coins className="w-8 h-8 mx-auto opacity-35" />
-                <p className="text-xs font-bold opacity-70">{t.noHoldingsYet}</p>
-              </div>
-            ) : (
-              portfolioSummary.items.map((item) => {
-                const positive = item.netPnl >= 0;
-                return (
-                  <div
-                    key={item.holding.id}
-                    className={`p-3.5 rounded-2xl border space-y-2.5 ${
-                      isDark
-                        ? 'bg-[#12151C] border-white/10'
-                        : 'bg-white border-slate-200 shadow-sm'
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md border text-[9px] font-black shrink-0 ${
+                      newsImpactMeta(sortedNews[0].impact).cls
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="w-3 h-3 rounded-full shrink-0"
-                          style={{ backgroundColor: item.asset.accentColor || '#10b981' }}
-                        />
-                        <div className="min-w-0">
-                          <h4 className="text-xs font-black truncate">
-                            {isEn ? item.asset.nameEn : item.asset.nameAr} ({item.asset.symbol})
-                          </h4>
-                          <p className="text-[10px] font-mono-tabular opacity-65">
-                            {t.ownedQty}: {formatCryptoQty(item.holding.quantity)}
-                          </p>
-                        </div>
-                      </div>
+                    {newsImpactMeta(sortedNews[0].impact).label}
+                  </span>
+                  <p className="text-[11px] font-bold truncate">{sortedNews[0].title}</p>
+                </div>
+                <Newspaper className="w-3.5 h-3.5 opacity-55 shrink-0" />
+              </button>
+            )}
 
-                      <div className="text-end shrink-0">
-                        <p className="text-xs font-mono-tabular font-black">
-                          {formatCurrency(item.netExitValue)}
-                        </p>
-                        <p
-                          className={`text-[10px] font-mono-tabular font-bold ${
-                            positive ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
-                        >
-                          {positive ? '+' : ''}
-                          {formatCurrency(item.netPnl)} ({positive ? '+' : ''}
-                          {item.netPnlPct.toFixed(1)}%)
-                        </p>
-                      </div>
-                    </div>
+            {activeTab === 'market' && (
+              <div className="space-y-3">
+                {renderAssetCards()}
+                {renderChartCard('mobile')}
+                {renderOrderPad()}
+              </div>
+            )}
 
-                    <div className="grid grid-cols-2 gap-2 text-[10px] opacity-75">
-                      <div>
-                        <span>{t.avgBuyPrice}: </span>
-                        <span className="font-mono-tabular font-bold">
-                          {formatCryptoPrice(item.holding.avgBuyPrice)}
-                        </span>
-                      </div>
-                      <div className="text-end">
-                        <span>{t.netAfterFees}: </span>
-                        <span className="font-mono-tabular font-bold">
-                          {formatCurrency(item.netExitValue)}
-                        </span>
-                      </div>
-                    </div>
+            {activeTab === 'portfolio' && (
+              <div className="space-y-3">
+                {renderPortfolioSummaryCard()}
+                {renderHoldingsList(true)}
+              </div>
+            )}
 
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      {item.cooldownMsRemaining > 0 ? (
-                        <span className="px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 text-[10px] font-mono-tabular font-bold inline-flex items-center gap-1">
-                          <Lock className="w-3 h-3" />
-                          {formatCountdownMs(item.cooldownMsRemaining)}
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-bold text-emerald-400 inline-flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3" />
-                          {isEn ? 'Ready to sell' : 'جاهز للبيع'}
-                        </span>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedAssetId(item.asset.id);
-                          setTradeSide('sell');
-                          setSellQtyInput(String(item.holding.quantity));
-                          setActiveTab('market');
-                          setFeedback(null);
-                        }}
-                        className="px-3.5 min-h-[34px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-extrabold"
-                      >
-                        {t.sell}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
+            {activeTab === 'news' && (
+              <div className="space-y-4">
+                {renderNewsFeed()}
+                {renderTransactionsList()}
+              </div>
             )}
           </div>
-        )}
 
-        {/* ==================== TAB 3: BREAKING NEWS & LEDGER ==================== */}
-        {activeTab === 'news' && (
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <h3 className="text-xs font-black flex items-center gap-1.5">
-                <Newspaper className="w-4 h-4 text-amber-400" />
-                <span>{t.breakingNews}</span>
-              </h3>
-              {sortedNews.length === 0 ? (
-                <div
-                  className={`p-5 rounded-2xl border text-center text-xs opacity-60 ${
-                    isDark ? 'bg-[#12151C] border-white/10' : 'bg-white border-slate-200'
-                  }`}
-                >
-                  {t.noNews}
-                </div>
-              ) : (
-                sortedNews.map((item) => {
-                  const meta = newsImpactMeta(item.impact);
-                  const target = assets.find((a) => a.id === item.targetAssetId);
-                  return (
-                    <div
-                      key={item.id}
-                      className={`p-3 rounded-2xl border space-y-1.5 ${
-                        isDark
-                          ? 'bg-[#12151C] border-white/10'
-                          : 'bg-white border-slate-200 shadow-sm'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${meta.cls}`}
-                          >
-                            {meta.label}
-                          </span>
-                          {target && (
-                            <span className="text-[10px] font-mono-tabular font-bold opacity-70">
-                              {target.symbol}
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[10px] opacity-50 font-mono-tabular">
-                          {formatDateTime(item.createdAt)}
-                        </span>
-                      </div>
-                      <h4 className="text-xs font-black">{item.title}</h4>
-                      <p className="text-[11px] opacity-75 leading-relaxed">{item.body}</p>
-                    </div>
-                  );
-                })
-              )}
+          {/* ==================== TABLET / DESKTOP DASHBOARD (lg+) ==================== */}
+          <div className="hidden lg:grid lg:grid-cols-12 gap-4 items-start">
+            {/* Left Column (4 cols): Crypto Assets + Portfolio */}
+            <div className="lg:col-span-4 space-y-3">
+              {renderAssetCards()}
+              {renderPortfolioSummaryCard()}
+              <div className="space-y-2">
+                <h3 className="text-xs font-black flex items-center gap-1.5 px-1">
+                  <Wallet className="w-4 h-4 text-emerald-500" />
+                  <span>
+                    {t.portfolioTab} ({portfolioSummary.items.length})
+                  </span>
+                </h3>
+                {renderHoldingsList(false)}
+              </div>
             </div>
 
-            <div className="space-y-2">
-              <h3 className="text-xs font-black flex items-center gap-1.5">
-                <History className="w-4 h-4 text-sky-400" />
-                <span>{t.txHistory}</span>
-              </h3>
-              {myTransactions.length === 0 ? (
-                <div
-                  className={`p-5 rounded-2xl border text-center text-xs opacity-60 ${
-                    isDark ? 'bg-[#12151C] border-white/10' : 'bg-white border-slate-200'
-                  }`}
-                >
-                  {t.noTxHistory}
-                </div>
-              ) : (
-                myTransactions.map((tx) => {
-                  const isBuy = tx.side === 'buy';
-                  return (
-                    <div
-                      key={tx.id}
-                      className={`p-3 rounded-2xl border flex items-center justify-between gap-2 ${
-                        isDark
-                          ? 'bg-[#12151C] border-white/10'
-                          : 'bg-white border-slate-200 shadow-sm'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                            isBuy
-                              ? 'bg-emerald-500/15 text-emerald-400'
-                              : 'bg-rose-500/15 text-rose-400'
-                          }`}
-                        >
-                          {isBuy ? (
-                            <TrendingUp className="w-4 h-4" />
-                          ) : (
-                            <TrendingDown className="w-4 h-4" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-black truncate">
-                            {isBuy ? t.buy : t.sell} {formatCryptoQty(tx.quantity)} {tx.assetSymbol}
-                          </p>
-                          <p className="text-[10px] opacity-60 font-mono-tabular truncate">
-                            @ {formatCryptoPrice(tx.executedUnitPrice)} ·{' '}
-                            {formatDateTime(tx.createdAt)}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="text-end shrink-0">
-                        <p
-                          className={`text-xs font-mono-tabular font-black ${
-                            isBuy ? 'text-rose-400' : 'text-emerald-400'
-                          }`}
-                        >
-                          {isBuy ? '-' : '+'}
-                          {formatCurrency(tx.netBankAmount)}
-                        </p>
-                        <p className="text-[9px] font-mono-tabular opacity-55">
-                          {isEn ? 'Fee/Tax' : 'رسوم'}: {formatCurrency(tx.feeOrTaxAmount)}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
+            {/* Center Column (5 cols): Interactive Chart + Spread + Breaking News */}
+            <div className="lg:col-span-5 space-y-3">
+              {renderChartCard('tablet')}
+              <div className={`p-3.5 rounded-2xl border ${cardSurface}`}>
+                {renderNewsFeed(6)}
+              </div>
+            </div>
+
+            {/* Right Column (3 cols): Trade Order Pad + Transaction History */}
+            <div className="lg:col-span-3 space-y-3">
+              {renderOrderPad()}
+              <div className={`p-3.5 rounded-2xl border ${cardSurface}`}>
+                {renderTransactionsList(12)}
+              </div>
             </div>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

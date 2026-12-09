@@ -336,4 +336,5 @@ export const INITIAL_SEED_DATA: MDTDatabase = {
   jobApplications: [],
   rideRequests: [],
   taxiDriverApplications: [],
+  citizenNotes: [],
 };

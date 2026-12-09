@@ -70,6 +70,10 @@
           "type": "string",
           "enum": ["ar", "en"],
           "description": "Admin smartphone language."
+        },
+        "adminSoundNotificationsEnabled": {
+          "type": "boolean",
+          "description": "Whether Admin smartphone plays sound alerts on new notifications."
         }
       },
       "required": ["cityName", "commandPin", "googleSheetsCsvUrl"]
@@ -328,6 +332,9 @@
           "enum": ["ar", "en"]
         },
         "phoneSetupCompleted": {
+          "type": "boolean"
+        },
+        "soundNotificationsEnabled": {
           "type": "boolean"
         },
         "createdAt": {
@@ -1420,7 +1427,31 @@
         "giftsCount": { "type": "number" },
         "totalGiftsValue": { "type": "number" },
         "startedAt": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "endedAt": { "type": "string", "maxLength": 64 }
+        "endedAt": { "type": "string", "maxLength": 64 },
+        "pkActive": { "type": "boolean" },
+        "pkMatchId": { "type": "string", "maxLength": 64 },
+        "pkHostStreamId": { "type": "string", "maxLength": 64 },
+        "pkHostOwnerId": { "type": "string", "maxLength": 64 },
+        "pkHostName": { "type": "string", "maxLength": 80 },
+        "pkHostCharacterId": { "type": "string", "enum": ["classic_prisoner", "masked", "security", "suit", "broadcaster", "fighter", "medic", "judge", "gang_boss", "pilot"] },
+        "pkOpponentStreamId": { "type": "string", "maxLength": 64 },
+        "pkOpponentOwnerId": { "type": "string", "maxLength": 64 },
+        "pkOpponentName": { "type": "string", "maxLength": 80 },
+        "pkOpponentCharacterId": { "type": "string", "enum": ["classic_prisoner", "masked", "security", "suit", "broadcaster", "fighter", "medic", "judge", "gang_boss", "pilot"] },
+        "pkHostScore": { "type": "number" },
+        "pkOpponentScore": { "type": "number" },
+        "pkMultiplier": { "type": "number" },
+        "pkDurationSec": { "type": "number" },
+        "pkStartedAt": { "type": "string", "maxLength": 64 },
+        "pkEndsAt": { "type": "string", "maxLength": 64 },
+        "pkWinner": { "type": "string", "enum": ["host", "opponent", "draw", ""] },
+        "pkInviteStatus": { "type": "string", "enum": ["none", "sent", "received", "accepted", ""] },
+        "pkInviteFromStreamId": { "type": "string", "maxLength": 64 },
+        "pkInviteFromOwnerId": { "type": "string", "maxLength": 64 },
+        "pkInviteFromName": { "type": "string", "maxLength": 80 },
+        "pkInviteFromCharacterId": { "type": "string", "enum": ["classic_prisoner", "masked", "security", "suit", "broadcaster", "fighter", "medic", "judge", "gang_boss", "pilot"] },
+        "pkInviteTargetStreamId": { "type": "string", "maxLength": 64 },
+        "pkInviteTargetName": { "type": "string", "maxLength": 80 }
       },
       "required": ["id", "broadcasterProfileId", "broadcasterOwnerId", "broadcasterOwnerType", "broadcasterName", "broadcasterUsername", "broadcasterNationalId", "title", "characterId", "backdropId", "status", "currentSpeech", "currentSpeechAt", "likesCount", "giftsCount", "totalGiftsValue", "startedAt"]
     },
@@ -1748,6 +1779,24 @@
         "reviewedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "citizenId", "citizenName", "citizenNationalId", "status", "createdAt", "updatedAt"]
+    },
+    "CitizenNote": {
+      "title": "CitizenNote",
+      "description": "Apple Notes-style personal note and interactive checklist stored per citizen or admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ownerType": { "type": "string", "enum": ["citizen", "admin"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "content": { "type": "string", "maxLength": 5000 },
+        "checklist": { "type": "array" },
+        "isPinned": { "type": "boolean" },
+        "colorTag": { "type": "string", "enum": ["amber", "sky", "emerald", "rose", "violet", "slate"] },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "updatedAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "ownerId", "ownerType", "title", "content", "checklist", "isPinned", "colorTag", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -2014,6 +2063,10 @@
     "/taxiDriverApplications/{appId}": {
       "schema": { "$ref": "#/entities/TaxiDriverApplication" },
       "description": "Taxi driver onboarding requests and admin approval/revocation states."
+    },
+    "/citizenNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/CitizenNote" },
+      "description": "Citizen and Admin Apple Notes records and checklists."
     }
   }
 }

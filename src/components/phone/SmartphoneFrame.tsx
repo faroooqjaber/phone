@@ -28,6 +28,7 @@ interface SmartphoneFrameProps {
   onDismissBanner?: () => void;
   onClickNotification?: (notif: PhoneNotificationItem) => void;
   onClearNotifications?: () => void;
+  wideLayout?: boolean;
   children: React.ReactNode;
 }
 
@@ -43,6 +44,7 @@ export const SmartphoneFrame: React.FC<SmartphoneFrameProps> = ({
   onDismissBanner,
   onClickNotification,
   onClearNotifications,
+  wideLayout = false,
   children,
 }) => {
   const [now, setNow] = useState(() => new Date());
@@ -75,9 +77,13 @@ export const SmartphoneFrame: React.FC<SmartphoneFrameProps> = ({
           : 'bg-slate-200 sm:bg-[radial-gradient(ellipse_at_top,_#e5e7eb_0%,_#cbd5e1_72%)] text-slate-900'
       }`}
     >
-      {/* iPhone Pro Titanium Chassis */}
+      {/* iPhone Pro Titanium / iPad Desk Chassis */}
       <div
-        className={`w-full h-[100dvh] sm:w-[412px] sm:h-[844px] sm:max-h-[92vh] sm:rounded-[50px] sm:border-[7px] flex flex-col overflow-hidden relative transition-colors ${
+        className={`w-full h-[100dvh] ${
+          wideLayout
+            ? 'sm:w-[412px] lg:w-[1220px] lg:max-w-[96vw] sm:h-[844px] sm:max-h-[92vh] sm:rounded-[50px] lg:rounded-[30px]'
+            : 'sm:w-[412px] sm:h-[844px] sm:max-h-[92vh] sm:rounded-[50px]'
+        } sm:border-[7px] flex flex-col overflow-hidden relative transition-all duration-300 ${
           isDark
             ? 'bg-[#090D16] sm:border-[#1E2433] sm:ring-1 sm:ring-white/15 sm:shadow-[0_32px_90px_-15px_rgba(0,0,0,0.92)]'
             : 'bg-[#F2F2F7] sm:border-[#D4D4D8] sm:ring-1 sm:ring-black/10 sm:shadow-[0_28px_80px_-15px_rgba(15,23,42,0.28)]'

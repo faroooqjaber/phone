@@ -498,6 +498,25 @@ export const IosAppIcon: React.FC<IosAppIconProps> = ({ appId, size = 'md', clas
         </div>
       );
 
+    case 'notes':
+      return (
+        <div
+          className={`${frameClass} bg-[#FFFFFF] flex flex-col overflow-hidden`}
+        >
+          {/* Classic iOS Apple Notes Yellow Header Bar */}
+          <div className="w-full h-[28%] bg-gradient-to-b from-[#FCD34D] via-[#FBBF24] to-[#F59E0B] border-b border-amber-500/40 relative">
+            <div className="absolute inset-x-0 bottom-0 h-[1.5px] bg-amber-700/20" />
+          </div>
+          {/* Crisp Lined Paper Body */}
+          <div className="flex-1 w-full bg-[#FFFBEB] px-2 py-1.5 flex flex-col justify-evenly">
+            <div className="h-[1.5px] w-full bg-slate-300/75 rounded-full" />
+            <div className="h-[1.5px] w-[86%] bg-slate-300/75 rounded-full" />
+            <div className="h-[1.5px] w-full bg-slate-300/75 rounded-full" />
+            <div className="h-[1.5px] w-[72%] bg-slate-300/75 rounded-full" />
+          </div>
+        </div>
+      );
+
     default:
       return null;
   }

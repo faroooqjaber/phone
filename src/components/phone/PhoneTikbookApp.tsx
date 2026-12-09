@@ -31,6 +31,7 @@ import {
   ShieldCheck,
   Sparkles,
   StopCircle,
+  Swords,
   Trash2,
   Trophy,
   Upload,
@@ -41,10 +42,12 @@ import {
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   Citizen,
   PhoneLanguage,
+  PhoneThemeMode,
   SocialComment,
   SocialFollow,
   SocialLike,
@@ -140,10 +143,26 @@ interface PhoneTikbookAppProps {
   onEndLiveStream: (streamId: string) => void;
   onSendLiveSpeech: (streamId: string, text: string) => Promise<string | null>;
   onSendLiveChatMessage: (streamId: string, text: string) => Promise<string | null>;
-  onTapLiveLike: (streamId: string, delta: number) => void;
-  onSendLiveGift: (streamId: string, giftId: TikbookLiveGiftId) => Promise<string | null>;
+  onTapLiveLike: (streamId: string, delta: number, pkTargetSide?: 'host' | 'opponent') => void;
+  onSendLiveGift: (
+    streamId: string,
+    giftId: TikbookLiveGiftId,
+    pkTargetSide?: 'host' | 'opponent'
+  ) => Promise<string | null>;
+  onSendLivePkInvite?: (
+    streamId: string,
+    payload: {
+      targetStreamId: string;
+      durationSec: 60 | 180 | 300;
+    }
+  ) => Promise<string | null>;
+  onCancelLivePkInvite?: (streamId: string) => Promise<void>;
+  onRespondLivePkInvite?: (streamId: string, accept: boolean) => Promise<string | null>;
+  onSetLivePkMultiplier?: (streamId: string, multiplier: 1 | 2 | 3 | 5) => Promise<void>;
+  onEndLivePkBattle?: (streamId: string, winner: 'host' | 'opponent' | 'draw') => Promise<void>;
   onJoinLiveStream?: (streamId: string) => void;
   onLeaveLiveStream?: (streamId: string) => void;
+  theme?: PhoneThemeMode;
   language?: PhoneLanguage;
 }
 
@@ -571,10 +590,16 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   onSendLiveChatMessage,
   onTapLiveLike,
   onSendLiveGift,
+  onSendLivePkInvite,
+  onCancelLivePkInvite,
+  onRespondLivePkInvite,
+  onSetLivePkMultiplier,
+  onEndLivePkBattle,
   onJoinLiveStream,
   onLeaveLiveStream,
   language = 'ar',
 }) => {
+  const isLight = false;
   const copy = getPhoneCopy(language);
   const ownerId = isAdminSession ? adminAccount?.id ?? 'acc-admin' : citizen?.id ?? '';
   const defaultDisplayName = isAdminSession
@@ -679,6 +704,14 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   const [confirmEndLive, setConfirmEndLive] = useState(false);
   const [pendingLikesCount, setPendingLikesCount] = useState(0);
   const pendingLikesRef = useRef(0);
+  const pendingLikesSideRef = useRef<'host' | 'opponent' | undefined>(undefined);
+  const [pkTargetSide, setPkTargetSide] = useState<'host' | 'opponent'>('host');
+  const [showPkSetupModal, setShowPkSetupModal] = useState(false);
+  const [selectedPkTargetStreamId, setSelectedPkTargetStreamId] = useState('');
+  const [pkDurationSecInput, setPkDurationSecInput] = useState<60 | 180 | 300>(180);
+  const [startingPk, setStartingPk] = useState(false);
+  const [respondingPkInvite, setRespondingPkInvite] = useState(false);
+  const autoEndedPkRef = useRef<string | null>(null);
   const activeStreamIdRef = useRef<string | null>(null);
   const onTapLiveLikeRef = useRef(onTapLiveLike);
   onTapLiveLikeRef.current = onTapLiveLike;
@@ -701,6 +734,18 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     () => (activeLiveStreamId ? liveStreams.find((s) => s.id === activeLiveStreamId) ?? null : null),
     [liveStreams, activeLiveStreamId]
   );
+
+  const pkInviteEligibleStreams = useMemo(() => {
+    if (!activeLiveStream) return [];
+    return activeLiveStreams.filter(
+      (s) =>
+        s.id !== activeLiveStream.id &&
+        s.broadcasterOwnerId !== ownerId &&
+        !s.pkActive &&
+        s.pkInviteStatus !== 'received' &&
+        s.pkInviteStatus !== 'sent'
+    );
+  }, [activeLiveStreams, activeLiveStream, ownerId]);
 
   const activeStreamMessages = useMemo(() => {
     if (!activeLiveStreamId) return [];
@@ -742,21 +787,65 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     const interval = window.setInterval(() => {
       if (pendingLikesRef.current > 0) {
         const delta = pendingLikesRef.current;
+        const side = pendingLikesSideRef.current;
         pendingLikesRef.current = 0;
+        pendingLikesSideRef.current = undefined;
         setPendingLikesCount(0);
-        onTapLiveLikeRef.current(activeLiveStreamId, delta);
+        onTapLiveLikeRef.current(activeLiveStreamId, delta, side);
       }
     }, 600);
     return () => {
       window.clearInterval(interval);
       if (pendingLikesRef.current > 0) {
         const delta = pendingLikesRef.current;
+        const side = pendingLikesSideRef.current;
         pendingLikesRef.current = 0;
+        pendingLikesSideRef.current = undefined;
         setPendingLikesCount(0);
-        onTapLiveLikeRef.current(activeLiveStreamId, delta);
+        onTapLiveLikeRef.current(activeLiveStreamId, delta, side);
       }
     };
   }, [activeLiveStreamId]);
+
+  const onEndPkRef = useRef(onEndLivePkBattle);
+  onEndPkRef.current = onEndLivePkBattle;
+
+  useEffect(() => {
+    if (!activeLiveStream?.pkActive) return;
+    setPkTargetSide(
+      activeLiveStream.pkOpponentStreamId === activeLiveStream.id ? 'opponent' : 'host'
+    );
+  }, [activeLiveStream?.id, activeLiveStream?.pkActive, activeLiveStream?.pkOpponentStreamId]);
+
+  // Auto-finish PK Battle when countdown reaches 0 (broadcaster triggers authoritative result)
+  useEffect(() => {
+    if (
+      !activeLiveStream ||
+      activeLiveStream.status !== 'live' ||
+      !activeLiveStream.pkActive ||
+      !activeLiveStream.pkEndsAt ||
+      activeLiveStream.broadcasterOwnerId !== ownerId
+    ) {
+      return;
+    }
+    const endMs = Date.parse(activeLiveStream.pkEndsAt);
+    if (Number.isNaN(endMs)) return;
+    const isHostStream =
+      !activeLiveStream.pkHostStreamId || activeLiveStream.id === activeLiveStream.pkHostStreamId;
+    const roundKey = `${activeLiveStream.pkMatchId ?? activeLiveStream.id}_${activeLiveStream.pkStartedAt ?? activeLiveStream.pkEndsAt}`;
+    const finishIfExpired = () => {
+      const triggerAt = isHostStream ? endMs : endMs + 2500;
+      if (Date.now() < triggerAt || autoEndedPkRef.current === roundKey) return;
+      autoEndedPkRef.current = roundKey;
+      const h = activeLiveStream.pkHostScore ?? 0;
+      const o = activeLiveStream.pkOpponentScore ?? 0;
+      const winner: 'host' | 'opponent' | 'draw' = h > o ? 'host' : o > h ? 'opponent' : 'draw';
+      onEndPkRef.current?.(activeLiveStream.id, winner);
+    };
+    finishIfExpired();
+    const timer = window.setInterval(finishIfExpired, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeLiveStream, ownerId]);
 
   useEffect(() => {
     if (activeLiveStreamId) {
@@ -1048,6 +1137,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   const handleTapLikeButton = () => {
     if (!activeLiveStream || activeLiveStream.status !== 'live') return;
     pendingLikesRef.current += 1;
+    pendingLikesSideRef.current = activeLiveStream.pkActive ? pkTargetSide : undefined;
     setPendingLikesCount((prev) => prev + 1);
   };
 
@@ -1055,7 +1145,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     if (!activeLiveStream || sendingGiftId) return;
     setSendingGiftId(giftId);
     try {
-      const err = await onSendLiveGift(activeLiveStream.id, giftId);
+      const targetSide = activeLiveStream.pkActive ? pkTargetSide : undefined;
+      const err = await onSendLiveGift(activeLiveStream.id, giftId, targetSide);
       if (err) {
         onNotify('error', err);
       } else {
@@ -1063,6 +1154,39 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
       }
     } finally {
       setSendingGiftId(null);
+    }
+  };
+
+  const handleSendPkInviteSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeLiveStream || !onSendLivePkInvite || startingPk || !selectedPkTargetStreamId) return;
+    setStartingPk(true);
+    try {
+      const err = await onSendLivePkInvite(activeLiveStream.id, {
+        targetStreamId: selectedPkTargetStreamId,
+        durationSec: pkDurationSecInput,
+      });
+      if (err) {
+        onNotify('error', err);
+      } else {
+        setShowPkSetupModal(false);
+        setSelectedPkTargetStreamId('');
+      }
+    } finally {
+      setStartingPk(false);
+    }
+  };
+
+  const handleRespondPkInviteAction = async (accept: boolean) => {
+    if (!activeLiveStream || !onRespondLivePkInvite || respondingPkInvite) return;
+    setRespondingPkInvite(true);
+    try {
+      const err = await onRespondLivePkInvite(activeLiveStream.id, accept);
+      if (err) {
+        onNotify('error', err);
+      }
+    } finally {
+      setRespondingPkInvite(false);
     }
   };
 
@@ -1229,21 +1353,21 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   // First-time Onboarding / Edit Profile View
   if ((!myProfile && !isAdminSession) || editingProfile) {
     return (
-      <div className="flex-1 flex flex-col overflow-hidden bg-[#0B0F19]">
-        <div className="px-3 py-2.5 bg-[#111827] border-b border-slate-800 flex items-center gap-2.5 shrink-0">
+      <div className={`flex-1 flex flex-col overflow-hidden ${isLight ? 'bg-[#F2F2F7] text-slate-900' : 'bg-[#0B0F19]'}`}>
+        <div className={`px-3 py-2.5 border-b flex items-center gap-2.5 shrink-0 ${isLight ? 'bg-white border-slate-200' : 'bg-[#111827] border-slate-800'}`}>
           <button
             type="button"
             onClick={() => (editingProfile ? setEditingProfile(false) : onBack())}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-[#0B0F19] border border-slate-800 text-slate-300 hover:text-white"
+            className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border ${isLight ? 'bg-slate-100 border-slate-200 text-slate-700 hover:text-slate-900' : 'bg-[#0B0F19] border-slate-800 text-slate-300 hover:text-white'}`}
             aria-label="رجوع"
           >
             <ArrowRight className="w-4 h-4" />
           </button>
           <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-pink-500/15 text-pink-400">
+            <div className="p-1.5 rounded-lg bg-pink-500/15 text-pink-500">
               <Clapperboard className="w-4 h-4" />
             </div>
-            <h2 className="text-sm font-bold text-white">
+            <h2 className={`text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
               {editingProfile ? 'تعديل حساب التيك بوك' : 'إنشاء قناة التيك بوك'}
             </h2>
           </div>
@@ -1251,12 +1375,12 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
         <form onSubmit={handleSaveProfileSubmit} className="flex-1 overflow-y-auto p-4 space-y-4">
           {!editingProfile && (
-            <div className="p-3.5 rounded-2xl bg-pink-500/10 border border-pink-500/25 text-xs text-pink-200 leading-relaxed">
-              مرحباً بك في <strong className="text-white">التيك بوك</strong>! أنشئ ملفك كصانع محتوى لنشر المقاطع الطولية ومشاركتها مع أصدقائك.
+            <div className={`p-3.5 rounded-2xl border text-xs leading-relaxed ${isLight ? 'bg-pink-50 border-pink-200 text-pink-900' : 'bg-pink-500/10 border-pink-500/25 text-pink-200'}`}>
+              مرحباً بك في <strong className={isLight ? 'text-pink-950' : 'text-white'}>التيك بوك</strong>! أنشئ ملفك كصانع محتوى لنشر المقاطع الطولية ومشاركتها مع أصدقائك.
             </div>
           )}
 
-          <div className="p-4 rounded-2xl bg-[#111827] border border-slate-800 space-y-4">
+          <div className={`p-4 rounded-2xl border space-y-4 ${isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-[#111827] border-slate-800'}`}>
             <div className="flex items-center gap-3">
               <AvatarBadge
                 avatarUrl={setupAvatar}
@@ -1287,7 +1411,9 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                       type="button"
                       onClick={() => setSetupAvatar(preset.id)}
                       className={`w-6 h-6 rounded-full ${preset.bgClass} border ${
-                        setupAvatar === preset.id ? 'border-white scale-110' : 'border-white/20'
+                        setupAvatar === preset.id
+                          ? isLight ? 'border-slate-900 scale-110' : 'border-white scale-110'
+                          : isLight ? 'border-slate-300' : 'border-white/20'
                       }`}
                     />
                   ))}
@@ -1296,19 +1422,19 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">اسم القناة</label>
+              <label className={`block text-xs font-semibold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>اسم القناة</label>
               <input
                 type="text"
                 required
                 maxLength={60}
                 value={setupName}
                 onChange={(e) => setSetupName(e.target.value)}
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#0B0F19] border border-slate-800 text-xs text-white"
+                className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#0B0F19] border-slate-800 text-white'}`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className={`block text-xs font-semibold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                 اسم المستخدم (@username)
               </label>
               <input
@@ -1318,24 +1444,24 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                 value={setupUsername}
                 onChange={(e) => setSetupUsername(e.target.value.replace(/[^a-zA-Z0-9_]/g, ''))}
                 dir="ltr"
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#0B0F19] border border-slate-800 text-xs font-mono-tabular text-white text-right"
+                className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-mono-tabular text-right ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#0B0F19] border-slate-800 text-white'}`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">الوصف</label>
+              <label className={`block text-xs font-semibold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>الوصف</label>
               <textarea
                 rows={2}
                 maxLength={220}
                 value={setupBio}
                 onChange={(e) => setSetupBio(e.target.value)}
                 placeholder="نبذة عن مقاطعك..."
-                className="w-full px-3 py-2 rounded-xl bg-[#0B0F19] border border-slate-800 text-xs text-white"
+                className={`w-full px-3 py-2 rounded-xl border text-xs ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#0B0F19] border-slate-800 text-white'}`}
               />
             </div>
 
             {profileErr && (
-              <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-[11px] text-red-300">
+              <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-[11px] text-red-500">
                 {profileErr}
               </div>
             )}
@@ -1378,25 +1504,25 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     ).length;
 
     return (
-      <div className="flex-1 flex flex-col overflow-hidden bg-[#0B0F19]">
-        <div className="px-3 py-2.5 bg-[#111827] border-b border-slate-800 flex items-center justify-between shrink-0">
+      <div className={`flex-1 flex flex-col overflow-hidden ${isLight ? 'bg-[#F2F2F7] text-slate-900' : 'bg-[#0B0F19]'}`}>
+        <div className={`px-3 py-2.5 border-b flex items-center justify-between shrink-0 ${isLight ? 'bg-white border-slate-200' : 'bg-[#111827] border-slate-800'}`}>
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setViewingProfileId(null)}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-[#0B0F19] border border-slate-800 text-slate-300 hover:text-white shrink-0"
+              className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border shrink-0 ${isLight ? 'bg-slate-100 border-slate-200 text-slate-700 hover:text-slate-900' : 'bg-[#0B0F19] border-slate-800 text-slate-300 hover:text-white'}`}
               aria-label="العودة للمشاهدة"
             >
               <ArrowRight className="w-4 h-4" />
             </button>
             <div className="min-w-0">
               <div className="flex items-center gap-1">
-                <h2 className="text-sm font-extrabold text-white truncate">
+                <h2 className={`text-sm font-extrabold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                   {viewingProfile.displayName}
                 </h2>
                 {viewingProfile.verified && <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" />}
               </div>
-              <p className="text-[10px] font-mono-tabular text-slate-400 truncate" dir="ltr">
+              <p className={`text-[10px] font-mono-tabular truncate ${isLight ? 'text-slate-500' : 'text-slate-400'}`} dir="ltr">
                 @{viewingProfile.username}
               </p>
             </div>
@@ -1404,7 +1530,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          <div className="flex flex-col items-center text-center space-y-2.5 p-4 rounded-2xl bg-[#111827] border border-slate-800">
+          <div className={`flex flex-col items-center text-center space-y-2.5 p-4 rounded-2xl border ${isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-[#111827] border-slate-800'}`}>
             <AvatarBadge
               avatarUrl={viewingProfile.avatarUrl}
               name={viewingProfile.displayName}
@@ -1413,36 +1539,36 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             />
             <div>
               <div className="flex items-center justify-center gap-1.5">
-                <h3 className="text-base font-extrabold text-white">{viewingProfile.displayName}</h3>
+                <h3 className={`text-base font-extrabold ${isLight ? 'text-slate-900' : 'text-white'}`}>{viewingProfile.displayName}</h3>
                 {viewingProfile.verified && <BadgeCheck className="w-4 h-4 text-sky-400" />}
               </div>
-              <p className="text-xs font-mono-tabular text-slate-400" dir="ltr">
+              <p className={`text-xs font-mono-tabular ${isLight ? 'text-slate-500' : 'text-slate-400'}`} dir="ltr">
                 @{viewingProfile.username}
               </p>
             </div>
 
             {viewingProfile.bio && (
-              <p className="text-xs text-slate-300 leading-relaxed max-w-xs">{viewingProfile.bio}</p>
+              <p className={`text-xs leading-relaxed max-w-xs ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>{viewingProfile.bio}</p>
             )}
 
-            <div className="grid grid-cols-3 gap-4 pt-2 w-full max-w-xs border-t border-slate-800/80">
+            <div className={`grid grid-cols-3 gap-4 pt-2 w-full max-w-xs border-t ${isLight ? 'border-slate-200' : 'border-slate-800/80'}`}>
               <div>
-                <p className="text-sm font-mono-tabular font-extrabold text-white">
+                <p className={`text-sm font-mono-tabular font-extrabold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                   {creatorFollowingCount}
                 </p>
-                <p className="text-[10px] text-slate-400">يتابع</p>
+                <p className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>يتابع</p>
               </div>
               <div>
-                <p className="text-sm font-mono-tabular font-extrabold text-white">
+                <p className={`text-sm font-mono-tabular font-extrabold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                   {creatorFollowerCount}
                 </p>
-                <p className="text-[10px] text-slate-400">متابع</p>
+                <p className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>متابع</p>
               </div>
               <div>
-                <p className="text-sm font-mono-tabular font-extrabold text-white">
+                <p className={`text-sm font-mono-tabular font-extrabold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                   {creatorLikesCount}
                 </p>
-                <p className="text-[10px] text-slate-400">إعجاب</p>
+                <p className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>إعجاب</p>
               </div>
             </div>
 
@@ -1457,7 +1583,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                     setSetupAvatar(myProfile.avatarUrl ?? '');
                     setEditingProfile(true);
                   }}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white"
+                  className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold ${isLight ? 'bg-slate-200 hover:bg-slate-300 text-slate-900' : 'bg-slate-800 hover:bg-slate-700 text-white'}`}
                 >
                   تعديل الملف
                 </button>
@@ -1467,7 +1593,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   onClick={() => onToggleFollow(myProfile.id, viewingProfile.id)}
                   className={`min-h-[40px] inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold ${
                     followingSet.has(viewingProfile.id)
-                      ? 'bg-slate-800 text-slate-200 border border-slate-700'
+                      ? isLight ? 'bg-slate-200 text-slate-800 border border-slate-300' : 'bg-slate-800 text-slate-200 border border-slate-700'
                       : 'bg-rose-600 hover:bg-rose-500 text-white'
                   }`}
                 >
@@ -1491,8 +1617,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   onClick={() => onAdminToggleVerify(viewingProfile.id, !viewingProfile.verified)}
                   className={`min-h-[40px] inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold border ${
                     viewingProfile.verified
-                      ? 'border-red-500/35 bg-red-500/10 text-red-300'
-                      : 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                      ? 'border-red-500/35 bg-red-500/10 text-red-500'
+                      : 'border-sky-500/40 bg-sky-500/15 text-sky-500'
                   }`}
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
@@ -1504,11 +1630,11 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
           {/* 3-Column Vertical Video Grid */}
           <div className="space-y-2">
-            <h4 className="text-xs font-bold text-slate-300">
+            <h4 className={`text-xs font-bold ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
               المقاطع المنشورة ({creatorVideos.length})
             </h4>
             {creatorVideos.length === 0 ? (
-              <div className="p-8 rounded-2xl bg-[#111827] border border-slate-800 text-center text-xs text-slate-400">
+              <div className={`p-8 rounded-2xl border text-center text-xs ${isLight ? 'bg-white border-slate-200 text-slate-500' : 'bg-[#111827] border-slate-800 text-slate-400'}`}>
                 لم ينشر هذا الحساب أي مقاطع بعد.
               </div>
             ) : (
@@ -1613,20 +1739,20 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
     if (activeLiveStream.status === 'ended') {
       return (
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#0B0F19]">
-          <div className="px-3 py-2.5 bg-[#111827] border-b border-slate-800 flex items-center justify-between shrink-0">
+        <div className={`flex-1 min-h-0 flex flex-col overflow-hidden ${isLight ? 'bg-[#F2F2F7] text-slate-900' : 'bg-[#0B0F19]'}`}>
+          <div className={`px-3 py-2.5 border-b flex items-center justify-between shrink-0 ${isLight ? 'bg-white border-slate-200' : 'bg-[#111827] border-slate-800'}`}>
             <button
               type="button"
               onClick={() => {
                 setActiveLiveStreamId(null);
                 setConfirmEndLive(false);
               }}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-[#0B0F19] border border-slate-800 text-slate-300 hover:text-white"
+              className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border ${isLight ? 'bg-slate-100 border-slate-200 text-slate-700 hover:text-slate-900' : 'bg-[#0B0F19] border-slate-800 text-slate-300 hover:text-white'}`}
               aria-label="رجوع"
             >
               <ArrowRight className="w-4 h-4" />
             </button>
-            <span className="text-xs font-bold text-white">انتهى البث المباشر</span>
+            <span className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>انتهى البث المباشر</span>
             <div className="w-10" />
           </div>
 
@@ -1634,8 +1760,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             <div
               className={`w-16 h-16 rounded-2xl flex items-center justify-center border ${
                 activeLiveStream.endedReason === 'admin_stopped'
-                  ? 'bg-red-500/15 border-red-500/35 text-red-400'
-                  : 'bg-amber-500/15 border-amber-500/35 text-amber-400'
+                  ? 'bg-red-500/15 border-red-500/35 text-red-500'
+                  : 'bg-amber-500/15 border-amber-500/35 text-amber-500'
               }`}
             >
               {activeLiveStream.endedReason === 'admin_stopped' ? (
@@ -1646,38 +1772,38 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             </div>
 
             <div className="space-y-1 max-w-xs">
-              <h2 className="text-base font-extrabold text-white">
+              <h2 className={`text-base font-extrabold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 {activeLiveStream.endedReason === 'admin_stopped'
                   ? 'تم إيقاف البث من قبل الإدارة'
                   : isBroadcaster
                     ? 'ملخص البث المباشر'
                     : 'أنهى المذيع البث المباشر'}
               </h2>
-              <p className="text-xs text-slate-400 truncate">{activeLiveStream.title}</p>
+              <p className={`text-xs truncate ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>{activeLiveStream.title}</p>
             </div>
 
             <div className="w-full max-w-xs grid grid-cols-2 gap-2.5">
-              <div className="p-3 rounded-xl bg-[#111827] border border-slate-800">
-                <p className="text-[10px] text-slate-400">إجمالي الدعم</p>
-                <p className="text-sm font-extrabold font-mono-tabular text-amber-400 mt-0.5">
+              <div className={`p-3 rounded-xl border ${isLight ? 'bg-white border-slate-200' : 'bg-[#111827] border-slate-800'}`}>
+                <p className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>إجمالي الدعم</p>
+                <p className="text-sm font-extrabold font-mono-tabular text-amber-500 mt-0.5">
                   {formatCurrency(activeLiveStream.totalGiftsValue)}
                 </p>
               </div>
-              <div className="p-3 rounded-xl bg-[#111827] border border-slate-800">
-                <p className="text-[10px] text-slate-400">عدد الهدايا</p>
-                <p className="text-sm font-extrabold font-mono-tabular text-pink-400 mt-0.5">
+              <div className={`p-3 rounded-xl border ${isLight ? 'bg-white border-slate-200' : 'bg-[#111827] border-slate-800'}`}>
+                <p className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>عدد الهدايا</p>
+                <p className="text-sm font-extrabold font-mono-tabular text-pink-500 mt-0.5">
                   {activeLiveStream.giftsCount}
                 </p>
               </div>
-              <div className="p-3 rounded-xl bg-[#111827] border border-slate-800">
-                <p className="text-[10px] text-slate-400">التكبيس (الإعجابات)</p>
-                <p className="text-sm font-extrabold font-mono-tabular text-rose-400 mt-0.5">
+              <div className={`p-3 rounded-xl border ${isLight ? 'bg-white border-slate-200' : 'bg-[#111827] border-slate-800'}`}>
+                <p className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>التكبيس (الإعجابات)</p>
+                <p className="text-sm font-extrabold font-mono-tabular text-rose-500 mt-0.5">
                   {activeLiveStream.likesCount.toLocaleString('en-US')}
                 </p>
               </div>
-              <div className="p-3 rounded-xl bg-[#111827] border border-slate-800">
-                <p className="text-[10px] text-slate-400">تعليقات المشاهدين</p>
-                <p className="text-sm font-extrabold font-mono-tabular text-sky-400 mt-0.5">
+              <div className={`p-3 rounded-xl border ${isLight ? 'bg-white border-slate-200' : 'bg-[#111827] border-slate-800'}`}>
+                <p className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>تعليقات المشاهدين</p>
+                <p className="text-sm font-extrabold font-mono-tabular text-sky-500 mt-0.5">
                   {viewerMessagesCount}
                 </p>
               </div>
@@ -1714,6 +1840,16 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             displayLikesCount={activeLiveStream.likesCount + pendingLikesCount}
             viewersCount={getActiveViewersCount(activeLiveStream.id)}
             latestGiftMessage={latestGiftMsg}
+            pkPendingHostBonus={
+              activeLiveStream.pkActive && pkTargetSide === 'host'
+                ? pendingLikesCount * (activeLiveStream.pkMultiplier ?? 1)
+                : 0
+            }
+            pkPendingOpponentBonus={
+              activeLiveStream.pkActive && pkTargetSide === 'opponent'
+                ? pendingLikesCount * (activeLiveStream.pkMultiplier ?? 1)
+                : 0
+            }
             fullScreenVertical
           />
         </div>
@@ -1871,8 +2007,157 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
           </div>
         </div>
 
-        {/* Bottom Transparent Live Controls (Broadcaster Speech OR Viewer Comment + Tap-Like + Gift) */}
-        <div className="absolute inset-x-0 bottom-0 z-20 w-full max-w-full px-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-4 bg-gradient-to-t from-black/95 via-black/75 to-transparent">
+        {/* Bottom Transparent Live Controls (Broadcaster Speech & PK Controls OR Viewer Comment + PK Target + Tap-Like + Gift) */}
+        <div className="absolute inset-x-0 bottom-0 z-20 w-full max-w-full px-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-4 bg-gradient-to-t from-black/95 via-black/75 to-transparent space-y-1.5">
+          {/* Incoming PK Challenge Invitation Card (Real Streamer-to-Streamer Invite) */}
+          {isBroadcaster &&
+            !activeLiveStream.pkActive &&
+            activeLiveStream.pkInviteStatus === 'received' &&
+            activeLiveStream.pkInviteFromName && (
+              <div className="p-2.5 rounded-2xl bg-[#111827]/95 border border-amber-400/50 shadow-2xl space-y-2 backdrop-blur-md">
+                <div className="flex items-center gap-2.5">
+                  <div className="shrink-0">
+                    <Character2DSvg
+                      characterId={activeLiveStream.pkInviteFromCharacterId ?? 'broadcaster'}
+                      size={40}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-black text-amber-300 flex items-center gap-1">
+                      <Swords className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {copy.tikbook.pkInviteReceived} {activeLiveStream.pkInviteFromName}
+                      </span>
+                    </p>
+                    <p className="text-[10px] text-slate-300 mt-0.5">
+                      {copy.tikbook.pkDurationLabel}:{' '}
+                      {Math.round((activeLiveStream.pkDurationSec ?? 180) / 60)}{' '}
+                      {language === 'en' ? 'min' : 'دقائق'}
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={respondingPkInvite}
+                    onClick={() => handleRespondPkInviteAction(true)}
+                    className="h-9 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 disabled:opacity-50 text-white text-[11px] font-black shadow"
+                  >
+                    {copy.tikbook.pkAcceptInvite}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={respondingPkInvite}
+                    onClick={() => handleRespondPkInviteAction(false)}
+                    className="h-9 rounded-xl bg-white/10 hover:bg-rose-600/80 disabled:opacity-50 text-white text-[11px] font-bold border border-white/15"
+                  >
+                    {copy.tikbook.pkDeclineInvite}
+                  </button>
+                </div>
+              </div>
+            )}
+
+          {/* PK Control Strip (Broadcaster: Challenge Active Stream / Sent Status / Multiplier / End | Viewer: Host vs Opponent Target) */}
+          {isBroadcaster && (onSendLivePkInvite || activeLiveStream.pkActive) && (
+            <div className="flex items-center justify-between gap-1.5 w-full overflow-x-auto no-scrollbar">
+              {!activeLiveStream.pkActive ? (
+                activeLiveStream.pkInviteStatus === 'sent' ? (
+                  <div className="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                      <span className="truncate">
+                        {copy.tikbook.pkInviteSentWait} {activeLiveStream.pkInviteTargetName}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onCancelLivePkInvite?.(activeLiveStream.id)}
+                      className="px-2 py-0.5 rounded-full bg-black/50 hover:bg-rose-600 text-white text-[9.5px] font-extrabold shrink-0"
+                    >
+                      {copy.tikbook.pkCancelInvite}
+                    </button>
+                  </div>
+                ) : activeLiveStream.pkInviteStatus !== 'received' && onSendLivePkInvite ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPkTargetStreamId(pkInviteEligibleStreams[0]?.id ?? '');
+                      setPkDurationSecInput(180);
+                      setShowPkSetupModal(true);
+                    }}
+                    className="h-7 px-3 rounded-full bg-gradient-to-r from-amber-500 to-rose-600 text-white text-[10px] font-black inline-flex items-center gap-1 shadow shrink-0"
+                  >
+                    <Swords className="w-3 h-3" />
+                    <span>{copy.tikbook.pkBattle}</span>
+                  </button>
+                ) : null
+              ) : (
+                <div className="flex items-center gap-1 w-full justify-between">
+                  <div className="flex items-center gap-1">
+                    {([1, 2, 3, 5] as const).map((m) => {
+                      const activeMult = (activeLiveStream.pkMultiplier ?? 1) === m;
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => onSetLivePkMultiplier?.(activeLiveStream.id, m)}
+                          className={`h-7 px-2 rounded-full text-[10px] font-black border transition-all ${
+                            activeMult
+                              ? 'bg-amber-400 border-amber-200 text-slate-950 shadow'
+                              : 'bg-black/55 border-white/15 text-white/80 hover:text-white'
+                          }`}
+                        >
+                          x{m}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const h = activeLiveStream.pkHostScore ?? 0;
+                      const o = activeLiveStream.pkOpponentScore ?? 0;
+                      const winner: 'host' | 'opponent' | 'draw' =
+                        h > o ? 'host' : o > h ? 'opponent' : 'draw';
+                      onEndLivePkBattle?.(activeLiveStream.id, winner);
+                    }}
+                    className="h-7 px-2.5 rounded-full bg-red-600/85 hover:bg-red-500 text-white text-[10px] font-bold shrink-0"
+                  >
+                    {copy.tikbook.pkEndNowBtn}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!isBroadcaster && activeLiveStream.pkActive && activeLiveStream.pkOpponentName && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPkTargetSide('host')}
+                className={`h-7 px-2 rounded-full text-[10px] font-extrabold border truncate transition-all ${
+                  pkTargetSide === 'host'
+                    ? 'bg-rose-600 border-rose-300 text-white shadow'
+                    : 'bg-black/55 border-white/15 text-white/75'
+                }`}
+              >
+                {copy.tikbook.pkSupportHost}:{' '}
+                {activeLiveStream.pkHostName || activeLiveStream.broadcasterName}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPkTargetSide('opponent')}
+                className={`h-7 px-2 rounded-full text-[10px] font-extrabold border truncate transition-all ${
+                  pkTargetSide === 'opponent'
+                    ? 'bg-sky-600 border-sky-300 text-white shadow'
+                    : 'bg-black/55 border-white/15 text-white/75'
+                }`}
+              >
+                {copy.tikbook.pkSupportOpponent}: {activeLiveStream.pkOpponentName}
+              </button>
+            </div>
+          )}
+
           {isBroadcaster ? (
             <form onSubmit={handleSendSpeechSubmit} className="space-y-1 w-full min-w-0">
               {cooldownRemainingSec > 0 && (
@@ -1968,7 +2253,13 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                 <div className="flex items-center gap-2 min-w-0">
                   <Gift className="w-4 h-4 text-amber-400 shrink-0" />
                   <h3 className="text-xs font-extrabold text-white truncate">
-                    إرسال هدية دعم للمذيع
+                    {activeLiveStream.pkActive
+                      ? `${language === 'en' ? 'Gift for' : 'دعم لـ'} ${
+                          pkTargetSide === 'opponent'
+                            ? activeLiveStream.pkOpponentName || copy.tikbook.pkSupportOpponent
+                            : activeLiveStream.pkHostName || activeLiveStream.broadcasterName
+                        }`
+                      : 'إرسال هدية دعم للمذيع'}
                   </h3>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -2019,19 +2310,133 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             </div>
           </div>
         )}
+        {/* Send Real PK Battle Invite Sheet (Select Active Live Streamer — Zero Bots) */}
+        {showPkSetupModal && (
+          <div
+            className="absolute inset-0 z-30 bg-black/75 backdrop-blur-xs flex items-end justify-center"
+            onClick={() => !startingPk && setShowPkSetupModal(false)}
+          >
+            <form
+              onSubmit={handleSendPkInviteSubmit}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-h-[85%] overflow-y-auto rounded-t-3xl bg-[#111827] border-t border-slate-700 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-3.5 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Swords className="w-4 h-4 text-amber-400" />
+                  <h3 className="text-xs font-extrabold text-white">{copy.tikbook.pkStartTitle}</h3>
+                </div>
+                <button
+                  type="button"
+                  disabled={startingPk}
+                  onClick={() => setShowPkSetupModal(false)}
+                  className="w-8 h-8 rounded-full bg-white/5 text-slate-300 flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
+                  {copy.tikbook.pkOpponentLabel}
+                </label>
+                {pkInviteEligibleStreams.length === 0 ? (
+                  <div className="p-3.5 rounded-2xl bg-[#0B0F19] border border-slate-800 text-center space-y-1.5">
+                    <Radio className="w-5 h-5 text-rose-400 mx-auto opacity-80" />
+                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                      {copy.tikbook.pkNoActiveStreams}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 max-h-[190px] overflow-y-auto pr-0.5">
+                    {pkInviteEligibleStreams.map((candidate) => {
+                      const selected = selectedPkTargetStreamId === candidate.id;
+                      const candViewers = getActiveViewersCount(candidate.id);
+                      return (
+                        <button
+                          key={candidate.id}
+                          type="button"
+                          onClick={() => setSelectedPkTargetStreamId(candidate.id)}
+                          className={`w-full p-2.5 rounded-2xl border flex items-center gap-2.5 text-start transition-all ${
+                            selected
+                              ? 'bg-amber-500/15 border-amber-400 ring-1 ring-amber-400/60'
+                              : 'bg-[#0B0F19] border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="shrink-0">
+                            <Character2DSvg characterId={candidate.characterId} size={42} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-extrabold text-white truncate">
+                              {candidate.broadcasterName}
+                            </p>
+                            <p className="text-[10px] text-slate-400 truncate">{candidate.title}</p>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-rose-600/25 border border-rose-500/40 text-rose-300 text-[10px] font-mono-tabular font-bold inline-flex items-center gap-1 shrink-0">
+                            <Eye className="w-2.5 h-2.5" />
+                            <span>{candViewers}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                  {copy.tikbook.pkDurationLabel}
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {([
+                    { sec: 60, label: language === 'en' ? '1 Min' : 'دقيقة واحدة' },
+                    { sec: 180, label: language === 'en' ? '3 Min' : '3 دقائق' },
+                    { sec: 300, label: language === 'en' ? '5 Min' : '5 دقائق' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.sec}
+                      type="button"
+                      onClick={() => setPkDurationSecInput(opt.sec)}
+                      className={`py-2 rounded-xl border text-[11px] font-bold transition-all ${
+                        pkDurationSecInput === opt.sec
+                          ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                          : 'bg-[#0B0F19] border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={startingPk || !selectedPkTargetStreamId || pkInviteEligibleStreams.length === 0}
+                className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 disabled:opacity-40 text-white text-xs font-black inline-flex items-center justify-center gap-2 shadow-lg"
+              >
+                <Zap className="w-4 h-4 fill-current" />
+                <span>{startingPk ? copy.tikbook.pkSendingBtn : copy.tikbook.pkStartBtn}</span>
+              </button>
+            </form>
+          </div>
+        )}
       </div>
     );
   }
 
+  const isVideoOverlayNav = bottomNav === 'home' && feedTab === 'videos' && activeVideos.length > 0;
+
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-black relative">
+    <div className={`flex-1 min-h-0 flex flex-col overflow-hidden relative ${isVideoOverlayNav ? 'bg-black' : isLight ? 'bg-[#F2F2F7]' : 'bg-black'}`}>
       {/* Authentic TikTok Top Navigation Bar: (LIVE) Left | (Following | For You) Center | (Search) Right */}
       <div
         dir="ltr"
         className={`z-20 px-2.5 pt-2 pb-2 flex items-center justify-between gap-2 shrink-0 ${
-          bottomNav === 'home' && feedTab === 'videos' && activeVideos.length > 0
+          isVideoOverlayNav
             ? 'absolute top-0 inset-x-0 bg-gradient-to-b from-black/75 via-black/30 to-transparent'
-            : 'bg-[#090C14] border-b border-white/10'
+            : isLight
+              ? 'bg-white/95 border-b border-slate-200 text-slate-900'
+              : 'bg-[#090C14] border-b border-white/10'
         }`}
       >
         {/* Left: Compact Back + LIVE Button */}
@@ -2039,7 +2444,11 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="w-8 h-8 rounded-full bg-black/40 border border-white/15 backdrop-blur-md flex items-center justify-center text-white/90 hover:bg-black/60 active:scale-95 transition-all"
+            className={`w-8 h-8 rounded-full border backdrop-blur-md flex items-center justify-center active:scale-95 transition-all ${
+              !isVideoOverlayNav && isLight
+                ? 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200'
+                : 'bg-black/40 border-white/15 text-white/90 hover:bg-black/60'
+            }`}
             aria-label="رجوع"
           >
             <ArrowRight className="w-4 h-4" />
@@ -2053,17 +2462,19 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             className={`h-7 px-2 rounded-md border inline-flex items-center gap-1 text-[10px] font-extrabold tracking-wider transition-all ${
               feedTab === 'live'
                 ? 'bg-rose-600 border-rose-400 text-white shadow'
-                : 'bg-black/45 border-white/25 text-white hover:bg-rose-600/80'
+                : !isVideoOverlayNav && isLight
+                  ? 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-rose-50 hover:text-rose-600'
+                  : 'bg-black/45 border-white/25 text-white hover:bg-rose-600/80'
             }`}
           >
             <span
               className={`w-1.5 h-1.5 rounded-full ${
-                activeLiveStreams.length > 0 ? 'bg-rose-400 animate-pulse' : 'bg-white/75'
+                activeLiveStreams.length > 0 ? 'bg-rose-400 animate-pulse' : !isVideoOverlayNav && isLight ? 'bg-rose-500' : 'bg-white/75'
               }`}
             />
             <span>{copy.tikbook.live}</span>
             {activeLiveStreams.length > 0 && (
-              <span className="px-1 rounded bg-white/20 text-[9px] font-mono-tabular">
+              <span className={`px-1 rounded text-[9px] font-mono-tabular ${!isVideoOverlayNav && isLight && feedTab !== 'live' ? 'bg-rose-100 text-rose-700' : 'bg-white/20'}`}>
                 {activeLiveStreams.length}
               </span>
             )}
@@ -2082,8 +2493,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             }}
             className={`pb-1 text-[13px] font-bold transition-all border-b-2 ${
               feedTab === 'videos' && bottomNav === 'home' && feedFilter === 'following'
-                ? 'text-white border-white'
-                : 'text-white/60 border-transparent hover:text-white/85'
+                ? !isVideoOverlayNav && isLight ? 'text-slate-950 border-slate-950' : 'text-white border-white'
+                : !isVideoOverlayNav && isLight ? 'text-slate-500 border-transparent hover:text-slate-800' : 'text-white/60 border-transparent hover:text-white/85'
             }`}
           >
             {copy.tikbook.following}
@@ -2098,8 +2509,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             }}
             className={`pb-1 text-[13px] font-bold transition-all border-b-2 ${
               feedTab === 'videos' && bottomNav === 'home' && feedFilter === 'for_you'
-                ? 'text-white border-white'
-                : 'text-white/60 border-transparent hover:text-white/85'
+                ? !isVideoOverlayNav && isLight ? 'text-slate-950 border-slate-950' : 'text-white border-white'
+                : !isVideoOverlayNav && isLight ? 'text-slate-500 border-transparent hover:text-slate-800' : 'text-white/60 border-transparent hover:text-white/85'
             }`}
           >
             {copy.tikbook.forYou}
@@ -2110,7 +2521,11 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
         <button
           type="button"
           onClick={() => setShowSearchOverlay(true)}
-          className="w-8 h-8 rounded-full bg-black/40 border border-white/15 backdrop-blur-md flex items-center justify-center text-white/95 hover:bg-black/60 active:scale-95 transition-all shrink-0"
+          className={`w-8 h-8 rounded-full border backdrop-blur-md flex items-center justify-center active:scale-95 transition-all shrink-0 ${
+            !isVideoOverlayNav && isLight
+              ? 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200'
+              : 'bg-black/40 border-white/15 text-white/95 hover:bg-black/60'
+          }`}
           aria-label="بحث"
         >
           <Search className="w-4 h-4" />
@@ -2120,11 +2535,11 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
       {/* Main Content Area: Live Lobby / Discover / Inbox / Vertical Video Feed */}
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         {feedTab === 'live' ? (
-          <div className="flex-1 min-h-0 overflow-y-auto bg-[#0B0F19] p-3 space-y-3">
+          <div className={`flex-1 min-h-0 overflow-y-auto p-3 space-y-3 ${isLight ? 'bg-[#F2F2F7] text-slate-900' : 'bg-[#0B0F19]'}`}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Radio className="w-4 h-4 text-rose-500 animate-pulse" />
-                <h3 className="text-xs font-extrabold text-white">{copy.tikbook.liveNow}</h3>
+                <h3 className={`text-xs font-extrabold ${isLight ? 'text-slate-900' : 'text-white'}`}>{copy.tikbook.liveNow}</h3>
               </div>
               <button
                 type="button"
@@ -2137,23 +2552,23 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             </div>
 
             {myLiveBan && (
-              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/35 text-xs text-red-200 flex items-start gap-2">
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/35 text-xs text-red-400 flex items-start gap-2">
                 <Ban className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-bold">حسابك محظور من بدء البث المباشر</p>
-                  <p className="text-[11px] text-red-300/90 mt-0.5">السبب: {myLiveBan.reason}</p>
+                  <p className="text-[11px] opacity-85 mt-0.5">السبب: {myLiveBan.reason}</p>
                 </div>
               </div>
             )}
 
             {activeLiveStreams.length === 0 ? (
               <div className="py-14 flex flex-col items-center justify-center text-center space-y-3.5">
-                <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/25 flex items-center justify-center text-rose-400">
+                <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/25 flex items-center justify-center text-rose-500">
                   <Radio className="w-7 h-7" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-bold text-white">{copy.tikbook.noLiveStreams}</p>
-                  <p className="text-xs text-slate-400">
+                  <p className={`text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>{copy.tikbook.noLiveStreams}</p>
+                  <p className="text-xs text-slate-500">
                     اختر شخصيتك وخلفيتك وابدأ بثاً تفاعلياً مع المواطنين الآن!
                   </p>
                 </div>
@@ -2184,7 +2599,9 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                         setActiveLiveStreamId(st.id);
                       }
                     }}
-                    className="rounded-2xl bg-[#111827] border border-slate-800 hover:border-rose-500/50 overflow-hidden cursor-pointer transition-all shadow-lg"
+                    className={`rounded-2xl border hover:border-rose-500/50 overflow-hidden cursor-pointer transition-all shadow-lg ${
+                      isLight ? 'bg-white border-slate-200' : 'bg-[#111827] border-slate-800'
+                    }`}
                   >
                     <TikbookLiveStage
                       stream={st}
@@ -2196,8 +2613,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                     />
                     <div className="px-3 py-2.5 flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">{st.title}</p>
-                        <p className="text-[10px] text-slate-400 truncate">
+                        <p className={`text-xs font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>{st.title}</p>
+                        <p className="text-[10px] text-slate-500 truncate">
                           @{st.broadcasterUsername}
                         </p>
                       </div>
@@ -2211,19 +2628,19 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             )}
           </div>
         ) : bottomNav === 'discover' ? (
-          <div className="flex-1 min-h-0 overflow-y-auto bg-[#0B0F19] p-3 space-y-4">
+          <div className={`flex-1 min-h-0 overflow-y-auto p-3 space-y-4 ${isLight ? 'bg-[#F2F2F7] text-slate-900' : 'bg-[#0B0F19]'}`}>
             {/* Active Live Highlights */}
             {activeLiveStreams.length > 0 && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                  <span className={`text-xs font-extrabold flex items-center gap-1.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
                     <Radio className="w-3.5 h-3.5 text-rose-500 animate-pulse" />
                     <span>{copy.tikbook.liveNow}</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => setFeedTab('live')}
-                    className="text-[11px] font-bold text-rose-400 hover:underline"
+                    className="text-[11px] font-bold text-rose-500 hover:underline"
                   >
                     عرض الكل ({activeLiveStreams.length})
                   </button>
@@ -2234,7 +2651,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                       key={st.id}
                       type="button"
                       onClick={() => setActiveLiveStreamId(st.id)}
-                      className="w-40 shrink-0 rounded-2xl bg-[#111827] border border-rose-500/35 overflow-hidden text-right"
+                      className={`w-40 shrink-0 rounded-2xl border overflow-hidden text-right ${isLight ? 'bg-white border-rose-300 shadow-xs' : 'bg-[#111827] border-rose-500/35'}`}
                     >
                       <TikbookLiveStage
                         stream={st}
@@ -2245,8 +2662,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                         compact
                       />
                       <div className="p-2">
-                        <p className="text-[11px] font-bold text-white truncate">{st.title}</p>
-                        <p className="text-[10px] text-slate-400 truncate">@{st.broadcasterUsername}</p>
+                        <p className={`text-[11px] font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>{st.title}</p>
+                        <p className={`text-[10px] truncate ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>@{st.broadcasterUsername}</p>
                       </div>
                     </button>
                   ))}
@@ -2256,7 +2673,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
             {/* Creators Row */}
             <div className="space-y-2">
-              <h4 className="text-xs font-extrabold text-slate-200">صنّاع المحتوى</h4>
+              <h4 className={`text-xs font-extrabold ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>صنّاع المحتوى</h4>
               <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1">
                 {profiles.slice(0, 14).map((prof) => (
                   <button
@@ -2271,7 +2688,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                       sizeClass="w-12 h-12 ring-2 ring-rose-500/40"
                       textClass="text-xs"
                     />
-                    <span className="text-[10px] text-slate-200 truncate w-full text-center font-semibold">
+                    <span className={`text-[10px] truncate w-full text-center font-semibold ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
                       {prof.displayName}
                     </span>
                   </button>
@@ -2281,7 +2698,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
             {/* Trending Videos 2-Col Grid */}
             <div className="space-y-2">
-              <h4 className="text-xs font-extrabold text-slate-200">
+              <h4 className={`text-xs font-extrabold ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
                 المقاطع الرائجة ({sortedVideos.length})
               </h4>
               {sortedVideos.length === 0 ? (
@@ -2332,7 +2749,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             </div>
           </div>
         ) : bottomNav === 'inbox' ? (
-          <div className="flex-1 min-h-0 overflow-y-auto bg-[#0B0F19] p-3 space-y-2.5">
+          <div className={`flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5 ${isLight ? 'bg-[#F2F2F7] text-slate-900' : 'bg-[#0B0F19]'}`}>
             {activeLiveStreams.length > 0 && (
               <div className="space-y-1.5">
                 {activeLiveStreams.slice(0, 3).map((st) => (
@@ -2340,15 +2757,15 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                     key={st.id}
                     type="button"
                     onClick={() => setActiveLiveStreamId(st.id)}
-                    className="w-full p-2.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-between gap-2 text-right"
+                    className={`w-full p-2.5 rounded-2xl border flex items-center justify-between gap-2 text-right ${isLight ? 'bg-rose-50 border-rose-200' : 'bg-rose-500/10 border-rose-500/30'}`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Radio className="w-4 h-4 text-rose-400 animate-pulse shrink-0" />
+                      <Radio className="w-4 h-4 text-rose-500 animate-pulse shrink-0" />
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">
+                        <p className={`text-xs font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                           {st.broadcasterName} يبث الآن
                         </p>
-                        <p className="text-[10px] text-rose-200/80 truncate">{st.title}</p>
+                        <p className={`text-[10px] truncate ${isLight ? 'text-rose-700' : 'text-rose-200/80'}`}>{st.title}</p>
                       </div>
                     </div>
                     <span className="px-2.5 py-1 rounded-full bg-rose-600 text-[10px] font-bold text-white shrink-0">
@@ -2361,8 +2778,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
             {inboxItems.length === 0 ? (
               <div className="py-16 text-center space-y-2">
-                <Bell className="w-8 h-8 text-slate-600 mx-auto" />
-                <p className="text-xs font-semibold text-slate-400">
+                <Bell className="w-8 h-8 text-slate-400 mx-auto" />
+                <p className={`text-xs font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                   {copy.tikbook.noInboxActivity}
                 </p>
               </div>
@@ -2391,7 +2808,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                         setViewingProfileId(item.actorProfileId);
                       }
                     }}
-                    className="w-full p-2.5 rounded-2xl bg-[#111827] border border-slate-800 hover:border-slate-700 flex items-center gap-2.5 text-right"
+                    className={`w-full p-2.5 rounded-2xl border flex items-center gap-2.5 text-right ${isLight ? 'bg-white border-slate-200 hover:border-slate-300 shadow-xs' : 'bg-[#111827] border-slate-800 hover:border-slate-700'}`}
                   >
                     <AvatarBadge
                       avatarUrl={item.actorAvatar}
@@ -2400,8 +2817,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                       textClass="text-xs"
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-white truncate">{item.actorName}</p>
-                      <p className="text-[11px] text-slate-300 truncate">{item.text}</p>
+                      <p className={`text-xs font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>{item.actorName}</p>
+                      <p className={`text-[11px] truncate ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>{item.text}</p>
                     </div>
                     <span className="text-[10px] text-slate-500 shrink-0">
                       {formatRelativeTimeAr(item.createdAt)}
@@ -2412,17 +2829,17 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             )}
           </div>
         ) : activeVideos.length === 0 ? (
-          <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-4 bg-[#0B0F19]">
-            <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
+          <div className={`flex-1 flex flex-col items-center justify-center p-6 text-center space-y-4 ${isLight ? 'bg-[#F2F2F7]' : 'bg-[#0B0F19]'}`}>
+            <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-500">
               <Clapperboard className="w-7 h-7" />
             </div>
             <div className="space-y-1">
-              <p className="text-sm font-bold text-white">
+              <p className={`text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 {feedFilter === 'following'
                   ? copy.tikbook.noFollowingVideos
                   : 'لا توجد مقاطع منشورة بعد'}
               </p>
-              <p className="text-xs text-slate-400">
+              <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                 {feedFilter === 'following'
                   ? 'تابع صانعي المحتوى لتظهر مقاطعهم هنا'
                   : 'كن أول من ينشر فيديو على التيك بوك!'}
@@ -2504,7 +2921,11 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
       </div>
 
       {/* Authentic 5-Item Bottom Tab Bar (Home, Discover, +, Inbox, Profile) */}
-      <div className="h-14 px-1 bg-[#070709]/95 border-t border-white/10 grid grid-cols-5 items-center shrink-0 z-20">
+      <div className={`h-14 px-1 border-t grid grid-cols-5 items-center shrink-0 z-20 ${
+        !isVideoOverlayNav && isLight
+          ? 'bg-white/95 border-slate-200'
+          : 'bg-[#070709]/95 border-white/10'
+      }`}>
         <button
           type="button"
           onClick={() => {
@@ -2513,8 +2934,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
           }}
           className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
             bottomNav === 'home' && feedTab === 'videos'
-              ? 'text-white'
-              : 'text-white/55 hover:text-white/85'
+              ? !isVideoOverlayNav && isLight ? 'text-slate-950' : 'text-white'
+              : !isVideoOverlayNav && isLight ? 'text-slate-500 hover:text-slate-900' : 'text-white/55 hover:text-white/85'
           }`}
         >
           <Home className="w-[18px] h-[18px]" />
@@ -2528,7 +2949,9 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             setBottomNav('discover');
           }}
           className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
-            bottomNav === 'discover' ? 'text-white' : 'text-white/55 hover:text-white/85'
+            bottomNav === 'discover'
+              ? !isVideoOverlayNav && isLight ? 'text-slate-950' : 'text-white'
+              : !isVideoOverlayNav && isLight ? 'text-slate-500 hover:text-slate-900' : 'text-white/55 hover:text-white/85'
           }`}
         >
           <Compass className="w-[18px] h-[18px]" />
@@ -2542,7 +2965,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             className="w-11 h-7 rounded-lg bg-gradient-to-r from-cyan-400 via-white to-rose-500 p-[2px] shadow-md active:scale-95 transition-transform"
             aria-label={copy.tikbook.createTitle}
           >
-            <span className="w-full h-full rounded-[6px] bg-white text-slate-950 flex items-center justify-center">
+            <span className={`w-full h-full rounded-[6px] flex items-center justify-center ${!isVideoOverlayNav && isLight ? 'bg-slate-950 text-white' : 'bg-white text-slate-950'}`}>
               <Plus className="w-4 h-4 stroke-[2.75]" />
             </span>
           </button>
@@ -2555,7 +2978,9 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             setBottomNav('inbox');
           }}
           className={`relative flex flex-col items-center justify-center gap-0.5 transition-colors ${
-            bottomNav === 'inbox' ? 'text-white' : 'text-white/55 hover:text-white/85'
+            bottomNav === 'inbox'
+              ? !isVideoOverlayNav && isLight ? 'text-slate-950' : 'text-white'
+              : !isVideoOverlayNav && isLight ? 'text-slate-500 hover:text-slate-900' : 'text-white/55 hover:text-white/85'
           }`}
         >
           <div className="relative">
@@ -2576,7 +3001,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
               setEditingProfile(true);
             }
           }}
-          className="flex flex-col items-center justify-center gap-0.5 text-white/55 hover:text-white/85 transition-colors"
+          className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${!isVideoOverlayNav && isLight ? 'text-slate-500 hover:text-slate-900' : 'text-white/55 hover:text-white/85'}`}
         >
           <User className="w-[18px] h-[18px]" />
           <span className="text-[9.5px] font-bold">{copy.tikbook.profile}</span>
@@ -2590,15 +3015,15 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
           onClick={() => setShowCreateSheet(false)}
         >
           <div
-            className="w-full rounded-t-3xl bg-[#111827] border-t border-white/15 p-4 space-y-3 shadow-2xl"
+            className={`w-full rounded-t-3xl border-t p-4 space-y-3 shadow-2xl ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111827] border-white/15'}`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-extrabold text-white">{copy.tikbook.createTitle}</h3>
+              <h3 className={`text-xs font-extrabold ${isLight ? 'text-slate-900' : 'text-white'}`}>{copy.tikbook.createTitle}</h3>
               <button
                 type="button"
                 onClick={() => setShowCreateSheet(false)}
-                className="w-8 h-8 rounded-full bg-white/5 text-slate-300 flex items-center justify-center"
+                className={`w-8 h-8 rounded-full flex items-center justify-center ${isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/5 text-slate-300'}`}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2610,12 +3035,12 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   setShowCreateSheet(false);
                   openPublishModal();
                 }}
-                className="p-3.5 rounded-2xl bg-[#0B0F19] border border-white/10 hover:border-pink-500/45 flex flex-col items-center gap-2 text-center transition-all"
+                className={`p-3.5 rounded-2xl border hover:border-pink-500/45 flex flex-col items-center gap-2 text-center transition-all ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#0B0F19] border-white/10'}`}
               >
-                <span className="w-10 h-10 rounded-full bg-pink-500/15 text-pink-400 flex items-center justify-center">
+                <span className="w-10 h-10 rounded-full bg-pink-500/15 text-pink-500 flex items-center justify-center">
                   <Clapperboard className="w-5 h-5" />
                 </span>
-                <span className="text-xs font-bold text-white">{copy.tikbook.postVideo}</span>
+                <span className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>{copy.tikbook.postVideo}</span>
               </button>
               <button
                 type="button"
@@ -2623,12 +3048,12 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   setShowCreateSheet(false);
                   openStartLiveModal();
                 }}
-                className="p-3.5 rounded-2xl bg-[#0B0F19] border border-white/10 hover:border-rose-500/45 flex flex-col items-center gap-2 text-center transition-all"
+                className={`p-3.5 rounded-2xl border hover:border-rose-500/45 flex flex-col items-center gap-2 text-center transition-all ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#0B0F19] border-white/10'}`}
               >
-                <span className="w-10 h-10 rounded-full bg-rose-500/15 text-rose-400 flex items-center justify-center">
+                <span className="w-10 h-10 rounded-full bg-rose-500/15 text-rose-500 flex items-center justify-center">
                   <Radio className="w-5 h-5" />
                 </span>
-                <span className="text-xs font-bold text-white">{copy.tikbook.goLive}</span>
+                <span className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>{copy.tikbook.goLive}</span>
               </button>
             </div>
           </div>
@@ -2637,8 +3062,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
       {/* Search Overlay (Videos & Creators) */}
       {showSearchOverlay && (
-        <div className="absolute inset-0 z-30 bg-[#090C14]/98 backdrop-blur-xl flex flex-col">
-          <div className="p-3 border-b border-white/10 flex items-center gap-2 shrink-0">
+        <div className={`absolute inset-0 z-30 backdrop-blur-xl flex flex-col ${isLight ? 'bg-[#F2F2F7]/98 text-slate-900' : 'bg-[#090C14]/98'}`}>
+          <div className={`p-3 border-b flex items-center gap-2 shrink-0 ${isLight ? 'bg-white border-slate-200' : 'border-white/10'}`}>
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
               <input
@@ -2647,7 +3072,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={copy.tikbook.searchPlaceholder}
-                className="w-full h-10 pr-9 pl-3 rounded-full bg-[#141A26] border border-white/10 text-xs text-white focus:outline-none focus:border-rose-400"
+                className={`w-full h-10 pr-9 pl-3 rounded-full border text-xs focus:outline-none focus:border-rose-400 ${isLight ? 'bg-slate-100 border-slate-200 text-slate-900' : 'bg-[#141A26] border-white/10 text-white'}`}
               />
             </div>
             <button
@@ -2656,7 +3081,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                 setShowSearchOverlay(false);
                 setSearchQuery('');
               }}
-              className="px-2.5 h-10 text-xs font-bold text-slate-300 hover:text-white shrink-0"
+              className={`px-2.5 h-10 text-xs font-bold shrink-0 ${isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-300 hover:text-white'}`}
             >
               {copy.cancel}
             </button>
@@ -2683,7 +3108,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
               return (
                 <>
                   <div className="space-y-2">
-                    <h4 className="text-[11px] font-bold text-slate-400">الحسابات</h4>
+                    <h4 className={`text-[11px] font-bold ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>الحسابات</h4>
                     <div className="space-y-1.5">
                       {matchedProfiles.slice(0, 6).map((prof) => (
                         <button
@@ -2693,7 +3118,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                             setShowSearchOverlay(false);
                             setViewingProfileId(prof.id);
                           }}
-                          className="w-full p-2 rounded-xl bg-[#111827] border border-white/10 flex items-center gap-2.5 text-right"
+                          className={`w-full p-2 rounded-xl border flex items-center gap-2.5 text-right ${isLight ? 'bg-white border-slate-200' : 'bg-[#111827] border-white/10'}`}
                         >
                           <AvatarBadge
                             avatarUrl={prof.avatarUrl}
@@ -2702,11 +3127,11 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                             textClass="text-xs"
                           />
                           <div className="min-w-0 flex-1">
-                            <p className="text-xs font-bold text-white truncate flex items-center gap-1">
+                            <p className={`text-xs font-bold truncate flex items-center gap-1 ${isLight ? 'text-slate-900' : 'text-white'}`}>
                               <span>{prof.displayName}</span>
                               {prof.verified && <BadgeCheck className="w-3.5 h-3.5 text-sky-400" />}
                             </p>
-                            <p className="text-[10px] text-slate-400 font-mono-tabular truncate" dir="ltr">
+                            <p className="text-[10px] text-slate-500 font-mono-tabular truncate" dir="ltr">
                               @{prof.username}
                             </p>
                           </div>
@@ -2716,7 +3141,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   </div>
 
                   <div className="space-y-2">
-                    <h4 className="text-[11px] font-bold text-slate-400">المقاطع</h4>
+                    <h4 className={`text-[11px] font-bold ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>المقاطع</h4>
                     <div className="space-y-1.5">
                       {matchedVideos.slice(0, 10).map((vid) => {
                         const globalIdx = sortedVideos.findIndex((sv) => sv.id === vid.id);
@@ -2741,16 +3166,16 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                                 }
                               }, 50);
                             }}
-                            className="w-full p-2.5 rounded-xl bg-[#111827] border border-white/10 flex items-center gap-2.5 text-right"
+                            className={`w-full p-2.5 rounded-xl border flex items-center gap-2.5 text-right ${isLight ? 'bg-white border-slate-200' : 'bg-[#111827] border-white/10'}`}
                           >
-                            <div className="w-10 h-12 rounded-lg bg-slate-800 flex items-center justify-center text-rose-400 shrink-0">
+                            <div className={`w-10 h-12 rounded-lg flex items-center justify-center text-rose-500 shrink-0 ${isLight ? 'bg-rose-50' : 'bg-slate-800'}`}>
                               <Play className="w-4 h-4" />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <p className="text-xs font-bold text-white line-clamp-1">
+                              <p className={`text-xs font-bold line-clamp-1 ${isLight ? 'text-slate-900' : 'text-white'}`}>
                                 {vid.caption}
                               </p>
-                              <p className="text-[10px] text-slate-400 truncate">
+                              <p className="text-[10px] text-slate-500 truncate">
                                 @{author?.username ?? 'creator'}
                               </p>
                             </div>
@@ -2771,18 +3196,18 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
         <div className="absolute inset-0 z-30 bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-3">
           <form
             onSubmit={handleStartLiveSubmit}
-            className="w-full max-h-[94%] flex flex-col rounded-t-3xl sm:rounded-2xl bg-[#111827] border-t sm:border border-slate-700 shadow-2xl overflow-hidden"
+            className={`w-full max-h-[94%] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border shadow-2xl overflow-hidden ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111827] border-slate-700'}`}
           >
-            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between shrink-0">
+            <div className={`px-4 py-3 border-b flex items-center justify-between shrink-0 ${isLight ? 'border-slate-200' : 'border-slate-800'}`}>
               <div className="flex items-center gap-2">
-                <Radio className="w-4 h-4 text-rose-400" />
-                <span className="text-xs font-extrabold text-white">إعداد البث المباشر (2D Stage)</span>
+                <Radio className="w-4 h-4 text-rose-500" />
+                <span className={`text-xs font-extrabold ${isLight ? 'text-slate-900' : 'text-white'}`}>إعداد البث المباشر (2D Stage)</span>
               </div>
               <button
                 type="button"
                 disabled={startingLive}
                 onClick={() => setShowStartLiveModal(false)}
-                className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-white"
+                className={`w-9 h-9 flex items-center justify-center rounded-xl ${isLight ? 'text-slate-500 hover:text-slate-900' : 'text-slate-400 hover:text-white'}`}
                 aria-label="إغلاق"
               >
                 <X className="w-4 h-4" />
@@ -2791,7 +3216,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
             <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
               {/* Live Stage Preview */}
-              <div className="relative h-32 rounded-2xl overflow-hidden border border-slate-700">
+              <div className={`relative h-32 rounded-2xl overflow-hidden border ${isLight ? 'border-slate-300' : 'border-slate-700'}`}>
                 <Backdrop2DSvg backdropId={liveBackdropInput} />
                 <div className="absolute inset-0 flex items-end justify-center pb-1">
                   <Character2DSvg characterId={liveCharInput} size={82} />
@@ -2799,7 +3224,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                <label className={`block text-[11px] font-semibold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                   عنوان البث المباشر
                 </label>
                 <input
@@ -2809,12 +3234,12 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   value={liveTitleInput}
                   onChange={(e) => setLiveTitleInput(e.target.value)}
                   placeholder="مثال: سوالف ليلية من المدينة..."
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0B0F19] border border-slate-800 text-xs text-white"
+                  className={`w-full min-h-[42px] px-3 py-2 rounded-xl border text-xs ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#0B0F19] border-slate-800 text-white'}`}
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
+                <label className={`block text-[11px] font-semibold mb-1.5 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                   اختر الشخصية (10 شخصيات)
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -2841,7 +3266,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
+                <label className={`block text-[11px] font-semibold mb-1.5 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                   اختر الخلفية (9 خلفيات)
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -2853,13 +3278,13 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                       className={`rounded-xl border overflow-hidden text-center transition-all ${
                         liveBackdropInput === bg.id
                           ? 'border-rose-500 ring-2 ring-rose-500/50'
-                          : 'border-slate-800 opacity-80 hover:opacity-100'
+                          : isLight ? 'border-slate-300 opacity-85 hover:opacity-100' : 'border-slate-800 opacity-80 hover:opacity-100'
                       }`}
                     >
                       <div className="h-10 w-full overflow-hidden">
                         <Backdrop2DSvg backdropId={bg.id} />
                       </div>
-                      <p className="py-1 px-1 text-[9px] font-bold text-white bg-[#0B0F19] truncate">
+                      <p className={`py-1 px-1 text-[9px] font-bold truncate ${isLight ? 'text-slate-800 bg-slate-100' : 'text-white bg-[#0B0F19]'}`}>
                         {bg.name}
                       </p>
                     </button>
@@ -2868,13 +3293,13 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
               </div>
 
               {startLiveErr && (
-                <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/35 text-[11px] text-red-300">
+                <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/35 text-[11px] text-red-500">
                   {startLiveErr}
                 </div>
               )}
             </div>
 
-            <div className="p-3 border-t border-slate-800 bg-[#111827] shrink-0">
+            <div className={`p-3 border-t shrink-0 ${isLight ? 'border-slate-200 bg-white' : 'border-slate-800 bg-[#111827]'}`}>
               <button
                 type="submit"
                 disabled={startingLive}
@@ -2895,19 +3320,19 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
       {/* Confirm Delete Dialog (Mobile-friendly, avoids window.confirm) */}
       {confirmDeleteVideoId && (
         <div className="absolute inset-0 z-40 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-xs rounded-2xl bg-[#111827] border border-slate-700 p-4 space-y-3 shadow-2xl text-center">
-            <div className="w-11 h-11 rounded-full bg-red-500/15 border border-red-500/30 text-red-400 flex items-center justify-center mx-auto">
+          <div className={`w-full max-w-xs rounded-2xl border p-4 space-y-3 shadow-2xl text-center ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111827] border-slate-700'}`}>
+            <div className="w-11 h-11 rounded-full bg-red-500/15 border border-red-500/30 text-red-500 flex items-center justify-center mx-auto">
               <Trash2 className="w-5 h-5" />
             </div>
-            <h3 className="text-sm font-bold text-white">تأكيد حذف الفيديو</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
+            <h3 className={`text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>تأكيد حذف الفيديو</h3>
+            <p className={`text-xs leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
               هل أنت متأكد من حذف هذا المقطع نهائياً من التيك بوك والسحابة؟
             </p>
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setConfirmDeleteVideoId(null)}
-                className="min-h-[42px] rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200"
+                className={`min-h-[42px] rounded-xl text-xs font-bold ${isLight ? 'bg-slate-200 hover:bg-slate-300 text-slate-800' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'}`}
               >
                 إلغاء
               </button>
@@ -2932,18 +3357,18 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
         <div className="absolute inset-0 z-30 bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-3">
           <form
             onSubmit={handlePublishSubmit}
-            className="w-full max-h-[92%] flex flex-col rounded-t-3xl sm:rounded-2xl bg-[#111827] border-t sm:border border-slate-700 shadow-2xl overflow-hidden"
+            className={`w-full max-h-[92%] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border shadow-2xl overflow-hidden ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111827] border-slate-700'}`}
           >
             {/* Mobile drag handle */}
             <div className="sm:hidden pt-2.5 flex justify-center shrink-0">
-              <span className="w-10 h-1 rounded-full bg-slate-700" />
+              <span className={`w-10 h-1 rounded-full ${isLight ? 'bg-slate-300' : 'bg-slate-700'}`} />
             </div>
 
             {/* Sticky Modal Header */}
-            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between shrink-0">
+            <div className={`px-4 py-3 border-b flex items-center justify-between shrink-0 ${isLight ? 'border-slate-200' : 'border-slate-800'}`}>
               <div className="flex items-center gap-2">
-                <Clapperboard className="w-4 h-4 text-pink-400 shrink-0" />
-                <span className="text-xs font-bold text-white">نشر فيديو جديد على التيك بوك</span>
+                <Clapperboard className="w-4 h-4 text-pink-500 shrink-0" />
+                <span className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>نشر فيديو جديد على التيك بوك</span>
               </div>
               <button
                 type="button"
@@ -2952,7 +3377,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   resetPublishModalState();
                   setShowPublishModal(false);
                 }}
-                className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center rounded-xl text-slate-400 hover:text-white disabled:opacity-40"
+                className={`min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center rounded-xl disabled:opacity-40 ${isLight ? 'text-slate-500 hover:text-slate-900' : 'text-slate-400 hover:text-white'}`}
                 aria-label="إغلاق"
               >
                 <X className="w-5 h-5" />
@@ -2962,7 +3387,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             {/* Scrollable Body */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
               {/* Source Mode Switcher */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0B0F19] border border-slate-800">
+              <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border ${isLight ? 'bg-slate-100 border-slate-200' : 'bg-[#0B0F19] border-slate-800'}`}>
                 <button
                   type="button"
                   disabled={preparingVideo || publishingVideo}
@@ -2973,7 +3398,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   className={`min-h-[40px] rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
                     publishMode === 'upload'
                       ? 'bg-pink-600 text-white shadow'
-                      : 'text-slate-400 hover:text-white'
+                      : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   <Upload className="w-3.5 h-3.5" />
@@ -2989,7 +3414,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   className={`min-h-[40px] rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
                     publishMode === 'url'
                       ? 'bg-pink-600 text-white shadow'
-                      : 'text-slate-400 hover:text-white'
+                      : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   <Link2 className="w-3.5 h-3.5" />
@@ -3000,10 +3425,10 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
               {publishMode === 'upload' ? (
                 <div key="publish-mode-upload" className="space-y-2.5">
                   <div className="flex items-center justify-between text-[11px]">
-                    <label className="font-semibold text-slate-300">
+                    <label className={`font-semibold ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                       ملف الفيديو (MP4 / WebM / MOV)
                     </label>
-                    <span className="text-slate-400">حتى 25 ميجابايت</span>
+                    <span className="text-slate-500">حتى 25 ميجابايت</span>
                   </div>
                   <input
                     key="tikbook-video-file-input"
@@ -3017,16 +3442,16 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                     type="button"
                     disabled={preparingVideo || publishingVideo}
                     onClick={() => videoFileRef.current?.click()}
-                    className="w-full min-h-[64px] px-3 py-3 rounded-xl bg-[#0B0F19] border border-dashed border-pink-500/45 hover:border-pink-400 disabled:opacity-60 text-xs font-semibold text-slate-200 flex flex-col items-center justify-center gap-1.5 transition-colors"
+                    className={`w-full min-h-[64px] px-3 py-3 rounded-xl border border-dashed border-pink-500/45 hover:border-pink-400 disabled:opacity-60 text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition-colors ${isLight ? 'bg-pink-50/60 text-slate-800' : 'bg-[#0B0F19] text-slate-200'}`}
                   >
                     {preparingVideo ? (
                       <>
-                        <Loader2 className="w-5 h-5 text-pink-400 animate-spin" />
+                        <Loader2 className="w-5 h-5 text-pink-500 animate-spin" />
                         <span>{uploadProgressStage || 'جاري تجهيز الفيديو...'}</span>
                       </>
                     ) : (
                       <>
-                        <div className="inline-flex items-center gap-2 text-pink-300">
+                        <div className="inline-flex items-center gap-2 text-pink-500">
                           <Video className="w-4 h-4" />
                           <span>
                             {preparedVideo && selectedFileName
@@ -3071,7 +3496,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                 </div>
               ) : (
                 <div key="publish-mode-url" className="space-y-1.5">
-                  <label className="block text-[11px] font-semibold text-slate-300">
+                  <label className={`block text-[11px] font-semibold ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                     رابط الفيديو (MP4 / WebM / YouTube Shorts / Vimeo)
                   </label>
                   <input
@@ -3083,9 +3508,9 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                     onChange={(e) => setVideoUrlInput(e.target.value)}
                     placeholder="https://... (mp4 أو youtube.com/shorts/...)"
                     dir="ltr"
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#0B0F19] border border-slate-800 text-xs text-white text-right"
+                    className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs text-right ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#0B0F19] border-slate-800 text-white'}`}
                   />
-                  <p className="text-[10px] text-slate-400">
+                  <p className="text-[10px] text-slate-500">
                     سيتم التحقق من قابلية تشغيل الرابط مباشرة قبل النشر.
                   </p>
                 </div>
@@ -3093,16 +3518,16 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
               {/* Real Progress Bar (shown during file preparation or cloud publishing) */}
               {(preparingVideo || publishingVideo || uploadProgressPct > 0) && !publishErr && (
-                <div className="p-3 rounded-xl bg-[#0B0F19] border border-slate-800 space-y-1.5">
+                <div className={`p-3 rounded-xl border space-y-1.5 ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#0B0F19] border-slate-800'}`}>
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-slate-300 font-semibold truncate">
+                    <span className={`font-semibold truncate ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                       {uploadProgressStage || 'جاري التنفيذ...'}
                     </span>
-                    <span className="font-mono-tabular font-bold text-pink-400 shrink-0">
+                    <span className="font-mono-tabular font-bold text-pink-500 shrink-0">
                       {uploadProgressPct}%
                     </span>
                   </div>
-                  <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div className={`w-full h-2 rounded-full overflow-hidden ${isLight ? 'bg-slate-200' : 'bg-slate-800'}`}>
                     <div
                       className="h-full bg-gradient-to-l from-pink-500 to-rose-500 transition-[width] duration-200"
                       style={{ width: `${Math.max(4, uploadProgressPct)}%` }}
@@ -3112,7 +3537,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
               )}
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                <label className={`block text-[11px] font-semibold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                   الوصف / التعليق
                 </label>
                 <textarea
@@ -3123,12 +3548,12 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   value={captionInput}
                   onChange={(e) => setCaptionInput(e.target.value)}
                   placeholder="اكتب وصفاً جذاباً للفيديو..."
-                  className="w-full p-3 rounded-xl bg-[#0B0F19] border border-slate-800 text-xs text-white"
+                  className={`w-full p-3 rounded-xl border text-xs ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#0B0F19] border-slate-800 text-white'}`}
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                <label className={`block text-[11px] font-semibold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                   اسم الصوت / الخلفية (اختياري)
                 </label>
                 <input
@@ -3138,27 +3563,27 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   value={audioInput}
                   onChange={(e) => setAudioInput(e.target.value)}
                   placeholder="صوت أصلي..."
-                  className="w-full min-h-[42px] px-3 py-1.5 rounded-xl bg-[#0B0F19] border border-slate-800 text-xs text-white"
+                  className={`w-full min-h-[42px] px-3 py-1.5 rounded-xl border text-xs ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#0B0F19] border-slate-800 text-white'}`}
                 />
               </div>
 
               {publishErr && (
-                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/35 flex items-start gap-2 text-[11px] text-red-300 leading-relaxed">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/35 flex items-start gap-2 text-[11px] text-red-500 leading-relaxed">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-500" />
                   <span>{publishErr}</span>
                 </div>
               )}
 
               {publishSuccessMsg && (
-                <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center gap-2 text-xs font-bold text-emerald-300">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center gap-2 text-xs font-bold text-emerald-500">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
                   <span>{publishSuccessMsg}</span>
                 </div>
               )}
             </div>
 
             {/* Sticky Bottom Submit CTA */}
-            <div className="p-3.5 border-t border-slate-800 bg-[#111827] shrink-0">
+            <div className={`p-3.5 border-t shrink-0 ${isLight ? 'border-slate-200 bg-white' : 'border-slate-800 bg-[#111827]'}`}>
               <button
                 type="submit"
                 disabled={
@@ -3185,19 +3610,19 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
       {/* Share Bottom Sheet */}
       {sharingVideo && (
         <div className="absolute inset-0 z-30 bg-black/75 backdrop-blur-xs flex items-end justify-center">
-          <div className="w-full max-h-[78%] rounded-t-3xl bg-[#111827] border-t border-slate-700 p-4 flex flex-col space-y-3 shadow-2xl">
+          <div className={`w-full max-h-[78%] rounded-t-3xl border-t p-4 flex flex-col space-y-3 shadow-2xl ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111827] border-slate-700'}`}>
             <div className="sm:hidden flex justify-center -mt-1">
-              <span className="w-10 h-1 rounded-full bg-slate-700" />
+              <span className={`w-10 h-1 rounded-full ${isLight ? 'bg-slate-300' : 'bg-slate-700'}`} />
             </div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Share2 className="w-4 h-4 text-pink-400" />
-                <h3 className="text-xs font-bold text-white">مشاركة الفيديو</h3>
+                <Share2 className="w-4 h-4 text-pink-500" />
+                <h3 className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>مشاركة الفيديو</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setSharingVideo(null)}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white"
+                className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl ${isLight ? 'text-slate-500 hover:text-slate-900' : 'text-slate-400 hover:text-white'}`}
                 aria-label="إغلاق"
               >
                 <X className="w-4 h-4" />
@@ -3215,19 +3640,19 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                 const ok = await copyTextToClipboard(sharePayload);
                 onNotify(ok ? 'success' : 'error', ok ? 'تم نسخ رابط الفيديو.' : 'تعذر النسخ.');
               }}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0B0F19] border border-slate-800 hover:border-slate-700 flex items-center justify-between text-xs font-bold text-slate-200"
+              className={`w-full min-h-[44px] px-3.5 py-2 rounded-xl border flex items-center justify-between text-xs font-bold ${isLight ? 'bg-slate-50 border-slate-200 hover:border-slate-300 text-slate-800' : 'bg-[#0B0F19] border-slate-800 hover:border-slate-700 text-slate-200'}`}
             >
               <span>نسخ رابط / مرجع الفيديو</span>
-              <Copy className="w-4 h-4 text-sky-400" />
+              <Copy className="w-4 h-4 text-sky-500" />
             </button>
 
-            <div className="pt-1 border-t border-slate-800 flex-1 flex flex-col min-h-0 space-y-2">
-              <p className="text-[11px] font-bold text-slate-300">
+            <div className={`pt-1 border-t flex-1 flex flex-col min-h-0 space-y-2 ${isLight ? 'border-slate-200' : 'border-slate-800'}`}>
+              <p className={`text-[11px] font-bold ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                 أو أرسله مباشرة عبر المحادثات لمواطن:
               </p>
 
               {!citizen ? (
-                <p className="text-[11px] text-slate-400 py-4 text-center">
+                <p className="text-[11px] text-slate-500 py-4 text-center">
                   المشاركة المباشرة في المحادثات متاحة لحسابات المواطنين.
                 </p>
               ) : (
@@ -3239,11 +3664,11 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                       value={shareSearch}
                       onChange={(e) => setShareSearch(e.target.value)}
                       placeholder="ابحث عن مواطن لإرسال الفيديو له..."
-                      className="w-full min-h-[40px] pr-8 pl-3 py-1.5 rounded-xl bg-[#0B0F19] border border-slate-800 text-xs text-white"
+                      className={`w-full min-h-[40px] pr-8 pl-3 py-1.5 rounded-xl border text-xs ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#0B0F19] border-slate-800 text-white'}`}
                     />
                   </div>
 
-                  <div className="flex-1 overflow-y-auto divide-y divide-slate-800/70 max-h-48">
+                  <div className={`flex-1 overflow-y-auto divide-y max-h-48 ${isLight ? 'divide-slate-200' : 'divide-slate-800/70'}`}>
                     {shareDirectory.length === 0 ? (
                       <p className="text-[11px] text-slate-500 py-4 text-center">
                         لا يوجد مواطنون مطابقون.
@@ -3264,10 +3689,10 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                                 textClass="text-[10px]"
                               />
                               <div className="min-w-0">
-                                <p className="text-xs font-bold text-white truncate">
+                                <p className={`text-xs font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                                   {getCitizenFullName(c)}
                                 </p>
-                                <p className="text-[10px] font-mono-tabular text-slate-400">
+                                <p className="text-[10px] font-mono-tabular text-slate-500">
                                   #{c.nationalId}
                                 </p>
                               </div>
@@ -3310,24 +3735,24 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             onClick={() => setCommentingVideoId(null)}
           >
             <div
-              className="w-full h-[74%] rounded-t-3xl bg-[#111827] border-t border-slate-700 flex flex-col shadow-2xl overflow-hidden"
+              className={`w-full h-[74%] rounded-t-3xl border-t flex flex-col shadow-2xl overflow-hidden ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111827] border-slate-700'}`}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="sm:hidden pt-2.5 flex justify-center shrink-0">
-                <span className="w-10 h-1 rounded-full bg-slate-700" />
+                <span className={`w-10 h-1 rounded-full ${isLight ? 'bg-slate-300' : 'bg-slate-700'}`} />
               </div>
 
-              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between shrink-0">
+              <div className={`px-4 py-3 border-b flex items-center justify-between shrink-0 ${isLight ? 'border-slate-200' : 'border-slate-800'}`}>
                 <div className="flex items-center gap-2">
-                  <MessageCircle className="w-4 h-4 text-rose-400" />
-                  <h3 className="text-xs font-bold text-white">
+                  <MessageCircle className="w-4 h-4 text-rose-500" />
+                  <h3 className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                     التعليقات ({activeComments.length})
                   </h3>
                 </div>
                 <button
                   type="button"
                   onClick={() => setCommentingVideoId(null)}
-                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white"
+                  className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl ${isLight ? 'text-slate-500 hover:text-slate-900' : 'text-slate-400 hover:text-white'}`}
                   aria-label="إغلاق"
                 >
                   <X className="w-4 h-4" />
@@ -3337,8 +3762,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
               <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
                 {activeComments.length === 0 ? (
                   <div className="py-12 text-center space-y-1.5">
-                    <MessageCircle className="w-8 h-8 text-slate-600 mx-auto" />
-                    <p className="text-xs font-semibold text-slate-400">لا توجد تعليقات بعد</p>
+                    <MessageCircle className="w-8 h-8 text-slate-400 mx-auto" />
+                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>لا توجد تعليقات بعد</p>
                     <p className="text-[11px] text-slate-500">كن أول من يعلق على هذا المقطع!</p>
                   </div>
                 ) : (
@@ -3361,7 +3786,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                     return (
                       <div
                         key={c.id}
-                        className="p-2.5 rounded-xl bg-[#0B0F19] border border-slate-800/80 flex items-start justify-between gap-2.5"
+                        className={`p-2.5 rounded-xl border flex items-start justify-between gap-2.5 ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#0B0F19] border-slate-800/80'}`}
                       >
                         <div className="flex items-start gap-2.5 min-w-0 flex-1">
                           <button
@@ -3384,7 +3809,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex items-center gap-1 flex-wrap">
-                              <span className="text-[11px] font-bold text-white truncate">
+                              <span className={`text-[11px] font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                                 {displayName}
                               </span>
                               {isVerified && (
@@ -3394,7 +3819,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                                 · {formatRelativeTimeAr(c.createdAt)}
                               </span>
                             </div>
-                            <p className="text-xs text-slate-200 leading-relaxed break-words">
+                            <p className={`text-xs leading-relaxed break-words ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
                               {c.content}
                             </p>
                           </div>
@@ -3406,13 +3831,13 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                             onClick={() => onToggleCommentLike(c.id, actingCommentUserId)}
                             className={`flex flex-col items-center gap-0.5 p-1 rounded-lg transition-colors ${
                               isCommentLiked
-                                ? 'text-rose-400'
-                                : 'text-slate-500 hover:text-rose-400'
+                                ? 'text-rose-500'
+                                : 'text-slate-500 hover:text-rose-500'
                             }`}
                             aria-label="إعجاب بالتعليق"
                           >
                             <Heart
-                              className={`w-3.5 h-3.5 ${isCommentLiked ? 'fill-rose-400' : ''}`}
+                              className={`w-3.5 h-3.5 ${isCommentLiked ? 'fill-rose-500' : ''}`}
                             />
                             {likesOnComment.length > 0 && (
                               <span className="text-[9px] font-mono-tabular">
@@ -3425,7 +3850,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                             <button
                               type="button"
                               onClick={() => onDeleteComment(c.id)}
-                              className="p-1 rounded-md text-slate-500 hover:text-red-400"
+                              className="p-1 rounded-md text-slate-500 hover:text-red-500"
                               title="حذف التعليق"
                               aria-label="حذف التعليق"
                             >
@@ -3439,7 +3864,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                 )}
               </div>
 
-              <div className="p-3 border-t border-slate-800 bg-[#111827] shrink-0">
+              <div className={`p-3 border-t shrink-0 ${isLight ? 'border-slate-200 bg-white' : 'border-slate-800 bg-[#111827]'}`}>
                 {myProfile || isAdminSession ? (
                   <form
                     onSubmit={(e) => {
@@ -3459,7 +3884,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                       value={videoCommentText}
                       onChange={(e) => setVideoCommentText(e.target.value)}
                       placeholder="أضف تعليقاً..."
-                      className="flex-1 min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0B0F19] border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
+                      className={`flex-1 min-h-[40px] px-3.5 py-2 rounded-xl border text-xs placeholder:text-slate-500 focus:outline-none focus:border-rose-500 ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#0B0F19] border-slate-800 text-white'}`}
                     />
                     <button
                       type="submit"
@@ -3477,7 +3902,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                       setCommentingVideoId(null);
                       setEditingProfile(true);
                     }}
-                    className="w-full min-h-[42px] rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-xs font-bold text-rose-200"
+                    className="w-full min-h-[42px] rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-xs font-bold text-rose-500"
                   >
                     أنشئ قناتك في التيك بوك لتتمكن من التعليق
                   </button>

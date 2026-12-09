@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -73,23 +73,27 @@ export const PhoneStoreApp: React.FC<PhoneStoreAppProps> = ({
   const [installingId, setInstallingId] = useState<InstallableAppId | null>(null);
   const [progress, setProgress] = useState(0);
   const [selectedApp, setSelectedApp] = useState<StoreAppItem | null>(null);
+  const onInstallAppRef = useRef(onInstallApp);
+  onInstallAppRef.current = onInstallApp;
 
   useEffect(() => {
     if (!installingId) return;
+    const targetId = installingId;
+    let current = 20;
+    setProgress(current);
     const interval = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          const finishedId = installingId;
-          setInstallingId(null);
-          onInstallApp(finishedId);
-          return 100;
-        }
-        return prev + 25;
-      });
+      current += 25;
+      if (current >= 100) {
+        clearInterval(interval);
+        setProgress(100);
+        setInstallingId(null);
+        onInstallAppRef.current(targetId);
+      } else {
+        setProgress(current);
+      }
     }, 120);
     return () => clearInterval(interval);
-  }, [installingId, onInstallApp]);
+  }, [installingId]);
 
   const catalog: StoreAppItem[] = useMemo(
     () => [
@@ -338,6 +342,31 @@ export const PhoneStoreApp: React.FC<PhoneStoreAppProps> = ({
         featured: true,
       },
       {
+        id: 'notes',
+        installableId: 'notes',
+        phoneAppId: 'notes',
+        name: copy.appNames.notes,
+        developer: language === 'en' ? 'Apple City Productivity' : 'تطبيقات المدينة الذكية',
+        category: 'services',
+        categoryLabel: language === 'en' ? 'Productivity' : 'إنتاجية',
+        tagline:
+          language === 'en'
+            ? 'Notes, pinned memos & interactive task checklists'
+            : 'تدوين الملاحظات وقوائم المهام التفاعلية',
+        description:
+          language === 'en'
+            ? 'Write personal memos, color-code and pin important notes, and track interactive daily checklists synced to your cloud account.'
+            : 'دوّن ملاحظاتك الشخصية، رتّبها بالألوان وثبّت المهم منها في الأعلى، مع قوائم مهام تفاعلية محفوظة سحابياً في حسابك.',
+        highlights: [
+          language === 'en' ? 'Interactive task checklists & progress tracking' : 'قوائم مهام تفاعلية مع عداد الإنجاز',
+          language === 'en' ? 'Pin notes, color tags & cloud sync' : 'تثبيت الملاحظات وتصنيفها بالألوان ومزامنتها سحابياً',
+        ],
+        rating: '4.9',
+        reviewsLabel: '1.6K',
+        size: '18 MB',
+        featured: true,
+      },
+      {
         id: 'maps',
         phoneAppId: 'maps',
         name: copy.appNames.maps,
@@ -441,11 +470,11 @@ export const PhoneStoreApp: React.FC<PhoneStoreAppProps> = ({
         category: 'services',
         categoryLabel: language === 'en' ? 'System' : 'خدمات',
         tagline:
-          language === 'en' ? 'PIN, Dark/Light theme, Language & Wallpaper' : 'الرمز، المظهر، اللغة، والخلفيات',
+          language === 'en' ? 'PIN, Dark Theme, Language & Wallpaper' : 'الرمز، المظهر الداكن، اللغة، والخلفيات',
         description:
           language === 'en'
-            ? 'Customize Lock PIN, Dark/Light appearance, Arabic/English language, avatar, and wallpaper.'
-            : 'تخصيص رمز قفل الشاشة، الوضع الفاتح/الداكن، لغة الهاتف، الصورة الشخصية والخلفيات.',
+            ? 'Customize Lock PIN, Arabic/English language, avatar, sounds, and wallpaper.'
+            : 'تخصيص رمز قفل الشاشة، المظهر الداكن، لغة الهاتف، الأصوات، الصورة الشخصية والخلفيات.',
         highlights: [language === 'en' ? 'Synced across sessions' : 'مزامنة سحابية فورية'],
         rating: '4.9',
         reviewsLabel: '1.1K',

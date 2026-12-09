@@ -17,6 +17,7 @@ import {
   Shield,
   ShieldCheck,
   Skull,
+  Terminal,
   Trash2,
   UserPlus,
   Users,
@@ -122,9 +123,9 @@ type GangTab = 'chat' | 'announcements' | 'map' | 'darkweb' | 'manage' | 'financ
 const EMOJI_OPTIONS = ['🔥', '💀', '👍', '👁️', '💰'] as const;
 
 const CATEGORY_BADGES: Record<DarkWebCategory, string> = {
-  تهديد: 'bg-red-950/70 text-red-300 border-red-500/40',
-  صفقة: 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40',
-  رسالة: 'bg-purple-950/70 text-purple-300 border-purple-500/40',
+  تهديد: 'bg-rose-950/75 text-rose-300 border-rose-500/45',
+  صفقة: 'bg-emerald-950/75 text-emerald-300 border-emerald-500/45',
+  رسالة: 'bg-cyan-950/75 text-cyan-300 border-cyan-500/45',
 };
 
 const PERM_LABELS: { key: keyof GangRankPermissions; label: string }[] = [
@@ -141,19 +142,26 @@ const PRIORITY_META: Record<
 > = {
   normal: {
     label: 'عادي',
-    badgeClass: 'bg-slate-800 border-slate-600 text-slate-200',
-    buttonClass: 'bg-slate-700 border-slate-500 text-white',
+    badgeClass: 'bg-[#091810] border-emerald-500/35 text-emerald-200',
+    buttonClass: 'bg-emerald-700 border-emerald-400 text-white',
   },
   important: {
     label: 'هام',
-    badgeClass: 'bg-amber-500/20 border-amber-500/45 text-amber-300',
+    badgeClass: 'bg-amber-500/20 border-amber-500/50 text-amber-300',
     buttonClass: 'bg-amber-600 border-amber-400 text-white',
   },
   urgent: {
     label: 'عاجل',
-    badgeClass: 'bg-red-600/25 border-red-500/60 text-red-200',
-    buttonClass: 'bg-red-600 border-red-400 text-white',
+    badgeClass: 'bg-rose-600/25 border-rose-500/65 text-rose-200',
+    buttonClass: 'bg-rose-600 border-rose-400 text-white',
   },
+};
+
+const CYBER_MATRIX_BG: React.CSSProperties = {
+  backgroundColor: '#030805',
+  backgroundImage:
+    'linear-gradient(rgba(16, 185, 129, 0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(16, 185, 129, 0.045) 1px, transparent 1px), repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0px, rgba(0, 0, 0, 0.22) 1px, transparent 1px, transparent 3px)',
+  backgroundSize: '24px 24px, 24px 24px, 100% 4px',
 };
 
 export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
@@ -325,7 +333,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
     }
     if (isSupervisorSession) {
       return {
-        manageMembersAndRanks: true, // read-only supervision view handled in UI
+        manageMembersAndRanks: true,
         publishAnnouncements: true,
         sendEmergencyAlerts: true,
         postDarkWeb: false,
@@ -482,7 +490,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
       const list: { id: GangTab; label: string; icon: React.ReactNode; badge?: number }[] = [
         {
           id: 'chat',
-          label: 'الشات الخاص',
+          label: 'الشات المشفر',
           icon: <MessageSquare className="w-4 h-4" />,
           badge: activeMessages.length,
         },
@@ -613,27 +621,36 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
 
     if (showSupervisorPortal && mySupervisorRecord) {
       return (
-        <div className="flex-1 flex flex-col bg-[#06080F] text-white min-h-0 overflow-hidden" dir="rtl">
+        <div
+          className="flex-1 flex flex-col text-emerald-50 min-h-0 overflow-hidden"
+          style={CYBER_MATRIX_BG}
+          dir="rtl"
+        >
           {/* Supervisor Top Bar */}
-          <div className="px-4 sm:px-6 py-3 bg-[#0B0F19] border-b border-amber-500/35 flex items-center justify-between gap-3 shrink-0">
+          <div className="px-4 sm:px-6 py-3 bg-[#050D08]/95 border-b border-amber-500/40 flex items-center justify-between gap-3 shrink-0 backdrop-blur-md">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={onBack}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-bold text-slate-300 hover:text-white shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#08150E] border border-emerald-500/35 text-xs font-bold text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-100 shrink-0 transition-colors"
               >
                 <ArrowRight className="w-4 h-4" />
                 <span className="hidden sm:inline">العودة للهاتف</span>
               </button>
-              <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-400/50 flex items-center justify-center shrink-0 shadow-[0_0_12px_rgba(245,158,11,0.25)]">
                 <ShieldCheck className="w-5 h-5 text-amber-400" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm sm:text-base font-black text-white truncate">
-                  قسم مسؤول العصابات
-                </p>
-                <p className="text-[11px] text-amber-300 truncate">
-                  {mySupervisorRecord.citizenName} (#{mySupervisorRecord.nationalId}) •{' '}
+                <div className="flex items-center gap-2">
+                  <p className="text-sm sm:text-base font-black text-emerald-50 truncate">
+                    قسم مسؤول العصابات
+                  </p>
+                  <span className="hidden md:inline font-mono text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300">
+                    [OVERSEER_TERMINAL]
+                  </span>
+                </div>
+                <p className="text-[11px] font-mono text-amber-300/95 truncate">
+                  {mySupervisorRecord.citizenName} (#{mySupervisorRecord.nationalId}) //{' '}
                   {assignedGangsForSupervisor.length} عصابة تابعة
                 </p>
               </div>
@@ -642,7 +659,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
             <button
               type="button"
               onClick={() => setPortalMode('member')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-950/60 hover:bg-purple-900/60 border border-purple-500/40 text-[11px] font-bold text-purple-200 shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#091810] hover:bg-emerald-500/20 border border-emerald-500/45 text-[11px] font-bold text-emerald-300 shrink-0 transition-colors"
             >
               <KeyRound className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">دخول بالرمز السري</span>
@@ -650,14 +667,14 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
           </div>
 
           {/* Sub Navigation */}
-          <div className="px-3 sm:px-6 py-2.5 bg-[#0A0E17] border-b border-slate-800 flex items-center gap-2 overflow-x-auto shrink-0">
+          <div className="px-3 sm:px-6 py-2.5 bg-[#040B07]/95 border-b border-emerald-500/25 flex items-center gap-2 overflow-x-auto shrink-0">
             <button
               type="button"
               onClick={() => setSupSectionTab('gangs')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
                 supSectionTab === 'gangs'
-                  ? 'bg-amber-600 text-white'
-                  : 'bg-[#111827] text-slate-400 hover:text-white'
+                  ? 'bg-amber-600/90 border-amber-400 text-white shadow-[0_0_12px_rgba(245,158,11,0.3)]'
+                  : 'bg-[#08150E] border-emerald-500/25 text-emerald-300/75 hover:text-emerald-100'
               }`}
             >
               <Skull className="w-4 h-4" />
@@ -666,10 +683,10 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
             <button
               type="button"
               onClick={() => setSupSectionTab('broadcast')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
                 supSectionTab === 'broadcast'
-                  ? 'bg-amber-600 text-white'
-                  : 'bg-[#111827] text-slate-400 hover:text-white'
+                  ? 'bg-amber-600/90 border-amber-400 text-white shadow-[0_0_12px_rgba(245,158,11,0.3)]'
+                  : 'bg-[#08150E] border-emerald-500/25 text-emerald-300/75 hover:text-emerald-100'
               }`}
             >
               <Megaphone className="w-4 h-4" />
@@ -678,10 +695,10 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
             <button
               type="button"
               onClick={() => setSupSectionTab('history')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
                 supSectionTab === 'history'
-                  ? 'bg-amber-600 text-white'
-                  : 'bg-[#111827] text-slate-400 hover:text-white'
+                  ? 'bg-amber-600/90 border-amber-400 text-white shadow-[0_0_12px_rgba(245,158,11,0.3)]'
+                  : 'bg-[#08150E] border-emerald-500/25 text-emerald-300/75 hover:text-emerald-100'
               }`}
             >
               <Bell className="w-4 h-4" />
@@ -692,7 +709,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
           <div className="flex-1 overflow-y-auto p-4 sm:p-6">
             <div className="max-w-5xl mx-auto space-y-5">
               {authError && (
-                <div className="p-3.5 rounded-xl bg-red-950/50 border border-red-500/40 text-xs text-red-300">
+                <div className="p-3.5 rounded-lg bg-rose-950/60 border border-rose-500/45 text-xs text-rose-200 font-semibold">
                   {authError}
                 </div>
               )}
@@ -702,10 +719,10 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                 <div className="space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-base font-black text-white">
+                      <h2 className="text-base font-black text-emerald-50">
                         العصابات المصرح لك بالإشراف عليها
                       </h2>
-                      <p className="text-xs text-slate-400 mt-0.5">
+                      <p className="text-xs text-emerald-300/70 mt-0.5">
                         يظهر هنا فقط العصابات المحددة لك من المسؤول العام ولا يمكنك الوصول لغيرها.
                       </p>
                     </div>
@@ -713,7 +730,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                       <button
                         type="button"
                         onClick={() => setSupSectionTab('broadcast')}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs font-extrabold text-white shrink-0"
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 border border-amber-400 text-xs font-extrabold text-white shrink-0"
                       >
                         <Megaphone className="w-4 h-4" />
                         <span>إرسال تعميم جماعي</span>
@@ -722,12 +739,12 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                   </div>
 
                   {assignedGangsForSupervisor.length === 0 ? (
-                    <div className="p-10 rounded-2xl bg-[#0B0F19] border border-slate-800 text-center space-y-2">
-                      <ShieldCheck className="w-10 h-10 text-amber-400/60 mx-auto" />
-                      <p className="text-sm font-bold text-slate-200">
+                    <div className="p-10 rounded-xl bg-[#06110B] border border-emerald-500/25 text-center space-y-2">
+                      <ShieldCheck className="w-10 h-10 text-amber-400/70 mx-auto" />
+                      <p className="text-sm font-bold text-emerald-100">
                         لا توجد عصابات مضافة في قائمتك حالياً
                       </p>
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-emerald-300/65">
                         اطلب من المسؤول العام ربط العصابات المخصصة لك عبر لوحة التحكم.
                       </p>
                     </div>
@@ -740,12 +757,12 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                         return (
                           <div
                             key={gang.id}
-                            className="p-4 rounded-2xl bg-[#0B0F19] border flex flex-col justify-between gap-4 shadow-lg"
-                            style={{ borderColor: `${gang.color}55` }}
+                            className="p-4 rounded-xl bg-[#06110B] border flex flex-col justify-between gap-4 shadow-[0_0_24px_rgba(16,185,129,0.08)]"
+                            style={{ borderColor: `${gang.color}70` }}
                           >
                             <div className="flex items-center gap-3 min-w-0">
                               <div
-                                className="w-12 h-12 rounded-2xl border bg-black flex items-center justify-center overflow-hidden shrink-0"
+                                className="w-12 h-12 rounded-xl border bg-black flex items-center justify-center overflow-hidden shrink-0"
                                 style={{ borderColor: gang.color }}
                               >
                                 {gang.logoUrl ? (
@@ -759,10 +776,10 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                                 )}
                               </div>
                               <div className="min-w-0">
-                                <h3 className="text-sm font-black text-white truncate">
+                                <h3 className="text-sm font-black text-emerald-50 truncate">
                                   {gang.name}
                                 </h3>
-                                <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
+                                <div className="flex items-center gap-2 text-[11px] font-mono text-emerald-300/75 mt-0.5">
                                   <span>{membersCount} عضو</span>
                                   <span>•</span>
                                   <span>{annCount} تعميم</span>
@@ -776,7 +793,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                               type="button"
                               onClick={() => handleSupervisorEnterGang(gang.id)}
                               style={{ backgroundColor: gang.color }}
-                              className="w-full min-h-[40px] rounded-xl text-xs font-extrabold text-white flex items-center justify-center gap-2 shadow hover:opacity-90 transition-opacity"
+                              className="w-full min-h-[40px] rounded-lg text-xs font-extrabold text-white flex items-center justify-center gap-2 shadow hover:opacity-90 transition-opacity"
                             >
                               <ShieldCheck className="w-4 h-4" />
                               <span>دخول العصابة للإشراف</span>
@@ -793,15 +810,15 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
               {supSectionTab === 'broadcast' && (
                 <form
                   onSubmit={handleSendMassBroadcast}
-                  className="p-5 rounded-2xl bg-[#0B0F19] border border-amber-500/35 space-y-4 max-w-3xl mx-auto"
+                  className="p-5 rounded-xl bg-[#06110B] border border-amber-500/40 space-y-4 max-w-3xl mx-auto shadow-[0_0_30px_rgba(245,158,11,0.08)]"
                 >
-                  <div className="flex items-center gap-2.5 pb-3 border-b border-slate-800">
+                  <div className="flex items-center gap-2.5 pb-3 border-b border-emerald-500/20">
                     <Megaphone className="w-5 h-5 text-amber-400" />
                     <div>
-                      <h2 className="text-sm sm:text-base font-black text-white">
+                      <h2 className="text-sm sm:text-base font-black text-emerald-50">
                         إرسال تعميم جماعي للعصابات
                       </h2>
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-[11px] text-emerald-300/70">
                         يظهر التعميم مباشرة في تبويب "التعميمات" داخل كل عصابة محددة بتوقيع مسؤول العصابات.
                       </p>
                     </div>
@@ -809,17 +826,17 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
 
                   {/* Scope Selector */}
                   <div className="space-y-2.5">
-                    <label className="block text-xs font-bold text-slate-300">
+                    <label className="block text-xs font-bold text-emerald-200">
                       نطاق الإرسال
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <button
                         type="button"
                         onClick={() => setBcTargetMode('all_assigned')}
-                        className={`p-3 rounded-xl border text-right text-xs font-bold transition-colors ${
+                        className={`p-3 rounded-lg border text-right text-xs font-bold transition-colors ${
                           bcTargetMode === 'all_assigned'
-                            ? 'bg-amber-600/20 border-amber-500 text-white'
-                            : 'bg-[#111827] border-slate-800 text-slate-400'
+                            ? 'bg-amber-600/20 border-amber-400 text-white'
+                            : 'bg-[#08160E] border-emerald-500/25 text-emerald-300/75'
                         }`}
                       >
                         جميع العصابات التابعة لي ({assignedGangsForSupervisor.length})
@@ -827,10 +844,10 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                       <button
                         type="button"
                         onClick={() => setBcTargetMode('selected')}
-                        className={`p-3 rounded-xl border text-right text-xs font-bold transition-colors ${
+                        className={`p-3 rounded-lg border text-right text-xs font-bold transition-colors ${
                           bcTargetMode === 'selected'
-                            ? 'bg-amber-600/20 border-amber-500 text-white'
-                            : 'bg-[#111827] border-slate-800 text-slate-400'
+                            ? 'bg-amber-600/20 border-amber-400 text-white'
+                            : 'bg-[#08160E] border-emerald-500/25 text-emerald-300/75'
                         }`}
                       >
                         تحديد عصابات معينة من قائمتي
@@ -852,10 +869,10 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                                     : [...prev, gang.id]
                                 )
                               }
-                              className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs font-bold ${
+                              className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 text-xs font-bold ${
                                 checked
-                                  ? 'bg-amber-500/15 border-amber-500 text-white'
-                                  : 'bg-[#111827] border-slate-800 text-slate-400'
+                                  ? 'bg-amber-500/15 border-amber-400 text-white'
+                                  : 'bg-[#08160E] border-emerald-500/25 text-emerald-300/75'
                               }`}
                             >
                               <span className="flex items-center gap-2 truncate">
@@ -865,8 +882,8 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                                 />
                                 <span className="truncate">{gang.name}</span>
                               </span>
-                              <span className="text-[11px] font-bold">
-                                {checked ? '✓ محدد' : 'اختر'}
+                              <span className="text-[11px] font-mono font-bold">
+                                {checked ? '[✓]' : '[ ]'}
                               </span>
                             </button>
                           );
@@ -878,7 +895,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                   {/* Priority + Optional Title */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                      <label className="block text-xs font-bold text-emerald-200 mb-1.5">
                         عنوان التعميم (اختياري)
                       </label>
                       <input
@@ -887,11 +904,11 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                         value={bcTitle}
                         onChange={(e) => setBcTitle(e.target.value)}
                         placeholder="مثال: تنبيه تنظيمي عام..."
-                        className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#111827] border border-slate-700 text-xs text-white"
+                        className="w-full min-h-[42px] px-3.5 rounded-lg bg-[#030A06] border border-emerald-500/35 text-xs text-emerald-50 focus:outline-none focus:border-amber-400"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                      <label className="block text-xs font-bold text-emerald-200 mb-1.5">
                         مستوى الأهمية
                       </label>
                       <div className="grid grid-cols-3 gap-1.5">
@@ -901,10 +918,10 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                               key={pr}
                               type="button"
                               onClick={() => setBcPriority(pr)}
-                              className={`min-h-[42px] rounded-xl border text-xs font-extrabold transition-colors ${
+                              className={`min-h-[42px] rounded-lg border text-xs font-extrabold transition-colors ${
                                 bcPriority === pr
                                   ? PRIORITY_META[pr].buttonClass
-                                  : 'bg-[#111827] border-slate-800 text-slate-400 hover:text-white'
+                                  : 'bg-[#08160E] border-emerald-500/25 text-emerald-300/75 hover:text-white'
                               }`}
                             >
                               {PRIORITY_META[pr].label}
@@ -917,7 +934,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
 
                   {/* Message Body */}
                   <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                    <label className="block text-xs font-bold text-emerald-200 mb-1.5">
                       نص التعميم الجماعي
                     </label>
                     <textarea
@@ -927,16 +944,16 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                       value={bcContent}
                       onChange={(e) => setBcContent(e.target.value)}
                       placeholder="اكتب التوجيه أو التعميم المراد بثه إلى العصابات المحددة..."
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#111827] border border-slate-700 text-xs sm:text-sm text-white resize-none focus:outline-none focus:border-amber-500"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-[#030A06] border border-emerald-500/35 text-xs sm:text-sm text-emerald-50 resize-none focus:outline-none focus:border-amber-400"
                     />
                   </div>
 
                   {bcFeedback && (
                     <div
-                      className={`p-3 rounded-xl border text-xs font-semibold ${
+                      className={`p-3 rounded-lg border text-xs font-semibold ${
                         bcFeedback.type === 'success'
-                          ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
-                          : 'bg-red-950/50 border-red-500/40 text-red-300'
+                          ? 'bg-emerald-950/60 border-emerald-500/45 text-emerald-300'
+                          : 'bg-rose-950/60 border-rose-500/45 text-rose-300'
                       }`}
                     >
                       {bcFeedback.text}
@@ -946,7 +963,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                   <button
                     type="submit"
                     disabled={bcSending || assignedGangsForSupervisor.length === 0}
-                    className="w-full min-h-[44px] rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-45 text-xs sm:text-sm font-extrabold text-white flex items-center justify-center gap-2"
+                    className="w-full min-h-[44px] rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-45 text-xs sm:text-sm font-extrabold text-white flex items-center justify-center gap-2"
                   >
                     <Send className="w-4 h-4" />
                     <span>{bcSending ? 'جارٍ الإرسال...' : 'بث التعميم الجماعي الآن'}</span>
@@ -958,9 +975,9 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
               {supSectionTab === 'history' && (
                 <div className="space-y-3 max-w-4xl mx-auto">
                   {myBroadcastHistory.length === 0 ? (
-                    <div className="p-10 rounded-2xl bg-[#0B0F19] border border-slate-800 text-center space-y-2">
-                      <Bell className="w-10 h-10 text-slate-700 mx-auto" />
-                      <p className="text-xs text-slate-400">
+                    <div className="p-10 rounded-xl bg-[#06110B] border border-emerald-500/25 text-center space-y-2">
+                      <Bell className="w-10 h-10 text-emerald-500/35 mx-auto" />
+                      <p className="text-xs text-emerald-300/70">
                         لم ترسل أي تعميمات جماعية بعد.
                       </p>
                     </div>
@@ -970,32 +987,32 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                       return (
                         <div
                           key={log.id}
-                          className="p-4 rounded-2xl bg-[#0B0F19] border border-slate-800 space-y-2"
+                          className="p-4 rounded-xl bg-[#06110B] border border-emerald-500/30 space-y-2"
                         >
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span
-                                className={`px-2 py-0.5 rounded-md border text-[10px] font-extrabold ${pr.badgeClass}`}
+                                className={`px-2 py-0.5 rounded border text-[10px] font-extrabold ${pr.badgeClass}`}
                               >
                                 {pr.label}
                               </span>
-                              <h4 className="text-sm font-extrabold text-white">
+                              <h4 className="text-sm font-extrabold text-emerald-50">
                                 {log.title || 'تعميم مسؤول العصابات'}
                               </h4>
                             </div>
-                            <span className="text-[11px] font-mono-tabular text-slate-500">
+                            <span className="text-[11px] font-mono text-emerald-400/70">
                               {formatDateTime(log.createdAt)}
                             </span>
                           </div>
-                          <p className="text-xs sm:text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">
+                          <p className="text-xs sm:text-sm text-emerald-100/90 leading-relaxed whitespace-pre-wrap">
                             {log.content}
                           </p>
                           <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                            <span className="text-[11px] text-slate-400">الجهات المستهدفة:</span>
+                            <span className="text-[11px] text-emerald-300/70">الجهات المستهدفة:</span>
                             {log.targetGangNames.map((gName, idx) => (
                               <span
                                 key={`${log.id}-tg-${idx}`}
-                                className="px-2 py-0.5 rounded-md bg-[#111827] border border-slate-800 text-[11px] text-amber-200"
+                                className="px-2 py-0.5 rounded bg-[#091810] border border-emerald-500/30 text-[11px] text-amber-300 font-bold"
                               >
                                 {gName}
                               </span>
@@ -1014,20 +1031,24 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
     }
 
     return (
-      <div className="flex-1 flex flex-col bg-[#06080F] text-white min-h-0" dir="rtl">
-        <div className="px-4 sm:px-6 py-3.5 bg-[#0B0F19] border-b border-purple-900/40 flex items-center justify-between shrink-0">
+      <div
+        className="flex-1 flex flex-col text-emerald-50 min-h-0"
+        style={CYBER_MATRIX_BG}
+        dir="rtl"
+      >
+        <div className="px-4 sm:px-6 py-3.5 bg-[#050D08]/95 border-b border-emerald-500/35 flex items-center justify-between shrink-0 backdrop-blur-md">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-bold text-slate-300 hover:text-white"
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#08150E] border border-emerald-500/35 text-xs font-bold text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-100 transition-colors"
           >
             <ArrowRight className="w-4 h-4" />
             <span>العودة للهاتف</span>
           </button>
-          <span className="text-xs sm:text-sm font-extrabold text-purple-300 tracking-wide">
-            DARKNET // GANG TABLET OS
+          <span className="text-xs sm:text-sm font-mono font-extrabold text-emerald-400 tracking-wider">
+            [SYS://DARKNET_TERMINAL]
           </span>
-          <Skull className="w-5 h-5 text-purple-400" />
+          <Terminal className="w-5 h-5 text-emerald-400" />
         </div>
 
         <div className="flex-1 overflow-y-auto p-6 flex flex-col items-center justify-center gap-4">
@@ -1035,7 +1056,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
             <button
               type="button"
               onClick={() => setPortalMode('supervisor')}
-              className="w-full max-w-md px-4 py-3 rounded-2xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/50 flex items-center justify-between gap-2 text-xs font-extrabold text-amber-200"
+              className="w-full max-w-md px-4 py-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 flex items-center justify-between gap-2 text-xs font-extrabold text-amber-200 transition-colors"
             >
               <span className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-amber-400" />
@@ -1046,31 +1067,36 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
           )}
 
           {isAdminSession && gangs.length === 0 ? (
-            <div className="w-full max-w-md p-6 rounded-2xl bg-[#111827] border border-slate-800 text-center space-y-3">
-              <Skull className="w-12 h-12 text-purple-400 mx-auto" />
-              <p className="text-base font-bold text-white">لا توجد عصابات منشأة بعد</p>
-              <p className="text-xs text-slate-400">
+            <div className="w-full max-w-md p-6 rounded-xl bg-[#06110B] border border-emerald-500/35 text-center space-y-3 shadow-[0_0_32px_rgba(16,185,129,0.12)]">
+              <Skull className="w-12 h-12 text-emerald-400 mx-auto" />
+              <p className="text-base font-bold text-emerald-50">لا توجد عصابات منشأة بعد</p>
+              <p className="text-xs text-emerald-300/70">
                 انتقل إلى لوحة الأدمن &gt; إدارة العصابات والخريطة لإنشاء أول عصابة.
               </p>
             </div>
           ) : (
             <form
               onSubmit={handleGangLogin}
-              className="w-full max-w-md rounded-3xl bg-[#0B0F19] border border-purple-500/30 p-6 sm:p-8 space-y-5 shadow-2xl"
+              className="w-full max-w-md rounded-2xl bg-[#06110B]/95 border border-emerald-500/45 p-6 sm:p-8 space-y-5 shadow-[0_0_40px_rgba(16,185,129,0.14)]"
             >
+              <div className="flex items-center justify-between text-[10px] font-mono text-emerald-400/80 border-b border-emerald-500/25 pb-2.5">
+                <span>[DARKNET_AUTH_NODE]</span>
+                <span>ENC: AES-256 // OK</span>
+              </div>
+
               <div className="text-center space-y-2.5">
-                <div className="w-16 h-16 rounded-2xl bg-purple-950/60 border border-purple-500/40 flex items-center justify-center mx-auto">
-                  <Skull className="w-8 h-8 text-purple-400" />
+                <div className="w-16 h-16 rounded-xl bg-emerald-950/70 border border-emerald-400/50 flex items-center justify-center mx-auto shadow-[0_0_20px_rgba(16,185,129,0.25)]">
+                  <Terminal className="w-8 h-8 text-emerald-400" />
                 </div>
-                <h2 className="text-lg font-black text-white">تابلت العصابات المشفر</h2>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <h2 className="text-lg font-black text-emerald-50">تابلت العصابات المشفر</h2>
+                <p className="text-xs text-emerald-200/70 leading-relaxed">
                   أدخل رقمك الوطني والرمز السري الخاص بعصابتك للوصول إلى الشبكة السرية في وضع التابلت.
                 </p>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  الرقم الوطني
+                <label className="block text-xs font-bold text-emerald-300 mb-1.5">
+                  &gt; الرقم الوطني
                 </label>
                 <input
                   type="text"
@@ -1080,16 +1106,16 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                   value={currentCitizen?.nationalId ?? authNationalId}
                   onChange={(e) => setAuthNationalId(e.target.value.replace(/\D/g, ''))}
                   placeholder="123456"
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#111827] border border-slate-700 text-sm font-mono-tabular text-white text-right disabled:opacity-75"
+                  className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#030A06] border border-emerald-500/40 text-sm font-mono text-emerald-200 text-right disabled:opacity-75 focus:outline-none focus:border-emerald-400"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  الرمز السري للعصابة (Secret Code)
+                <label className="block text-xs font-bold text-emerald-300 mb-1.5">
+                  &gt; الرمز السري للعصابة (SECRET_KEY)
                 </label>
                 <div className="relative">
-                  <KeyRound className="w-4 h-4 text-purple-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                  <KeyRound className="w-4 h-4 text-emerald-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="password"
                     required
@@ -1097,20 +1123,20 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                     value={authSecretCode}
                     onChange={(e) => setAuthSecretCode(e.target.value)}
                     placeholder="GN-XX-0000"
-                    className="w-full min-h-[44px] pr-10 pl-3.5 rounded-xl bg-[#111827] border border-slate-700 text-sm font-mono-tabular text-amber-300 text-right focus:outline-none focus:border-purple-500"
+                    className="w-full min-h-[44px] pr-10 pl-3.5 rounded-lg bg-[#030A06] border border-emerald-500/40 text-sm font-mono text-amber-300 text-right focus:outline-none focus:border-emerald-400"
                   />
                 </div>
               </div>
 
               {authError && (
-                <p className="text-xs text-red-400 bg-red-950/50 border border-red-500/30 rounded-xl px-3.5 py-2.5">
-                  {authError}
+                <p className="text-xs text-rose-300 bg-rose-950/60 border border-rose-500/45 rounded-lg px-3.5 py-2.5 font-semibold">
+                  [ERR] {authError}
                 </p>
               )}
 
               <button
                 type="submit"
-                className="w-full min-h-[46px] rounded-xl bg-purple-600 hover:bg-purple-500 text-sm font-extrabold text-white shadow-lg shadow-purple-950/60"
+                className="w-full min-h-[46px] rounded-lg bg-emerald-600 hover:bg-emerald-500 border border-emerald-400 text-sm font-extrabold text-white shadow-[0_0_24px_rgba(16,185,129,0.3)] transition-all"
               >
                 فك التشفير والدخول للتابلت
               </button>
@@ -1129,11 +1155,15 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
   const gangTurfCount = turfZones.filter((z) => z.gangId === activeGang.id).length;
 
   return (
-    <div className="flex-1 flex flex-col bg-[#06080F] text-white min-h-0 overflow-hidden" dir="rtl">
-      {/* Tablet Top Bar */}
+    <div
+      className="flex-1 flex flex-col text-emerald-50 min-h-0 overflow-hidden"
+      style={CYBER_MATRIX_BG}
+      dir="rtl"
+    >
+      {/* Cyber Terminal Top Bar */}
       <div
-        className="px-4 sm:px-6 py-3 bg-[#0B0F19] border-b flex items-center justify-between gap-3 shrink-0"
-        style={{ borderBottomColor: `${activeGang.color}55` }}
+        className="px-4 sm:px-6 py-3 bg-[#050D08]/95 border-b flex items-center justify-between gap-3 shrink-0 backdrop-blur-md"
+        style={{ borderBottomColor: `${activeGang.color}70` }}
       >
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -1147,7 +1177,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                   }
                 : onBack
             }
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-bold text-slate-300 hover:text-white shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#08150E] border border-emerald-500/35 text-xs font-bold text-emerald-300 hover:bg-emerald-500/15 hover:text-white shrink-0 transition-colors"
             title={isSupervisorSession ? 'العودة لقسم مسؤول العصابات' : 'العودة للهاتف'}
           >
             <ArrowRight className="w-4 h-4" />
@@ -1157,7 +1187,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
           </button>
 
           <div
-            className="w-10 h-10 rounded-xl border bg-black flex items-center justify-center overflow-hidden shrink-0"
+            className="w-10 h-10 rounded-lg border bg-black flex items-center justify-center overflow-hidden shrink-0"
             style={{ borderColor: activeGang.color }}
           >
             {activeGang.logoUrl ? (
@@ -1168,35 +1198,40 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
           </div>
 
           <div className="min-w-0">
-            {isAdminSession && gangs.length > 1 ? (
-              <select
-                value={activeGang.id}
-                onChange={(e) => setAuthedGangId(e.target.value)}
-                className="bg-transparent text-sm sm:text-base font-black text-white focus:outline-none truncate max-w-[220px]"
-              >
-                {gangs.map((g) => (
-                  <option key={g.id} value={g.id} className="bg-[#111827] text-white">
-                    {g.name}
-                  </option>
-                ))}
-              </select>
-            ) : isSupervisorSession && assignedGangsForSupervisor.length > 1 ? (
-              <select
-                value={activeGang.id}
-                onChange={(e) => setAuthedGangId(e.target.value)}
-                className="bg-transparent text-sm sm:text-base font-black text-white focus:outline-none truncate max-w-[220px]"
-              >
-                {assignedGangsForSupervisor.map((g) => (
-                  <option key={g.id} value={g.id} className="bg-[#111827] text-white">
-                    {g.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <p className="text-sm sm:text-base font-black text-white truncate">
-                {activeGang.name}
-              </p>
-            )}
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="hidden sm:inline font-mono text-[10px] text-emerald-400 shrink-0">
+                &gt; NODE:
+              </span>
+              {isAdminSession && gangs.length > 1 ? (
+                <select
+                  value={activeGang.id}
+                  onChange={(e) => setAuthedGangId(e.target.value)}
+                  className="bg-transparent text-sm sm:text-base font-black text-emerald-50 focus:outline-none truncate max-w-[220px]"
+                >
+                  {gangs.map((g) => (
+                    <option key={g.id} value={g.id} className="bg-[#06110B] text-emerald-50">
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              ) : isSupervisorSession && assignedGangsForSupervisor.length > 1 ? (
+                <select
+                  value={activeGang.id}
+                  onChange={(e) => setAuthedGangId(e.target.value)}
+                  className="bg-transparent text-sm sm:text-base font-black text-emerald-50 focus:outline-none truncate max-w-[220px]"
+                >
+                  {assignedGangsForSupervisor.map((g) => (
+                    <option key={g.id} value={g.id} className="bg-[#06110B] text-emerald-50">
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="text-sm sm:text-base font-black text-emerald-50 truncate">
+                  {activeGang.name}
+                </p>
+              )}
+            </div>
             <div className="flex items-center gap-2 text-[11px]">
               <span
                 className="font-bold truncate"
@@ -1205,8 +1240,8 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                 {rankLabel}
               </span>
               {currentCitizen && (
-                <span className="text-slate-400 hidden sm:inline">
-                  • {getCitizenFullName(currentCitizen)}
+                <span className="text-emerald-300/70 hidden sm:inline font-mono">
+                  // {getCitizenFullName(currentCitizen)}
                 </span>
               )}
             </div>
@@ -1215,13 +1250,13 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
 
         <div className="flex items-center gap-2 shrink-0">
           {isSupervisorSession ? (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-[10px] font-bold text-amber-300">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-400/45 text-[10px] font-mono font-bold text-amber-300">
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>وضع الإشراف</span>
             </span>
           ) : (
-            <span className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-950/50 border border-purple-500/30 text-[10px] font-bold text-purple-300">
-              DARKNET TABLET
+            <span className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/35 text-[10px] font-mono font-bold text-emerald-300">
+              [SYS://GANG_NET // ENCRYPTED]
             </span>
           )}
           {!isAdminSession && (
@@ -1234,7 +1269,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                   setPortalMode('supervisor');
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-bold text-slate-300 hover:text-red-300"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#08150E] border border-emerald-500/30 text-xs font-bold text-emerald-300 hover:border-rose-500/50 hover:text-rose-300 transition-colors"
               title={isSupervisorSession ? 'الخروج من العصابة' : 'قفل التابلت'}
             >
               <LogOut className="w-4 h-4" />
@@ -1247,7 +1282,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
       </div>
 
       {/* Mobile Compact Navigation Bar */}
-      <div className="flex md:hidden px-2.5 py-2 bg-[#0A0E17] border-b border-slate-800/80 items-center gap-1.5 overflow-x-auto shrink-0">
+      <div className="flex md:hidden px-2.5 py-2 bg-[#040B07]/95 border-b border-emerald-500/25 items-center gap-1.5 overflow-x-auto shrink-0">
         {availableTabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -1255,9 +1290,18 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              style={isActive ? { backgroundColor: activeGang.color } : undefined}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
-                isActive ? 'text-white shadow' : 'text-slate-400 hover:text-white bg-[#111827]'
+              style={
+                isActive
+                  ? {
+                      backgroundColor: `${activeGang.color}28`,
+                      borderColor: activeGang.color,
+                    }
+                  : undefined
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+                isActive
+                  ? 'text-white shadow'
+                  : 'border-emerald-500/25 text-emerald-300/75 hover:text-emerald-100 bg-[#07130C]'
               }`}
             >
               {tab.icon}
@@ -1267,13 +1311,13 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
         })}
       </div>
 
-      {/* Tablet Split Workspace: Persistent Sidebar + Spacious Content */}
+      {/* Tablet Split Workspace: Persistent Cyber Sidebar + Spacious Terminal Content */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Desktop / Tablet Sidebar */}
-        <aside className="hidden md:flex md:w-64 lg:w-72 shrink-0 flex-col justify-between bg-[#090D16] border-l border-slate-800/90 p-3.5 overflow-y-auto">
+        <aside className="hidden md:flex md:w-64 lg:w-72 shrink-0 flex-col justify-between bg-[#050D08]/95 border-l border-emerald-500/30 p-3.5 overflow-y-auto">
           <div className="space-y-1.5">
-            <p className="px-2.5 pb-1 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">
-              أقسام التابلت
+            <p className="px-2.5 pb-1 text-[10px] font-mono font-extrabold text-emerald-400/75 uppercase tracking-wider">
+              &gt; DIR // أقسام التابلت
             </p>
             {availableTabs.map((tab) => {
               const isActive = activeTab === tab.id;
@@ -1286,14 +1330,14 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                     isActive
                       ? {
                           backgroundColor: `${activeGang.color}24`,
-                          borderColor: `${activeGang.color}88`,
+                          borderColor: activeGang.color,
                         }
                       : undefined
                   }
-                  className={`w-full px-3.5 py-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition-colors ${
+                  className={`w-full px-3.5 py-3 rounded-lg border text-xs font-bold flex items-center justify-between gap-2 transition-colors ${
                     isActive
-                      ? 'text-white shadow-sm'
-                      : 'bg-transparent border-transparent text-slate-400 hover:bg-[#111827] hover:text-white'
+                      ? 'text-white shadow-[0_0_16px_rgba(16,185,129,0.12)]'
+                      : 'bg-transparent border-transparent text-emerald-200/70 hover:bg-[#091810] hover:border-emerald-500/30 hover:text-emerald-50'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
@@ -1306,7 +1350,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                     <span className="truncate">{tab.label}</span>
                   </span>
                   {typeof tab.badge === 'number' && tab.badge > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-black/40 text-[10px] font-mono-tabular text-slate-300 shrink-0">
+                    <span className="px-2 py-0.5 rounded bg-[#030905] border border-emerald-500/30 text-[10px] font-mono text-emerald-300 shrink-0">
                       {tab.badge}
                     </span>
                   )}
@@ -1315,24 +1359,27 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
             })}
           </div>
 
-          <div className="mt-4 pt-3.5 border-t border-slate-800 space-y-2.5">
-            <div className="p-3 rounded-xl bg-[#0F1522] border border-slate-800 space-y-2 text-[11px]">
-              <div className="flex items-center justify-between text-slate-400">
+          <div className="mt-4 pt-3.5 border-t border-emerald-500/25 space-y-2.5">
+            <div className="p-3 rounded-lg bg-[#06110B] border border-emerald-500/30 space-y-2 text-[11px]">
+              <p className="font-mono text-[10px] text-emerald-400/75 border-b border-emerald-500/20 pb-1">
+                [TELEMETRY // LOCAL_NODE]
+              </p>
+              <div className="flex items-center justify-between text-emerald-200/75">
                 <span>الأعضاء المسجلون</span>
-                <span className="font-mono-tabular font-extrabold text-white">
+                <span className="font-mono font-extrabold text-emerald-100">
                   {activeGangMembersList.length}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-slate-400">
+              <div className="flex items-center justify-between text-emerald-200/75">
                 <span>مناطق نفوذ العصابة</span>
-                <span className="font-mono-tabular font-extrabold text-white">
+                <span className="font-mono font-extrabold text-emerald-100">
                   {gangTurfCount}
                 </span>
               </div>
               {linkedEntityAccount && perms.viewFinance && (
-                <div className="flex items-center justify-between text-slate-400 pt-1 border-t border-slate-800">
+                <div className="flex items-center justify-between text-emerald-200/75 pt-1 border-t border-emerald-500/20">
                   <span>رصيد الخزينة</span>
-                  <span className="font-mono-tabular font-extrabold text-emerald-400">
+                  <span className="font-mono font-extrabold text-emerald-400">
                     {formatCurrency(linkedEntityAccount.balance)}
                   </span>
                 </div>
@@ -1342,15 +1389,19 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
         </aside>
 
         {/* Main Workspace Area */}
-        <main className="flex-1 min-w-0 min-h-0 overflow-y-auto p-3.5 sm:p-5 lg:p-6 bg-[#06080F]">
+        <main className="flex-1 min-w-0 min-h-0 overflow-y-auto p-3.5 sm:p-5 lg:p-6">
           {/* 1. GANG CHAT */}
           {activeTab === 'chat' && (
-            <div className="h-full min-h-[420px] max-w-4xl mx-auto flex flex-col justify-between gap-3 rounded-2xl bg-[#0B0F19] border border-slate-800/80 p-3.5 sm:p-5">
+            <div className="h-full min-h-[420px] max-w-4xl mx-auto flex flex-col justify-between gap-3 rounded-xl bg-[#06110B]/95 border border-emerald-500/35 p-3.5 sm:p-5 shadow-[0_0_28px_rgba(16,185,129,0.07)]">
+              <div className="flex items-center justify-between text-[10px] font-mono text-emerald-400/80 pb-2 border-b border-emerald-500/20 shrink-0">
+                <span>[CHANNEL://GANG_COMMS_ENCRYPTED]</span>
+                <span>MSGS: {activeMessages.length}</span>
+              </div>
               <div className="flex-1 space-y-3 overflow-y-auto pr-1">
                 {activeMessages.length === 0 ? (
                   <div className="py-20 text-center space-y-2.5">
-                    <MessageSquare className="w-10 h-10 text-slate-700 mx-auto" />
-                    <p className="text-sm text-slate-400 font-semibold">
+                    <MessageSquare className="w-10 h-10 text-emerald-500/30 mx-auto" />
+                    <p className="text-sm text-emerald-300/70 font-semibold">
                       لا توجد رسائل مشفرة بعد. ابدأ المحادثة مع أعضاء العصابة!
                     </p>
                   </div>
@@ -1362,7 +1413,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                         key={msg.id}
                         className={`flex items-start gap-2.5 ${isMine ? 'flex-row-reverse' : ''}`}
                       >
-                        <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center overflow-hidden shrink-0 text-xs font-bold">
+                        <div className="w-8 h-8 rounded-lg bg-[#0A1C12] border border-emerald-500/35 flex items-center justify-center overflow-hidden shrink-0 text-xs font-bold text-emerald-200">
                           {msg.senderAvatarUrl ? (
                             <img
                               src={msg.senderAvatarUrl}
@@ -1374,40 +1425,40 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                           )}
                         </div>
                         <div
-                          className={`max-w-[78%] sm:max-w-[68%] rounded-2xl px-3.5 py-2.5 border ${
+                          className={`max-w-[78%] sm:max-w-[68%] rounded-xl px-3.5 py-2.5 border ${
                             isMine
-                              ? 'bg-slate-900/90 border-slate-700'
-                              : 'bg-[#0F1623] border-slate-800'
+                              ? 'bg-[#0B2216] border-emerald-400/45'
+                              : 'bg-[#07150E] border-emerald-500/25'
                           }`}
                         >
                           <div className="flex items-center gap-2 mb-1 flex-wrap">
-                            <span className="text-xs font-extrabold text-white">
+                            <span className="text-xs font-extrabold text-emerald-50">
                               {msg.senderName}
                             </span>
                             <span
                               className="px-1.5 py-0.5 rounded text-[10px] font-bold"
                               style={{
-                                backgroundColor: `${activeGang.color}25`,
+                                backgroundColor: `${activeGang.color}28`,
                                 color: activeGang.color,
                               }}
                             >
                               {msg.rankName}
                             </span>
-                            <span className="text-[10px] text-slate-500 font-mono-tabular">
+                            <span className="text-[10px] text-emerald-400/65 font-mono">
                               {formatTimeOnly(msg.createdAt)}
                             </span>
                             {(isMine || (!isSupervisorSession && perms.manageMembersAndRanks)) && (
                               <button
                                 type="button"
                                 onClick={() => onDeleteGangMessage(msg.id)}
-                                className="text-slate-500 hover:text-red-400 mr-auto"
+                                className="text-emerald-400/60 hover:text-rose-400 mr-auto"
                                 title="حذف"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             )}
                           </div>
-                          <p className="text-xs sm:text-sm text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
+                          <p className="text-xs sm:text-sm text-emerald-100 leading-relaxed whitespace-pre-wrap break-words">
                             {msg.text}
                           </p>
                         </div>
@@ -1426,21 +1477,21 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                   setChatText('');
                   await onSendGangMessage(activeGang.id, txt, rankLabel);
                 }}
-                className="flex items-center gap-2.5 pt-3 border-t border-slate-800 shrink-0"
+                className="flex items-center gap-2.5 pt-3 border-t border-emerald-500/25 shrink-0"
               >
                 <input
                   type="text"
                   maxLength={1000}
                   value={chatText}
                   onChange={(e) => setChatText(e.target.value)}
-                  placeholder="اكتب رسالة مشفرة للعصابة..."
-                  className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#111827] border border-slate-700 text-xs sm:text-sm text-white focus:outline-none focus:border-purple-500"
+                  placeholder="> اكتب رسالة مشفرة للعصابة..."
+                  className="flex-1 min-h-[44px] px-4 rounded-lg bg-[#030A06] border border-emerald-500/40 text-xs sm:text-sm text-emerald-50 placeholder:text-emerald-400/45 focus:outline-none focus:border-emerald-400"
                 />
                 <button
                   type="submit"
                   disabled={!chatText.trim()}
                   style={{ backgroundColor: activeGang.color }}
-                  className="w-11 h-11 rounded-xl flex items-center justify-center text-white disabled:opacity-40 shrink-0"
+                  className="w-11 h-11 rounded-lg flex items-center justify-center text-white disabled:opacity-40 shrink-0 shadow"
                 >
                   <Send className="w-4 h-4" />
                 </button>
@@ -1479,9 +1530,9 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                       setAnnContent('');
                       setAnnUrgent(false);
                     }}
-                    className="p-4 rounded-2xl bg-[#0B0F19] border border-slate-800 space-y-3 sticky top-0"
+                    className="p-4 rounded-xl bg-[#06110B] border border-emerald-500/35 space-y-3 sticky top-0"
                   >
-                    <p className="text-sm font-bold text-white flex items-center gap-2">
+                    <p className="text-sm font-bold text-emerald-50 flex items-center gap-2">
                       <Megaphone className="w-4 h-4 text-amber-400" />
                       <span>نشر تعميم / تنبيه جديد</span>
                     </p>
@@ -1492,7 +1543,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                       value={annTitle}
                       onChange={(e) => setAnnTitle(e.target.value)}
                       placeholder="عنوان التعميم..."
-                      className="w-full min-h-[40px] px-3 rounded-xl bg-[#111827] border border-slate-700 text-xs text-white"
+                      className="w-full min-h-[40px] px-3 rounded-lg bg-[#030A06] border border-emerald-500/35 text-xs text-emerald-50 focus:outline-none focus:border-emerald-400"
                     />
                     <textarea
                       rows={4}
@@ -1501,16 +1552,16 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                       value={annContent}
                       onChange={(e) => setAnnContent(e.target.value)}
                       placeholder="تفاصيل التعميم أو التوجيه..."
-                      className="w-full px-3 py-2.5 rounded-xl bg-[#111827] border border-slate-700 text-xs text-white resize-none"
+                      className="w-full px-3 py-2.5 rounded-lg bg-[#030A06] border border-emerald-500/35 text-xs text-emerald-50 resize-none focus:outline-none focus:border-emerald-400"
                     />
                     <div className="flex items-center justify-between gap-2">
                       {perms.sendEmergencyAlerts ? (
-                        <label className="inline-flex items-center gap-1.5 text-xs font-bold text-red-300 cursor-pointer">
+                        <label className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-300 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={annUrgent}
                             onChange={(e) => setAnnUrgent(e.target.checked)}
-                            className="accent-red-500"
+                            className="accent-rose-500"
                           />
                           <AlertTriangle className="w-3.5 h-3.5" />
                           <span>تنبيه طوارئ عاجل</span>
@@ -1521,7 +1572,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                       <button
                         type="submit"
                         style={{ backgroundColor: activeGang.color }}
-                        className="px-4 py-2 rounded-xl text-xs font-extrabold text-white"
+                        className="px-4 py-2 rounded-lg text-xs font-extrabold text-white"
                       >
                         نشر الآن
                       </button>
@@ -1532,9 +1583,9 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
 
               <div className={perms.publishAnnouncements ? 'lg:col-span-7 space-y-3' : 'space-y-3'}>
                 {activeAnnouncements.length === 0 ? (
-                  <div className="py-16 rounded-2xl bg-[#0B0F19] border border-slate-800 text-center space-y-2">
-                    <Bell className="w-10 h-10 text-slate-700 mx-auto" />
-                    <p className="text-xs text-slate-500">لا توجد تعميمات حالية في العصابة.</p>
+                  <div className="py-16 rounded-xl bg-[#06110B] border border-emerald-500/25 text-center space-y-2">
+                    <Bell className="w-10 h-10 text-emerald-500/30 mx-auto" />
+                    <p className="text-xs text-emerald-300/70">لا توجد تعميمات حالية في العصابة.</p>
                   </div>
                 ) : (
                   activeAnnouncements.map((ann) => {
@@ -1549,18 +1600,18 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                     return (
                       <div
                         key={ann.id}
-                        className={`p-4 rounded-2xl border space-y-2 ${
+                        className={`p-4 rounded-xl border space-y-2 ${
                           ann.isUrgent || effectivePriority === 'urgent'
-                            ? 'bg-red-950/35 border-red-500/60'
+                            ? 'bg-rose-950/40 border-rose-500/65'
                             : ann.isSupervisorBroadcast
-                              ? 'bg-amber-950/15 border-amber-500/45'
-                              : 'bg-[#0B0F19] border-slate-800'
+                              ? 'bg-amber-950/20 border-amber-500/50'
+                              : 'bg-[#06110B] border-emerald-500/30'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2 flex-wrap">
                             {ann.isSupervisorBroadcast && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/45 text-amber-300 text-[10px] font-extrabold">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/45 text-amber-300 text-[10px] font-extrabold">
                                 <ShieldCheck className="w-3 h-3" />
                                 تعميم مسؤول العصابات
                               </span>
@@ -1569,7 +1620,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                               <span
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-extrabold ${
                                   effectivePriority === 'urgent' || ann.isUrgent
-                                    ? 'bg-red-600 border-red-400 text-white animate-pulse'
+                                    ? 'bg-rose-600 border-rose-400 text-white animate-pulse'
                                     : priorityMeta.badgeClass
                                 }`}
                               >
@@ -1581,22 +1632,22 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                                   : priorityMeta.label}
                               </span>
                             )}
-                            <h4 className="text-sm font-extrabold text-white">{ann.title}</h4>
+                            <h4 className="text-sm font-extrabold text-emerald-50">{ann.title}</h4>
                           </div>
                           {canDeleteAnn && (
                             <button
                               type="button"
                               onClick={() => onDeleteAnnouncement(ann.id)}
-                              className="text-slate-500 hover:text-red-400"
+                              className="text-emerald-400/60 hover:text-rose-400"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
                           )}
                         </div>
-                        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">
+                        <p className="text-xs sm:text-sm text-emerald-100/90 leading-relaxed whitespace-pre-wrap">
                           {ann.content}
                         </p>
-                        <p className="text-[11px] text-slate-400">
+                        <p className="text-[11px] font-mono text-emerald-300/70">
                           {ann.isSupervisorBroadcast ? (
                             <>
                               صادر عن <span className="text-amber-300 font-bold">مسؤول العصابات</span>:{' '}
@@ -1620,7 +1671,11 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
 
           {/* 3. INTERACTIVE TURF MAP */}
           {activeTab === 'map' && (
-            <div className="max-w-6xl mx-auto">
+            <div className="max-w-6xl mx-auto rounded-xl bg-[#06110B] border border-emerald-500/35 p-3 sm:p-4 space-y-2.5 shadow-[0_0_28px_rgba(16,185,129,0.08)]">
+              <div className="flex items-center justify-between text-[10px] font-mono text-emerald-400/80 border-b border-emerald-500/20 pb-2">
+                <span>[GEO_TURF_GRID // LIVE]</span>
+                <span>ZONES: {visibleMapZones.length}</span>
+              </div>
               <TurfMapCanvas
                 gangs={visibleMapGangs}
                 turfZones={visibleMapZones}
@@ -1641,10 +1696,10 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                     key={cat}
                     type="button"
                     onClick={() => setDwFilter(cat)}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border whitespace-nowrap ${
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap transition-colors ${
                       dwFilter === cat
-                        ? 'bg-purple-600 border-purple-500 text-white'
-                        : 'bg-[#0B0F19] border-slate-800 text-slate-400 hover:text-white'
+                        ? 'bg-emerald-600 border-emerald-400 text-white shadow-[0_0_12px_rgba(16,185,129,0.3)]'
+                        : 'bg-[#06110B] border-emerald-500/30 text-emerald-300/75 hover:text-emerald-100'
                     }`}
                   >
                     {cat === 'all' ? 'الكل' : cat}
@@ -1667,8 +1722,11 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                       });
                       setDwContent('');
                     }}
-                    className="lg:col-span-5 p-4 rounded-2xl bg-[#0B0F19] border border-purple-500/30 space-y-3 lg:sticky lg:top-0"
+                    className="lg:col-span-5 p-4 rounded-xl bg-[#06110B] border border-emerald-500/40 space-y-3 lg:sticky lg:top-0 shadow-[0_0_24px_rgba(16,185,129,0.08)]"
                   >
+                    <p className="text-[10px] font-mono text-emerald-400/80">
+                      [DARKWEB_UPLINK // BROADCAST]
+                    </p>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-1">
                         {(['تهديد', 'صفقة', 'رسالة'] as DarkWebCategory[]).map((c) => (
@@ -1676,10 +1734,10 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                             key={c}
                             type="button"
                             onClick={() => setDwCategory(c)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                            className={`px-2.5 py-1 rounded text-[11px] font-bold border ${
                               dwCategory === c
                                 ? CATEGORY_BADGES[c]
-                                : 'bg-[#111827] border-slate-800 text-slate-400'
+                                : 'bg-[#030A06] border-emerald-500/25 text-emerald-300/70'
                             }`}
                           >
                             {c}
@@ -1687,14 +1745,14 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                         ))}
                       </div>
 
-                      <div className="flex items-center gap-1 bg-[#111827] border border-slate-800 rounded-lg p-0.5">
+                      <div className="flex items-center gap-1 bg-[#030A06] border border-emerald-500/30 rounded-lg p-0.5">
                         <button
                           type="button"
                           onClick={() => setDwIdentity('gang')}
                           className={`px-2.5 py-1 rounded text-[11px] font-bold ${
                             dwIdentity === 'gang'
-                              ? 'bg-purple-600 text-white'
-                              : 'text-slate-400'
+                              ? 'bg-emerald-600 text-white'
+                              : 'text-emerald-300/70'
                           }`}
                         >
                           باسم العصابة
@@ -1704,8 +1762,8 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                           onClick={() => setDwIdentity('anonymous')}
                           className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-bold ${
                             dwIdentity === 'anonymous'
-                              ? 'bg-slate-700 text-white'
-                              : 'text-slate-400'
+                              ? 'bg-emerald-950 border border-emerald-500/40 text-emerald-200'
+                              : 'text-emerald-300/70'
                           }`}
                         >
                           <EyeOff className="w-3 h-3" />
@@ -1720,15 +1778,15 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                       maxLength={1000}
                       value={dwContent}
                       onChange={(e) => setDwContent(e.target.value)}
-                      placeholder="أرسل رسالة مشفرة عبر شبكة الدارك ويب..."
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#111827] border border-slate-700 text-xs sm:text-sm text-white resize-none focus:outline-none focus:border-purple-500"
+                      placeholder="&gt; أرسل رسالة مشفرة عبر شبكة الدارك ويب..."
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-[#030A06] border border-emerald-500/35 text-xs sm:text-sm text-emerald-50 resize-none focus:outline-none focus:border-emerald-400"
                     />
 
                     <div className="flex justify-end">
                       <button
                         type="submit"
                         disabled={!dwContent.trim()}
-                        className="w-full sm:w-auto px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-xs font-extrabold text-white"
+                        className="w-full sm:w-auto px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-extrabold text-white"
                       >
                         بث في الدارك ويب
                       </button>
@@ -1739,9 +1797,9 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                 {/* DarkWeb Posts Feed */}
                 <div className={perms.postDarkWeb ? 'lg:col-span-7 space-y-3' : 'lg:col-span-12 space-y-3'}>
                   {filteredDarkWebPosts.length === 0 ? (
-                    <div className="py-16 rounded-2xl bg-[#0B0F19] border border-slate-800 text-center space-y-2">
-                      <Globe className="w-10 h-10 text-slate-700 mx-auto" />
-                      <p className="text-xs text-slate-500">لا توجد منشورات في الدارك ويب حالياً.</p>
+                    <div className="py-16 rounded-xl bg-[#06110B] border border-emerald-500/25 text-center space-y-2">
+                      <Globe className="w-10 h-10 text-emerald-500/30 mx-auto" />
+                      <p className="text-xs text-emerald-300/70">لا توجد منشورات في الدارك ويب حالياً.</p>
                     </div>
                   ) : (
                     filteredDarkWebPosts.map((post) => {
@@ -1757,18 +1815,18 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                       return (
                         <div
                           key={post.id}
-                          className="p-4 rounded-2xl bg-[#0B0F19] border border-slate-800 space-y-3"
+                          className="p-4 rounded-xl bg-[#06110B] border border-emerald-500/30 space-y-3"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2.5 min-w-0">
                               <div
-                                className="w-9 h-9 rounded-xl border bg-black flex items-center justify-center overflow-hidden shrink-0"
+                                className="w-9 h-9 rounded-lg border bg-black flex items-center justify-center overflow-hidden shrink-0"
                                 style={{
-                                  borderColor: isAnon ? '#475569' : post.authorGangColor,
+                                  borderColor: isAnon ? '#34d399' : post.authorGangColor,
                                 }}
                               >
                                 {isAnon ? (
-                                  <EyeOff className="w-4 h-4 text-slate-400" />
+                                  <EyeOff className="w-4 h-4 text-emerald-400" />
                                 ) : post.authorGangLogoUrl ? (
                                   <img
                                     src={post.authorGangLogoUrl}
@@ -1785,11 +1843,11 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                               <div className="min-w-0">
                                 <p
                                   className="text-xs sm:text-sm font-extrabold truncate"
-                                  style={{ color: isAnon ? '#cbd5e1' : post.authorGangColor }}
+                                  style={{ color: isAnon ? '#a7f3d0' : post.authorGangColor }}
                                 >
                                   {isAnon ? 'مجهول — شبكة الظلام' : post.authorGangName}
                                 </p>
-                                <p className="text-[10px] text-slate-500 font-mono-tabular">
+                                <p className="text-[10px] text-emerald-400/65 font-mono">
                                   {formatTimeOnly(post.createdAt)}
                                 </p>
                               </div>
@@ -1797,7 +1855,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
 
                             <div className="flex items-center gap-1.5 shrink-0">
                               <span
-                                className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${CATEGORY_BADGES[post.category]}`}
+                                className={`px-2 py-0.5 rounded border text-[10px] font-bold ${CATEGORY_BADGES[post.category]}`}
                               >
                                 {post.category}
                               </span>
@@ -1805,7 +1863,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => onDeleteDarkWebPost(post.id)}
-                                  className="p-1 text-slate-500 hover:text-red-400"
+                                  className="p-1 text-emerald-400/60 hover:text-rose-400"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -1813,12 +1871,12 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                             </div>
                           </div>
 
-                          <p className="text-xs sm:text-sm text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
+                          <p className="text-xs sm:text-sm text-emerald-100 leading-relaxed whitespace-pre-wrap break-words">
                             {post.content}
                           </p>
 
                           {/* Reactions & Comments Toggle */}
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-500/20">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               {EMOJI_OPTIONS.map((emoji) => {
                                 const count = postReactions.filter((r) => r.emoji === emoji).length;
@@ -1832,15 +1890,15 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                                     onClick={() =>
                                       onToggleDarkWebReaction(post.id, emoji, actorUserId)
                                     }
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs border transition-colors ${
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs border transition-colors ${
                                       reacted
-                                        ? 'bg-purple-600/30 border-purple-500 text-white'
-                                        : 'bg-[#111827] border-slate-800 text-slate-300 hover:border-slate-700'
+                                        ? 'bg-emerald-600/35 border-emerald-400 text-white'
+                                        : 'bg-[#030A06] border-emerald-500/25 text-emerald-200 hover:border-emerald-400/50'
                                     }`}
                                   >
                                     <span>{emoji}</span>
                                     {count > 0 && (
-                                      <span className="text-[10px] font-mono-tabular">{count}</span>
+                                      <span className="text-[10px] font-mono">{count}</span>
                                     )}
                                   </button>
                                 );
@@ -1852,7 +1910,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                               onClick={() =>
                                 setExpandedCommentsPostId(isExpanded ? null : post.id)
                               }
-                              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-purple-300"
+                              className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300/80 hover:text-emerald-200"
                             >
                               <MessageSquare className="w-3.5 h-3.5" />
                               <span>التعليقات ({postComments.length})</span>
@@ -1861,38 +1919,38 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
 
                           {/* Comments Thread */}
                           {isExpanded && (
-                            <div className="pt-2.5 border-t border-slate-800 space-y-2.5">
+                            <div className="pt-2.5 border-t border-emerald-500/20 space-y-2.5">
                               {postComments.map((c) => {
                                 const cAnon = c.identityMode === 'anonymous';
                                 const canDel = isAdminSession || c.authorCitizenId === actorUserId;
                                 return (
                                   <div
                                     key={c.id}
-                                    className="p-2.5 rounded-xl bg-[#111827] border border-slate-800/80 space-y-1"
+                                    className="p-2.5 rounded-lg bg-[#030A06] border border-emerald-500/25 space-y-1"
                                   >
                                     <div className="flex items-center justify-between gap-2">
                                       <span
                                         className="text-xs font-bold"
-                                        style={{ color: cAnon ? '#94a3b8' : c.authorGangColor }}
+                                        style={{ color: cAnon ? '#6ee7b7' : c.authorGangColor }}
                                       >
                                         {cAnon ? 'مجهول' : c.authorGangName}
                                       </span>
                                       <div className="flex items-center gap-1.5">
-                                        <span className="text-[10px] text-slate-500">
+                                        <span className="text-[10px] font-mono text-emerald-400/60">
                                           {formatTimeOnly(c.createdAt)}
                                         </span>
                                         {canDel && (
                                           <button
                                             type="button"
                                             onClick={() => onDeleteDarkWebComment(c.id)}
-                                            className="text-slate-500 hover:text-red-400"
+                                            className="text-emerald-400/60 hover:text-rose-400"
                                           >
                                             <Trash2 className="w-3.5 h-3.5" />
                                           </button>
                                         )}
                                       </div>
                                     </div>
-                                    <p className="text-xs text-slate-200">{c.content}</p>
+                                    <p className="text-xs text-emerald-100">{c.content}</p>
                                   </div>
                                 );
                               })}
@@ -1921,8 +1979,8 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                                       }
                                       className={`px-2.5 py-1 rounded text-[11px] font-bold ${
                                         commentIdent === 'gang'
-                                          ? 'bg-purple-600 text-white'
-                                          : 'bg-slate-800 text-slate-400'
+                                          ? 'bg-emerald-600 text-white'
+                                          : 'bg-[#08150E] text-emerald-300/70'
                                       }`}
                                     >
                                       باسم العصابة
@@ -1937,8 +1995,8 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                                       }
                                       className={`px-2.5 py-1 rounded text-[11px] font-bold ${
                                         commentIdent === 'anonymous'
-                                          ? 'bg-slate-700 text-white'
-                                          : 'bg-slate-800 text-slate-400'
+                                          ? 'bg-emerald-950 border border-emerald-500/40 text-emerald-200'
+                                          : 'bg-[#08150E] text-emerald-300/70'
                                       }`}
                                     >
                                       مجهول
@@ -1956,12 +2014,12 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                                         }))
                                       }
                                       placeholder="أضف رداً مشفراً..."
-                                      className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#111827] border border-slate-700 text-xs text-white"
+                                      className="flex-1 min-h-[38px] px-3 rounded-lg bg-[#030A06] border border-emerald-500/35 text-xs text-emerald-50 focus:outline-none focus:border-emerald-400"
                                     />
                                     <button
                                       type="submit"
                                       disabled={!commentVal.trim()}
-                                      className="px-3.5 min-h-[38px] rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-xs font-bold text-white"
+                                      className="px-3.5 min-h-[38px] rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs font-bold text-white"
                                     >
                                       إرسال
                                     </button>
@@ -1983,7 +2041,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
           {activeTab === 'manage' && perms.manageMembersAndRanks && (
             <div className="max-w-5xl mx-auto space-y-4">
               {isSupervisorSession && (
-                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-200 flex items-center gap-2">
+                <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
                   <span>
                     وضع العرض الإشرافي: يمكنك الاطلاع على الأعضاء والرتب داخل العصابة دون المساس بصلاحيات قادة العصابة.
@@ -1991,12 +2049,14 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2 bg-[#0B0F19] p-1.5 rounded-2xl border border-slate-800 max-w-md">
+              <div className="grid grid-cols-2 gap-2 bg-[#06110B] p-1.5 rounded-xl border border-emerald-500/30 max-w-md">
                 <button
                   type="button"
                   onClick={() => setMgmtSub('members')}
-                  className={`py-2 rounded-xl text-xs font-bold ${
-                    mgmtSub === 'members' ? 'bg-purple-600 text-white' : 'text-slate-400'
+                  className={`py-2 rounded-lg text-xs font-bold ${
+                    mgmtSub === 'members'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-emerald-300/75 hover:text-emerald-100'
                   }`}
                 >
                   الأعضاء ({activeGangMembersList.length})
@@ -2004,8 +2064,10 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                 <button
                   type="button"
                   onClick={() => setMgmtSub('ranks')}
-                  className={`py-2 rounded-xl text-xs font-bold ${
-                    mgmtSub === 'ranks' ? 'bg-purple-600 text-white' : 'text-slate-400'
+                  className={`py-2 rounded-lg text-xs font-bold ${
+                    mgmtSub === 'ranks'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-emerald-300/75 hover:text-emerald-100'
                   }`}
                 >
                   الرتب والصلاحيات ({activeGangRanks.length})
@@ -2037,9 +2099,9 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                         }
                         setAddMemNatId('');
                       }}
-                      className="lg:col-span-5 p-4 rounded-2xl bg-[#0B0F19] border border-slate-800 space-y-3"
+                      className="lg:col-span-5 p-4 rounded-xl bg-[#06110B] border border-emerald-500/35 space-y-3"
                     >
-                      <p className="text-sm font-bold text-white flex items-center gap-2">
+                      <p className="text-sm font-bold text-emerald-50 flex items-center gap-2">
                         <UserPlus className="w-4 h-4 text-emerald-400" />
                         <span>تجنيد عضو بالرقم الوطني</span>
                       </p>
@@ -2051,12 +2113,12 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                           value={addMemNatId}
                           onChange={(e) => setAddMemNatId(e.target.value.replace(/\D/g, ''))}
                           placeholder="123456"
-                          className="min-h-[40px] px-3 rounded-xl bg-[#111827] border border-slate-700 text-xs font-mono-tabular text-white text-right"
+                          className="min-h-[40px] px-3 rounded-lg bg-[#030A06] border border-emerald-500/35 text-xs font-mono text-emerald-100 text-right focus:outline-none focus:border-emerald-400"
                         />
                         <select
                           value={addMemRankId}
                           onChange={(e) => setAddMemRankId(e.target.value)}
-                          className="min-h-[40px] px-2.5 rounded-xl bg-[#111827] border border-slate-700 text-xs text-white"
+                          className="min-h-[40px] px-2.5 rounded-lg bg-[#030A06] border border-emerald-500/35 text-xs text-emerald-100 focus:outline-none focus:border-emerald-400"
                         >
                           {activeGangRanks.map((r) => (
                             <option key={r.id} value={r.id}>
@@ -2065,10 +2127,10 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                           ))}
                         </select>
                       </div>
-                      {addMemErr && <p className="text-xs text-red-400">{addMemErr}</p>}
+                      {addMemErr && <p className="text-xs text-rose-400">{addMemErr}</p>}
                       <button
                         type="submit"
-                        className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white"
+                        className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white"
                       >
                         إضافة للعصابة
                       </button>
@@ -2082,18 +2144,18 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                       return (
                         <div
                           key={mem.id}
-                          className="p-3 rounded-2xl bg-[#0B0F19] border border-slate-800 flex items-center justify-between gap-3"
+                          className="p-3 rounded-xl bg-[#06110B] border border-emerald-500/30 flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0">
-                            <p className="text-xs sm:text-sm font-bold text-white truncate">
+                            <p className="text-xs sm:text-sm font-bold text-emerald-50 truncate">
                               {cit ? getCitizenFullName(cit) : mem.nationalId}
                             </p>
-                            <p className="text-[11px] font-mono-tabular text-slate-400">
+                            <p className="text-[11px] font-mono text-emerald-400/75">
                               #{mem.nationalId}
                             </p>
                           </div>
                           {isSupervisorSession ? (
-                            <span className="px-2.5 py-1 rounded-lg bg-[#111827] border border-slate-700 text-xs font-bold text-slate-200 shrink-0">
+                            <span className="px-2.5 py-1 rounded-lg bg-[#030A06] border border-emerald-500/30 text-xs font-bold text-emerald-200 shrink-0">
                               {memRank?.name ?? 'عضو'}
                             </span>
                           ) : (
@@ -2101,7 +2163,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                               <select
                                 value={mem.rankId}
                                 onChange={(e) => onUpdateGangMemberRank(mem.id, e.target.value)}
-                                className="px-2.5 py-1.5 rounded-xl bg-[#111827] border border-slate-700 text-xs text-white"
+                                className="px-2.5 py-1.5 rounded-lg bg-[#030A06] border border-emerald-500/35 text-xs text-emerald-100"
                               >
                                 {activeGangRanks.map((r) => (
                                   <option key={r.id} value={r.id}>
@@ -2116,7 +2178,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                                     await onRemoveGangMember(mem.id);
                                     setConfirmKickId(null);
                                   }}
-                                  className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold"
+                                  className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold"
                                 >
                                   تأكيد
                                 </button>
@@ -2124,7 +2186,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setConfirmKickId(mem.id)}
-                                  className="p-1.5 text-red-400 hover:bg-red-950/50 rounded-lg"
+                                  className="p-1.5 text-rose-400 hover:bg-rose-950/50 rounded-lg"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -2154,7 +2216,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                         });
                         setRankFormOpen(true);
                       }}
-                      className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5"
+                      className="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5"
                     >
                       <Plus className="w-4 h-4" />
                       <span>إضافة رتبة جديدة</span>
@@ -2183,16 +2245,16 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                         );
                         setRankFormOpen(false);
                       }}
-                      className="p-4 rounded-2xl bg-[#0B0F19] border border-purple-500/40 space-y-3 max-w-xl"
+                      className="p-4 rounded-xl bg-[#06110B] border border-emerald-500/45 space-y-3 max-w-xl"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-white">
+                        <span className="text-sm font-bold text-emerald-50">
                           {editingRank ? 'تعديل رتبة' : 'رتبة جديدة'}
                         </span>
                         <button
                           type="button"
                           onClick={() => setRankFormOpen(false)}
-                          className="text-slate-400 hover:text-white"
+                          className="text-emerald-300/70 hover:text-white"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -2205,21 +2267,21 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                           value={rankNameInput}
                           onChange={(e) => setRankNameInput(e.target.value)}
                           placeholder="اسم الرتبة"
-                          className="col-span-2 px-3 py-2 rounded-xl bg-[#111827] border border-slate-700 text-xs text-white"
+                          className="col-span-2 px-3 py-2 rounded-lg bg-[#030A06] border border-emerald-500/35 text-xs text-emerald-50"
                         />
                         <input
                           type="number"
                           min={1}
                           value={rankOrderInput}
                           onChange={(e) => setRankOrderInput(Number(e.target.value) || 1)}
-                          className="px-3 py-2 rounded-xl bg-[#111827] border border-slate-700 text-xs text-white"
+                          className="px-3 py-2 rounded-lg bg-[#030A06] border border-emerald-500/35 text-xs text-emerald-50"
                         />
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {PERM_LABELS.map((pl) => (
                           <label
                             key={pl.key}
-                            className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer"
+                            className="flex items-center gap-2 text-xs text-emerald-200 cursor-pointer"
                           >
                             <input
                               type="checkbox"
@@ -2230,7 +2292,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                                   [pl.key]: e.target.checked,
                                 }))
                               }
-                              className="accent-purple-500"
+                              className="accent-emerald-500"
                             />
                             <span>{pl.label}</span>
                           </label>
@@ -2238,7 +2300,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                       </div>
                       <button
                         type="submit"
-                        className="px-5 py-2 rounded-xl bg-emerald-600 text-xs font-bold text-white"
+                        className="px-5 py-2 rounded-lg bg-emerald-600 text-xs font-bold text-white"
                       >
                         حفظ الرتبة
                       </button>
@@ -2249,10 +2311,10 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                     {activeGangRanks.map((r) => (
                       <div
                         key={r.id}
-                        className="p-3.5 rounded-2xl bg-[#0B0F19] border border-slate-800 space-y-2"
+                        className="p-3.5 rounded-xl bg-[#06110B] border border-emerald-500/30 space-y-2"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="text-xs sm:text-sm font-bold text-white">
+                          <span className="text-xs sm:text-sm font-bold text-emerald-50">
                             #{r.order} {r.name}
                           </span>
                           {!isSupervisorSession && (
@@ -2266,14 +2328,14 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                                   setRankPermsInput({ ...r.permissions });
                                   setRankFormOpen(true);
                                 }}
-                                className="p-1.5 text-slate-400 hover:text-white"
+                                className="p-1.5 text-emerald-300/75 hover:text-white"
                               >
                                 <Edit3 className="w-4 h-4" />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => onDeleteGangRank(r.id)}
-                                className="p-1.5 text-red-400"
+                                className="p-1.5 text-rose-400"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -2284,7 +2346,7 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                           {PERM_LABELS.filter((pl) => r.permissions[pl.key]).map((pl) => (
                             <span
                               key={pl.key}
-                              className="px-2 py-0.5 rounded-md bg-purple-950/50 text-[10px] text-purple-300"
+                              className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] text-emerald-300"
                             >
                               {pl.label}
                             </span>
@@ -2302,43 +2364,43 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
           {activeTab === 'finance' && perms.viewFinance && (
             <div className="max-w-4xl mx-auto space-y-4">
               {!linkedEntityAccount ? (
-                <div className="p-10 rounded-2xl bg-[#0B0F19] border border-slate-800 text-center space-y-2">
-                  <Landmark className="w-10 h-10 text-slate-600 mx-auto" />
-                  <p className="text-sm font-bold text-slate-300">
+                <div className="p-10 rounded-xl bg-[#06110B] border border-emerald-500/30 text-center space-y-2">
+                  <Landmark className="w-10 h-10 text-emerald-500/40 mx-auto" />
+                  <p className="text-sm font-bold text-emerald-100">
                     لا يوجد حساب مالي مربوط بهذه العصابة بعد
                   </p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-emerald-300/65">
                     يمكن للأدمن إنشاء حساب مالي للعصابة وتحديد المدراء من لوحة التحكم.
                   </p>
                 </div>
               ) : (
                 <>
                   <div
-                    className="p-5 rounded-2xl border bg-gradient-to-br from-[#0F172A] to-[#070B14] space-y-2"
-                    style={{ borderColor: `${activeGang.color}66` }}
+                    className="p-5 rounded-xl border bg-gradient-to-br from-[#081A10] to-[#040B07] space-y-2 shadow-[0_0_28px_rgba(16,185,129,0.12)]"
+                    style={{ borderColor: `${activeGang.color}70` }}
                   >
-                    <div className="flex items-center justify-between text-xs text-slate-400">
+                    <div className="flex items-center justify-between text-xs text-emerald-300/75">
                       <span>{linkedEntityAccount.name}</span>
-                      <span className="font-mono-tabular">
+                      <span className="font-mono">
                         {linkedEntityAccount.accountNumber}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-400">رصيد العصابة الحالي</p>
-                    <p className="text-3xl sm:text-4xl font-black text-emerald-400 font-mono-tabular tracking-tight">
+                    <p className="text-xs text-emerald-300/80">رصيد العصابة الحالي</p>
+                    <p className="text-3xl sm:text-4xl font-black text-emerald-400 font-mono tracking-tight">
                       {formatCurrency(linkedEntityAccount.balance)}
                     </p>
-                    <p className="text-[11px] text-slate-500 pt-1">
+                    <p className="text-[11px] text-emerald-300/60 pt-1">
                       الإيداع والسحب يتم عبر تطبيق البنك في الهاتف للمدراء المخولين فقط.
                     </p>
                   </div>
 
                   <div className="space-y-2.5">
-                    <p className="text-xs sm:text-sm font-bold text-slate-300 flex items-center gap-2">
-                      <Shield className="w-4 h-4 text-purple-400" />
+                    <p className="text-xs sm:text-sm font-bold text-emerald-200 flex items-center gap-2">
+                      <Shield className="w-4 h-4 text-emerald-400" />
                       <span>سجل حركات حساب العصابة ({linkedAccountTransactions.length})</span>
                     </p>
                     {linkedAccountTransactions.length === 0 ? (
-                      <p className="text-xs text-slate-500 text-center py-8">
+                      <p className="text-xs text-emerald-400/60 text-center py-8">
                         لا توجد عمليات مالية مسجلة حتى الآن.
                       </p>
                     ) : (
@@ -2346,30 +2408,30 @@ export const PhoneGangTabletApp: React.FC<PhoneGangTabletAppProps> = ({
                         {linkedAccountTransactions.map((tx) => (
                           <div
                             key={tx.id}
-                            className="p-3 rounded-2xl bg-[#0B0F19] border border-slate-800 flex items-center justify-between gap-2.5"
+                            className="p-3 rounded-xl bg-[#06110B] border border-emerald-500/30 flex items-center justify-between gap-2.5"
                           >
                             <div className="min-w-0">
-                              <p className="text-xs font-bold text-white truncate">
+                              <p className="text-xs font-bold text-emerald-50 truncate">
                                 {tx.direction === 'deposit'
                                   ? 'إيداع في حساب العصابة'
                                   : tx.direction === 'withdraw'
                                     ? 'سحب للحساب الشخصي'
                                     : 'تعديل إداري'}
                               </p>
-                              <p className="text-[11px] text-slate-400 truncate">
+                              <p className="text-[11px] text-emerald-300/70 truncate">
                                 {tx.actorName} • {tx.reason || '—'}
                               </p>
                             </div>
                             <div className="text-left shrink-0">
                               <p
-                                className={`text-xs font-extrabold font-mono-tabular ${
+                                className={`text-xs font-extrabold font-mono ${
                                   tx.direction === 'withdraw' ? 'text-amber-400' : 'text-emerald-400'
                                 }`}
                               >
                                 {tx.direction === 'withdraw' ? '-' : '+'}
                                 {formatCurrency(tx.amount)}
                               </p>
-                              <p className="text-[10px] text-slate-500 font-mono-tabular">
+                              <p className="text-[10px] text-emerald-400/60 font-mono">
                                 {formatTimeOnly(tx.createdAt)}
                               </p>
                             </div>

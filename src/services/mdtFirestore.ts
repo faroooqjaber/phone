@@ -30,6 +30,9 @@ import {
   ChatMessage,
   Citizen,
   CitizenAsset,
+  CitizenNote,
+  CitizenNoteChecklistItem,
+  CitizenNoteColorTag,
   CitizenPresence,
   CitizenStatus,
   CityBill,
@@ -88,6 +91,7 @@ import {
   TaxiDriverApplication,
   TaxiDriverStatus,
   TikbookLiveBan,
+  TikbookLiveCharacterId,
   TikbookLiveGiftRecord,
   TikbookLiveMessage,
   TikbookLiveSpeechLog,
@@ -144,6 +148,7 @@ const VALID_INSTALLABLE_APPS = new Set<InstallableAppId>([
   'jobs_center',
   'rides',
   'taxi_driver',
+  'notes',
 ]);
 
 function sanitizeCitizenCreateAgencies(
@@ -206,6 +211,9 @@ function sanitizeSettings(s: SystemSettings): Record<string, unknown> {
   }
   if (s.adminPhoneLanguage === 'ar' || s.adminPhoneLanguage === 'en') {
     base.adminPhoneLanguage = s.adminPhoneLanguage;
+  }
+  if (s.adminSoundNotificationsEnabled !== undefined) {
+    base.adminSoundNotificationsEnabled = Boolean(s.adminSoundNotificationsEnabled);
   }
   return base;
 }
@@ -384,6 +392,9 @@ function sanitizeCitizen(c: Citizen): Record<string, unknown> {
   if (c.phoneSetupCompleted !== undefined) {
     base.phoneSetupCompleted = Boolean(c.phoneSetupCompleted);
   }
+  if (c.soundNotificationsEnabled !== undefined) {
+    base.soundNotificationsEnabled = Boolean(c.soundNotificationsEnabled);
+  }
   return base;
 }
 
@@ -410,6 +421,7 @@ function normalizeCitizenDoc(raw: Partial<Citizen>): Citizen {
     phoneTheme: raw.phoneTheme,
     phoneLanguage: raw.phoneLanguage,
     phoneSetupCompleted: raw.phoneSetupCompleted,
+    soundNotificationsEnabled: raw.soundNotificationsEnabled,
   };
 }
 
@@ -653,6 +665,56 @@ function sanitizeTikbookLiveStream(s: TikbookLiveStream): Record<string, unknown
   };
   if (s.endedReason) base.endedReason = s.endedReason;
   if (s.endedAt) base.endedAt = clampStr(s.endedAt, 64);
+  if (s.pkActive !== undefined) base.pkActive = Boolean(s.pkActive);
+  if (s.pkMatchId !== undefined) base.pkMatchId = clampStr(s.pkMatchId, 64);
+  if (s.pkHostStreamId !== undefined) base.pkHostStreamId = clampStr(s.pkHostStreamId, 64);
+  if (s.pkHostOwnerId !== undefined) base.pkHostOwnerId = clampStr(s.pkHostOwnerId, 64);
+  if (s.pkHostName !== undefined) base.pkHostName = clampStr(s.pkHostName, 80);
+  if (s.pkHostCharacterId) base.pkHostCharacterId = s.pkHostCharacterId;
+  if (s.pkOpponentStreamId !== undefined) base.pkOpponentStreamId = clampStr(s.pkOpponentStreamId, 64);
+  if (s.pkOpponentOwnerId !== undefined) base.pkOpponentOwnerId = clampStr(s.pkOpponentOwnerId, 64);
+  if (s.pkOpponentName !== undefined) base.pkOpponentName = clampStr(s.pkOpponentName, 80);
+  if (s.pkOpponentCharacterId) base.pkOpponentCharacterId = s.pkOpponentCharacterId;
+  if (s.pkHostScore !== undefined) {
+    base.pkHostScore = Math.max(0, Math.min(1000000000, Math.round(Number(s.pkHostScore) || 0)));
+  }
+  if (s.pkOpponentScore !== undefined) {
+    base.pkOpponentScore = Math.max(
+      0,
+      Math.min(1000000000, Math.round(Number(s.pkOpponentScore) || 0))
+    );
+  }
+  if (s.pkMultiplier === 1 || s.pkMultiplier === 2 || s.pkMultiplier === 3 || s.pkMultiplier === 5) {
+    base.pkMultiplier = s.pkMultiplier;
+  }
+  if (s.pkDurationSec !== undefined) {
+    base.pkDurationSec = Math.max(10, Math.min(3600, Math.round(Number(s.pkDurationSec) || 180)));
+  }
+  if (s.pkStartedAt !== undefined) base.pkStartedAt = clampStr(s.pkStartedAt, 64);
+  if (s.pkEndsAt !== undefined) base.pkEndsAt = clampStr(s.pkEndsAt, 64);
+  if (
+    s.pkWinner === 'host' ||
+    s.pkWinner === 'opponent' ||
+    s.pkWinner === 'draw' ||
+    s.pkWinner === ''
+  ) {
+    base.pkWinner = s.pkWinner;
+  }
+  if (
+    s.pkInviteStatus === 'none' ||
+    s.pkInviteStatus === 'sent' ||
+    s.pkInviteStatus === 'received' ||
+    s.pkInviteStatus === 'accepted' ||
+    s.pkInviteStatus === ''
+  ) {
+    base.pkInviteStatus = s.pkInviteStatus;
+  }
+  if (s.pkInviteFromStreamId !== undefined) base.pkInviteFromStreamId = clampStr(s.pkInviteFromStreamId, 64);
+  if (s.pkInviteFromOwnerId !== undefined) base.pkInviteFromOwnerId = clampStr(s.pkInviteFromOwnerId, 64);
+  if (s.pkInviteFromName !== undefined) base.pkInviteFromName = clampStr(s.pkInviteFromName, 80);
+  if (s.pkInviteFromCharacterId) base.pkInviteFromCharacterId = s.pkInviteFromCharacterId;
+  if (s.pkInviteTargetStreamId !== undefined) base.pkInviteTargetStreamId = clampStr(s.pkInviteTargetStreamId, 64);
+  if (s.pkInviteTargetName !== undefined) base.pkInviteTargetName = clampStr(s.pkInviteTargetName, 80);
   return base;
 }
 
@@ -1358,6 +1420,47 @@ function sanitizeTaxiDriverApplication(a: TaxiDriverApplication): Record<string,
   return base;
 }
 
+const VALID_NOTE_COLORS = new Set<CitizenNoteColorTag>([
+  'amber',
+  'sky',
+  'emerald',
+  'rose',
+  'violet',
+  'slate',
+]);
+
+function sanitizeNoteChecklist(items: CitizenNoteChecklistItem[] | undefined): CitizenNoteChecklistItem[] {
+  if (!Array.isArray(items)) return [];
+  const clean: CitizenNoteChecklistItem[] = [];
+  for (const item of items.slice(0, 50)) {
+    const id = clampStr(item?.id, 64).trim();
+    const text = clampStr(item?.text ?? '', 200);
+    if (id) {
+      clean.push({
+        id,
+        text,
+        done: Boolean(item?.done),
+      });
+    }
+  }
+  return clean;
+}
+
+function sanitizeCitizenNote(n: CitizenNote): Record<string, unknown> {
+  return {
+    id: clampStr(n.id, 64),
+    ownerId: clampStr(n.ownerId, 64),
+    ownerType: n.ownerType === 'admin' ? 'admin' : 'citizen',
+    title: clampStr(n.title ?? '', 160),
+    content: clampStr(n.content ?? '', 5000),
+    checklist: sanitizeNoteChecklist(n.checklist),
+    isPinned: Boolean(n.isPinned),
+    colorTag: VALID_NOTE_COLORS.has(n.colorTag) ? n.colorTag : 'amber',
+    createdAt: clampStr(n.createdAt, 64),
+    updatedAt: clampStr(n.updatedAt, 64),
+  };
+}
+
 async function commitBatchOps(ops: BatchOp[]): Promise<void> {
   const CHUNK_SIZE = 400;
   for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
@@ -1638,6 +1741,7 @@ export function subscribeToMdtDatabase(
     jobApplications: JobApplication[];
     rideRequests: RideRequest[];
     taxiDriverApplications: TaxiDriverApplication[];
+    citizenNotes: CitizenNote[];
   } = {
     settings: { ...INITIAL_SEED_DATA.settings },
     provinceDocs: DEFAULT_PROVINCES.map((name, idx) => ({ id: `prov-${idx + 1}`, name, order: idx })),
@@ -1704,10 +1808,11 @@ export function subscribeToMdtDatabase(
     jobApplications: [],
     rideRequests: [],
     taxiDriverApplications: [],
+    citizenNotes: [],
   };
 
   const readyKeys = new Set<string>();
-  const TOTAL_STREAMS = 65;
+  const TOTAL_STREAMS = 66;
   let notifiedReady = false;
 
   const emit = (key: string) => {
@@ -1782,6 +1887,7 @@ export function subscribeToMdtDatabase(
         jobApplications: state.jobApplications,
         rideRequests: state.rideRequests,
         taxiDriverApplications: state.taxiDriverApplications,
+        citizenNotes: state.citizenNotes,
       },
       provinceDocs: state.provinceDocs,
     });
@@ -2628,6 +2734,22 @@ export function subscribeToMdtDatabase(
     )
   );
 
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'citizenNotes'),
+      (snap) => {
+        state.citizenNotes = snap.docs
+          .map((d) => d.data() as CitizenNote)
+          .sort((a, b) => {
+            if (Boolean(a.isPinned) !== Boolean(b.isPinned)) return a.isPinned ? -1 : 1;
+            return b.updatedAt.localeCompare(a.updatedAt);
+          });
+        emit('citizenNotes');
+      },
+      onSnapError('citizenNotes')
+    )
+  );
+
   return () => {
     unsubs.forEach((u) => u());
   };
@@ -2682,6 +2804,7 @@ export async function fsUpdateCitizen(
       | 'phoneTheme'
       | 'phoneLanguage'
       | 'phoneSetupCompleted'
+      | 'soundNotificationsEnabled'
     >
   >,
   log?: OperationLog,
@@ -2722,6 +2845,9 @@ export async function fsUpdateCitizen(
   }
   if (updates.phoneSetupCompleted !== undefined) {
     sanitized.phoneSetupCompleted = Boolean(updates.phoneSetupCompleted);
+  }
+  if (updates.soundNotificationsEnabled !== undefined) {
+    sanitized.soundNotificationsEnabled = Boolean(updates.soundNotificationsEnabled);
   }
 
   const ops: BatchOp[] = [{ type: 'update', col: 'citizens', id: citizenId, data: sanitized }];
@@ -3754,6 +3880,7 @@ export async function fsReplaceEntireDatabase(
     jobApplicationIds?: string[];
     rideRequestIds?: string[];
     taxiDriverApplicationIds?: string[];
+    citizenNoteIds?: string[];
     adminAccountId: string;
   }
 ): Promise<void> {
@@ -3932,6 +4059,9 @@ export async function fsReplaceEntireDatabase(
   );
   (existingState.taxiDriverApplicationIds ?? []).forEach((id) =>
     deleteOps.push({ type: 'delete', col: 'taxiDriverApplications', id })
+  );
+  (existingState.citizenNoteIds ?? []).forEach((id) =>
+    deleteOps.push({ type: 'delete', col: 'citizenNotes', id })
   );
 
   if (deleteOps.length > 0) {
@@ -4242,6 +4372,14 @@ export async function fsReplaceEntireDatabase(
       col: 'taxiDriverApplications',
       id: a.id,
       data: sanitizeTaxiDriverApplication(a),
+    })
+  );
+  (targetDb.citizenNotes ?? []).forEach((n) =>
+    createOps.push({
+      type: 'set',
+      col: 'citizenNotes',
+      id: n.id,
+      data: sanitizeCitizenNote(n),
     })
   );
 
@@ -4926,7 +5064,13 @@ export async function fsEndTikbookLiveStream(
   reason: 'owner_ended' | 'admin_stopped',
   endedAt: string,
   systemMsg?: TikbookLiveMessage,
-  log?: OperationLog
+  log?: OperationLog,
+  pkCleanup?: {
+    partnerStreamId?: string;
+    winner?: 'host' | 'opponent' | 'draw';
+    clearTargetStreamId?: string;
+    clearFromStreamId?: string;
+  }
 ): Promise<void> {
   const ops: BatchOp[] = [
     {
@@ -4937,9 +5081,53 @@ export async function fsEndTikbookLiveStream(
         status: 'ended',
         endedReason: reason,
         endedAt: clampStr(endedAt, 64),
+        pkActive: false,
+        pkInviteStatus: 'none',
+        pkInviteFromStreamId: '',
+        pkInviteFromOwnerId: '',
+        pkInviteFromName: '',
+        pkInviteTargetStreamId: '',
+        pkInviteTargetName: '',
       },
     },
   ];
+  if (pkCleanup?.partnerStreamId && pkCleanup.partnerStreamId !== streamId) {
+    ops.push({
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: pkCleanup.partnerStreamId,
+      data: {
+        pkActive: false,
+        ...(pkCleanup.winner ? { pkWinner: pkCleanup.winner } : {}),
+        pkInviteStatus: 'none',
+      },
+    });
+  }
+  if (pkCleanup?.clearTargetStreamId && pkCleanup.clearTargetStreamId !== streamId) {
+    ops.push({
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: pkCleanup.clearTargetStreamId,
+      data: {
+        pkInviteStatus: 'none',
+        pkInviteFromStreamId: '',
+        pkInviteFromOwnerId: '',
+        pkInviteFromName: '',
+      },
+    });
+  }
+  if (pkCleanup?.clearFromStreamId && pkCleanup.clearFromStreamId !== streamId) {
+    ops.push({
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: pkCleanup.clearFromStreamId,
+      data: {
+        pkInviteStatus: 'none',
+        pkInviteTargetStreamId: '',
+        pkInviteTargetName: '',
+      },
+    });
+  }
   if (systemMsg) {
     ops.push({
       type: 'set',
@@ -4986,29 +5174,329 @@ export async function fsSendTikbookLiveChatMessage(msg: TikbookLiveMessage): Pro
   }
 }
 
+export async function fsSendTikbookPkInvite(params: {
+  fromStreamId: string;
+  fromOwnerId: string;
+  fromName: string;
+  fromCharacterId: TikbookLiveCharacterId;
+  targetStreamId: string;
+  targetName: string;
+  durationSec: number;
+}): Promise<void> {
+  const safeDuration = Math.max(10, Math.min(3600, Math.round(params.durationSec)));
+  await commitBatchOps([
+    {
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: params.fromStreamId,
+      data: {
+        pkInviteStatus: 'sent',
+        pkInviteTargetStreamId: clampStr(params.targetStreamId, 64),
+        pkInviteTargetName: clampStr(params.targetName, 80),
+        pkDurationSec: safeDuration,
+        pkWinner: '',
+      },
+    },
+    {
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: params.targetStreamId,
+      data: {
+        pkInviteStatus: 'received',
+        pkInviteFromStreamId: clampStr(params.fromStreamId, 64),
+        pkInviteFromOwnerId: clampStr(params.fromOwnerId, 64),
+        pkInviteFromName: clampStr(params.fromName, 80),
+        pkInviteFromCharacterId: params.fromCharacterId,
+        pkDurationSec: safeDuration,
+        pkWinner: '',
+      },
+    },
+  ]);
+}
+
+export async function fsCancelTikbookPkInvite(params: {
+  fromStreamId: string;
+  targetStreamId?: string;
+}): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: params.fromStreamId,
+      data: {
+        pkInviteStatus: 'none',
+        pkInviteTargetStreamId: '',
+        pkInviteTargetName: '',
+      },
+    },
+  ];
+  if (params.targetStreamId && params.targetStreamId !== params.fromStreamId) {
+    ops.push({
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: params.targetStreamId,
+      data: {
+        pkInviteStatus: 'none',
+        pkInviteFromStreamId: '',
+        pkInviteFromOwnerId: '',
+        pkInviteFromName: '',
+      },
+    });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsRespondTikbookPkInvite(params: {
+  accept: boolean;
+  matchId: string;
+  hostStreamId: string;
+  hostOwnerId: string;
+  hostName: string;
+  hostCharacterId: TikbookLiveCharacterId;
+  opponentStreamId: string;
+  opponentOwnerId: string;
+  opponentName: string;
+  opponentCharacterId: TikbookLiveCharacterId;
+  durationSec: number;
+  startedAt: string;
+  endsAt: string;
+  hostSysMsg?: TikbookLiveMessage;
+  opponentSysMsg?: TikbookLiveMessage;
+}): Promise<void> {
+  const ops: BatchOp[] = [];
+  if (!params.accept) {
+    ops.push(
+      {
+        type: 'update',
+        col: 'tikbookLiveStreams',
+        id: params.opponentStreamId,
+        data: {
+          pkInviteStatus: 'none',
+          pkInviteFromStreamId: '',
+          pkInviteFromOwnerId: '',
+          pkInviteFromName: '',
+        },
+      },
+      {
+        type: 'update',
+        col: 'tikbookLiveStreams',
+        id: params.hostStreamId,
+        data: {
+          pkInviteStatus: 'none',
+          pkInviteTargetStreamId: '',
+          pkInviteTargetName: '',
+        },
+      }
+    );
+  } else {
+    const safeDuration = Math.max(10, Math.min(3600, Math.round(params.durationSec)));
+    const sharedPkPayload: Record<string, unknown> = {
+      pkActive: true,
+      pkMatchId: clampStr(params.matchId, 64),
+      pkHostStreamId: clampStr(params.hostStreamId, 64),
+      pkHostOwnerId: clampStr(params.hostOwnerId, 64),
+      pkHostName: clampStr(params.hostName, 80),
+      pkHostCharacterId: params.hostCharacterId,
+      pkOpponentStreamId: clampStr(params.opponentStreamId, 64),
+      pkOpponentOwnerId: clampStr(params.opponentOwnerId, 64),
+      pkOpponentName: clampStr(params.opponentName, 80),
+      pkOpponentCharacterId: params.opponentCharacterId,
+      pkHostScore: 0,
+      pkOpponentScore: 0,
+      pkMultiplier: 1,
+      pkDurationSec: safeDuration,
+      pkStartedAt: clampStr(params.startedAt, 64),
+      pkEndsAt: clampStr(params.endsAt, 64),
+      pkWinner: '',
+      pkInviteStatus: 'accepted',
+      pkInviteFromStreamId: '',
+      pkInviteFromOwnerId: '',
+      pkInviteFromName: '',
+      pkInviteTargetStreamId: '',
+      pkInviteTargetName: '',
+    };
+    ops.push(
+      {
+        type: 'update',
+        col: 'tikbookLiveStreams',
+        id: params.hostStreamId,
+        data: sharedPkPayload,
+      },
+      {
+        type: 'update',
+        col: 'tikbookLiveStreams',
+        id: params.opponentStreamId,
+        data: sharedPkPayload,
+      }
+    );
+  }
+  if (params.hostSysMsg) {
+    ops.push({
+      type: 'set',
+      col: 'tikbookLiveMessages',
+      id: params.hostSysMsg.id,
+      data: sanitizeTikbookLiveMessage(params.hostSysMsg),
+    });
+  }
+  if (params.opponentSysMsg) {
+    ops.push({
+      type: 'set',
+      col: 'tikbookLiveMessages',
+      id: params.opponentSysMsg.id,
+      data: sanitizeTikbookLiveMessage(params.opponentSysMsg),
+    });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsSetTikbookPkMultiplier(
+  streamId: string,
+  multiplier: 1 | 2 | 3 | 5,
+  partnerStreamId?: string
+): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: streamId,
+      data: { pkMultiplier: multiplier },
+    },
+  ];
+  if (partnerStreamId && partnerStreamId !== streamId) {
+    ops.push({
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: partnerStreamId,
+      data: { pkMultiplier: multiplier },
+    });
+  }
+  await commitBatchOps(ops);
+}
+
+export async function fsEndTikbookPkBattle(params: {
+  streamId: string;
+  partnerStreamId?: string;
+  winner: 'host' | 'opponent' | 'draw';
+  systemMsg?: TikbookLiveMessage;
+  partnerSystemMsg?: TikbookLiveMessage;
+}): Promise<void> {
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: params.streamId,
+      data: {
+        pkActive: false,
+        pkWinner: params.winner,
+        pkInviteStatus: 'none',
+      },
+    },
+  ];
+  if (params.partnerStreamId && params.partnerStreamId !== params.streamId) {
+    ops.push({
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: params.partnerStreamId,
+      data: {
+        pkActive: false,
+        pkWinner: params.winner,
+        pkInviteStatus: 'none',
+      },
+    });
+  }
+  if (params.systemMsg) {
+    ops.push({
+      type: 'set',
+      col: 'tikbookLiveMessages',
+      id: params.systemMsg.id,
+      data: sanitizeTikbookLiveMessage(params.systemMsg),
+    });
+  }
+  if (params.partnerSystemMsg) {
+    ops.push({
+      type: 'set',
+      col: 'tikbookLiveMessages',
+      id: params.partnerSystemMsg.id,
+      data: sanitizeTikbookLiveMessage(params.partnerSystemMsg),
+    });
+  }
+  await commitBatchOps(ops);
+}
+
 export async function fsIncrementTikbookLiveLikes(
   streamId: string,
-  delta: number
+  delta: number,
+  pkTargetSide?: 'host' | 'opponent',
+  pkMultiplier?: 1 | 2 | 3 | 5,
+  pkPartnerStreamId?: string
 ): Promise<void> {
   const safeDelta = Math.max(1, Math.min(200, Math.round(delta)));
-  try {
-    await updateDoc(doc(db, 'tikbookLiveStreams', streamId), {
-      likesCount: increment(safeDelta),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `tikbookLiveStreams/${streamId}`);
+  const mult = pkMultiplier === 2 || pkMultiplier === 3 || pkMultiplier === 5 ? pkMultiplier : 1;
+  const updateData: Record<string, unknown> = {
+    likesCount: increment(safeDelta),
+  };
+  const partnerScoreUpdate: Record<string, unknown> = {};
+  if (pkTargetSide === 'host') {
+    updateData.pkHostScore = increment(safeDelta * mult);
+    partnerScoreUpdate.pkHostScore = increment(safeDelta * mult);
+  } else if (pkTargetSide === 'opponent') {
+    updateData.pkOpponentScore = increment(safeDelta * mult);
+    partnerScoreUpdate.pkOpponentScore = increment(safeDelta * mult);
   }
+  const ops: BatchOp[] = [
+    {
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: streamId,
+      data: updateData,
+    },
+  ];
+  if (
+    pkPartnerStreamId &&
+    pkPartnerStreamId !== streamId &&
+    Object.keys(partnerScoreUpdate).length > 0
+  ) {
+    ops.push({
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: pkPartnerStreamId,
+      data: partnerScoreUpdate,
+    });
+  }
+  await commitBatchOps(ops);
 }
 
 export async function fsSendTikbookLiveGift(params: {
   streamId: string;
+  pkPartnerStreamId?: string;
   supporterCitizenId: string;
   broadcasterCitizenId: string | null;
   giftAmount: number;
   liveMessage: TikbookLiveMessage;
   giftRecord: TikbookLiveGiftRecord;
   bankTx: BankTransaction | null;
+  pkTargetSide?: 'host' | 'opponent';
+  pkPointsDelta?: number;
 }): Promise<void> {
+  const streamUpdateData: Record<string, unknown> = {
+    giftsCount: increment(1),
+    totalGiftsValue: increment(Math.abs(params.giftAmount)),
+  };
+  const partnerScoreUpdate: Record<string, unknown> = {};
+  if (params.pkTargetSide === 'host' && params.pkPointsDelta && params.pkPointsDelta > 0) {
+    const pts = Math.round(params.pkPointsDelta);
+    streamUpdateData.pkHostScore = increment(pts);
+    partnerScoreUpdate.pkHostScore = increment(pts);
+  } else if (
+    params.pkTargetSide === 'opponent' &&
+    params.pkPointsDelta &&
+    params.pkPointsDelta > 0
+  ) {
+    const pts = Math.round(params.pkPointsDelta);
+    streamUpdateData.pkOpponentScore = increment(pts);
+    partnerScoreUpdate.pkOpponentScore = increment(pts);
+  }
+
   const ops: BatchOp[] = [
     {
       type: 'update',
@@ -5020,10 +5508,7 @@ export async function fsSendTikbookLiveGift(params: {
       type: 'update',
       col: 'tikbookLiveStreams',
       id: params.streamId,
-      data: {
-        giftsCount: increment(1),
-        totalGiftsValue: increment(Math.abs(params.giftAmount)),
-      },
+      data: streamUpdateData,
     },
     {
       type: 'set',
@@ -5038,6 +5523,18 @@ export async function fsSendTikbookLiveGift(params: {
       data: sanitizeTikbookLiveGiftRecord(params.giftRecord),
     },
   ];
+  if (
+    params.pkPartnerStreamId &&
+    params.pkPartnerStreamId !== params.streamId &&
+    Object.keys(partnerScoreUpdate).length > 0
+  ) {
+    ops.push({
+      type: 'update',
+      col: 'tikbookLiveStreams',
+      id: params.pkPartnerStreamId,
+      data: partnerScoreUpdate,
+    });
+  }
   if (
     params.broadcasterCitizenId &&
     params.broadcasterCitizenId !== params.supporterCitizenId
@@ -5846,6 +6343,39 @@ export async function fsDeleteTaxiDriverApplication(appId: string): Promise<void
     await deleteDoc(doc(db, 'taxiDriverApplications', appId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `taxiDriverApplications/${appId}`);
+  }
+}
+
+// ==================== CITIZEN NOTES & CHECKLISTS ====================
+
+export async function fsSaveCitizenNote(note: CitizenNote, isNew: boolean): Promise<void> {
+  try {
+    if (isNew) {
+      await setDoc(doc(db, 'citizenNotes', note.id), sanitizeCitizenNote(note));
+    } else {
+      await updateDoc(doc(db, 'citizenNotes', note.id), {
+        title: clampStr(note.title ?? '', 160),
+        content: clampStr(note.content ?? '', 5000),
+        checklist: sanitizeNoteChecklist(note.checklist),
+        isPinned: Boolean(note.isPinned),
+        colorTag: VALID_NOTE_COLORS.has(note.colorTag) ? note.colorTag : 'amber',
+        updatedAt: clampStr(note.updatedAt, 64),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isNew ? OperationType.CREATE : OperationType.UPDATE,
+      `citizenNotes/${note.id}`
+    );
+  }
+}
+
+export async function fsDeleteCitizenNote(noteId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'citizenNotes', noteId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `citizenNotes/${noteId}`);
   }
 }
 
