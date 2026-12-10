@@ -723,6 +723,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   const [pkDurationSecInput, setPkDurationSecInput] = useState<60 | 180 | 300 | 600>(180);
   const [startingPk, setStartingPk] = useState(false);
   const [respondingPkInvite, setRespondingPkInvite] = useState(false);
+  const startingPkRef = useRef(false);
+  const respondingPkInviteRef = useRef(false);
   const autoEndedPkRef = useRef<string | null>(null);
   const activeStreamIdRef = useRef<string | null>(null);
   const onTapLiveLikeRef = useRef(onTapLiveLike);
@@ -1267,14 +1269,23 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
   const handleSendPkInviteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeLiveStream || !onSendLivePkInvite || startingPk || !selectedPkCandidate) return;
+    if (
+      !activeLiveStream?.id?.trim() ||
+      !onSendLivePkInvite ||
+      startingPk ||
+      startingPkRef.current ||
+      !selectedPkCandidate?.targetOwnerId?.trim()
+    ) {
+      return;
+    }
+    startingPkRef.current = true;
     setStartingPk(true);
     try {
-      const err = await onSendLivePkInvite(activeLiveStream.id, {
-        targetOwnerId: selectedPkCandidate.targetOwnerId,
+      const err = await onSendLivePkInvite(activeLiveStream.id.trim(), {
+        targetOwnerId: selectedPkCandidate.targetOwnerId.trim(),
         targetName: selectedPkCandidate.targetName,
         targetCharacterId: selectedPkCandidate.targetCharacterId,
-        targetStreamId: selectedPkCandidate.targetStreamId,
+        targetStreamId: selectedPkCandidate.targetStreamId?.trim() || undefined,
         durationSec: pkDurationSecInput,
       });
       if (err) {
@@ -1284,13 +1295,30 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
         setSelectedPkCandidate(null);
       }
     } finally {
+      startingPkRef.current = false;
       setStartingPk(false);
     }
   };
 
   const handleRespondPkInviteAction = async (accept: boolean, inviteStreamId?: string) => {
-    const targetInviteStreamId = inviteStreamId ?? pendingIncomingPkStream?.id ?? activeLiveStream?.id;
-    if (!targetInviteStreamId || !onRespondLivePkInvite || respondingPkInvite) return;
+    const targetInviteStreamId = (
+      inviteStreamId ??
+      pendingIncomingPkStream?.id ??
+      activeLiveStream?.id ??
+      ''
+    ).trim();
+    if (
+      !targetInviteStreamId ||
+      !onRespondLivePkInvite ||
+      respondingPkInvite ||
+      respondingPkInviteRef.current
+    ) {
+      if (!targetInviteStreamId) {
+        onNotify('error', 'معرّف دعوة البث غير صالح أو غير متوفر حالياً.');
+      }
+      return;
+    }
+    respondingPkInviteRef.current = true;
     setRespondingPkInvite(true);
     try {
       const res = await onRespondLivePkInvite(targetInviteStreamId, accept);
@@ -1304,6 +1332,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
         setActiveLiveStreamId(res.hostStreamId);
       }
     } finally {
+      respondingPkInviteRef.current = false;
       setRespondingPkInvite(false);
     }
   };

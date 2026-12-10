@@ -9,7 +9,6 @@ import {
   onSnapshot,
   orderBy,
   query,
-  runTransaction,
   setDoc,
   updateDoc,
   where,
@@ -118,9 +117,73 @@ export interface FirestoreSyncSnapshot {
 }
 
 type BatchOp =
-  | { type: 'set'; col: string; id: string; data: Record<string, unknown> }
+  | { type: 'set'; col: string; id: string; data: Record<string, unknown>; merge?: boolean }
   | { type: 'update'; col: string; id: string; data: Record<string, unknown> }
   | { type: 'delete'; col: string; id: string };
+
+function isValidFirestoreDocId(val: unknown, maxLen = 140): val is string {
+  return (
+    typeof val === 'string' &&
+    val.trim().length >= 1 &&
+    val.trim().length <= maxLen &&
+    !val.includes('/')
+  );
+}
+
+const VALID_LIVE_CHARACTER_IDS = new Set<TikbookLiveCharacterId>([
+  'classic_prisoner',
+  'masked',
+  'security',
+  'suit',
+  'broadcaster',
+  'fighter',
+  'medic',
+  'judge',
+  'gang_boss',
+  'pilot',
+]);
+
+function normalizeLiveCharId(
+  val: unknown,
+  fallback: TikbookLiveCharacterId = 'broadcaster'
+): TikbookLiveCharacterId {
+  return typeof val === 'string' && VALID_LIVE_CHARACTER_IDS.has(val as TikbookLiveCharacterId)
+    ? (val as TikbookLiveCharacterId)
+    : fallback;
+}
+
+function isPermissionDeniedFirestoreError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error);
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+  return (
+    code === 'permission-denied' ||
+    msg.includes('Missing or insufficient permissions') ||
+    msg.includes('permission-denied')
+  );
+}
+
+function logAndThrowPkFirestoreError(
+  fnName: string,
+  path: string,
+  payload: unknown,
+  error: unknown,
+  userMessage: string
+): never {
+  console.error(`[${fnName}] Firestore write failed`, {
+    functionName: fnName,
+    path,
+    payload,
+    errorMessage: error instanceof Error ? error.message : String(error),
+    error,
+  });
+  if (isPermissionDeniedFirestoreError(error)) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+  throw new Error(userMessage);
+}
 
 function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
   const result: Record<string, unknown> = {};
@@ -1465,15 +1528,31 @@ function sanitizeCitizenNote(n: CitizenNote): Record<string, unknown> {
   };
 }
 
-async function commitBatchOps(ops: BatchOp[]): Promise<void> {
+async function commitBatchOps(ops: BatchOp[], fnName?: string): Promise<void> {
   const CHUNK_SIZE = 400;
   for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
     const chunk = ops.slice(i, i + CHUNK_SIZE);
     const batch = writeBatch(db);
     for (const op of chunk) {
-      const ref = doc(db, op.col, op.id);
+      const cleanId = typeof op.id === 'string' ? op.id.trim() : '';
+      if (!op.col || !isValidFirestoreDocId(cleanId)) {
+        const invalidPath = `${op.col}/${op.id}`;
+        const invalidPayload = 'data' in op ? op.data : undefined;
+        console.error(`[${fnName ?? 'commitBatchOps'}] Invalid Firestore document ID`, {
+          functionName: fnName ?? 'commitBatchOps',
+          path: invalidPath,
+          payload: invalidPayload,
+        });
+        throw new Error('معرّف المستند غير صالح أو فارغ.');
+      }
+      const ref = doc(db, op.col, cleanId);
       if (op.type === 'set') {
-        batch.set(ref, stripUndefined(op.data));
+        const cleanData = stripUndefined(op.data);
+        if (op.merge) {
+          batch.set(ref, cleanData, { merge: true });
+        } else {
+          batch.set(ref, cleanData);
+        }
       } else if (op.type === 'update') {
         batch.update(ref, stripUndefined(op.data));
       } else {
@@ -1483,6 +1562,29 @@ async function commitBatchOps(ops: BatchOp[]): Promise<void> {
     try {
       await batch.commit();
     } catch (error) {
+      const firstOp = chunk[0];
+      const primaryPath = firstOp ? `${firstOp.col}/${firstOp.id}` : 'batch';
+      const serializedOps = chunk.map((o) => ({
+        path: `${o.col}/${o.id}`,
+        type: o.type,
+        merge: o.type === 'set' ? Boolean(o.merge) : undefined,
+        data: 'data' in o ? stripUndefined(o.data) : undefined,
+      }));
+      if (fnName) {
+        logAndThrowPkFirestoreError(
+          fnName,
+          primaryPath,
+          serializedOps,
+          error,
+          'تعذر تنفيذ التحديث في قاعدة البيانات.'
+        );
+      }
+      console.error('[commitBatchOps] Firestore batch write failed', {
+        functionName: 'commitBatchOps',
+        path: primaryPath,
+        payload: serializedOps,
+        error,
+      });
       handleFirestoreError(error, OperationType.WRITE, chunk[0]?.col ?? 'batch');
     }
   }
@@ -5100,11 +5202,40 @@ export async function fsEndTikbookLiveStream(
     clearFromStreamId?: string;
   }
 ): Promise<void> {
+  const cleanStreamId = (streamId ?? '').trim();
+  if (!isValidFirestoreDocId(cleanStreamId, 64)) {
+    console.error('[fsEndTikbookLiveStream] Invalid streamId', {
+      functionName: 'fsEndTikbookLiveStream',
+      path: `tikbookLiveStreams/${streamId ?? ''}`,
+      payload: { streamId, reason, endedAt, pkCleanup },
+    });
+    throw new Error('معرّف البث غير صالح أو فارغ.');
+  }
+
+  const mainSnap = await getDoc(doc(db, 'tikbookLiveStreams', cleanStreamId)).catch((error) =>
+    logAndThrowPkFirestoreError(
+      'fsEndTikbookLiveStream',
+      `tikbookLiveStreams/${cleanStreamId}`,
+      { step: 'getDoc', cleanStreamId },
+      error,
+      'تعذر التحقق من مستند البث في قاعدة البيانات.'
+    )
+  );
+  if (!mainSnap.exists()) {
+    console.error('[fsEndTikbookLiveStream] Target stream document does not exist', {
+      functionName: 'fsEndTikbookLiveStream',
+      path: `tikbookLiveStreams/${cleanStreamId}`,
+      payload: { cleanStreamId, reason },
+    });
+    throw new Error('مستند البث المستهدف غير موجود في قاعدة البيانات.');
+  }
+
   const ops: BatchOp[] = [
     {
-      type: 'update',
+      type: 'set',
+      merge: true,
       col: 'tikbookLiveStreams',
-      id: streamId,
+      id: cleanStreamId,
       data: {
         status: 'ended',
         endedReason: reason,
@@ -5120,56 +5251,88 @@ export async function fsEndTikbookLiveStream(
       },
     },
   ];
-  if (pkCleanup?.partnerStreamId && pkCleanup.partnerStreamId !== streamId) {
-    ops.push({
-      type: 'update',
-      col: 'tikbookLiveStreams',
-      id: pkCleanup.partnerStreamId,
-      data: {
-        pkActive: false,
-        ...(pkCleanup.winner ? { pkWinner: pkCleanup.winner } : {}),
-        pkInviteStatus: 'none',
-      },
-    });
+
+  const cleanPartnerId = pkCleanup?.partnerStreamId?.trim();
+  if (cleanPartnerId && isValidFirestoreDocId(cleanPartnerId, 64) && cleanPartnerId !== cleanStreamId) {
+    const partnerSnap = await getDoc(doc(db, 'tikbookLiveStreams', cleanPartnerId)).catch(() => null);
+    if (partnerSnap?.exists()) {
+      ops.push({
+        type: 'set',
+        merge: true,
+        col: 'tikbookLiveStreams',
+        id: cleanPartnerId,
+        data: {
+          pkActive: false,
+          ...(pkCleanup?.winner ? { pkWinner: pkCleanup.winner } : {}),
+          pkInviteStatus: 'none',
+        },
+      });
+    }
   }
-  if (pkCleanup?.clearTargetStreamId && pkCleanup.clearTargetStreamId !== streamId) {
-    ops.push({
-      type: 'update',
-      col: 'tikbookLiveStreams',
-      id: pkCleanup.clearTargetStreamId,
-      data: {
-        pkInviteStatus: 'none',
-        pkInviteFromStreamId: '',
-        pkInviteFromOwnerId: '',
-        pkInviteFromName: '',
-      },
-    });
+
+  const cleanClearTargetId = pkCleanup?.clearTargetStreamId?.trim();
+  if (
+    cleanClearTargetId &&
+    isValidFirestoreDocId(cleanClearTargetId, 64) &&
+    cleanClearTargetId !== cleanStreamId
+  ) {
+    const targetSnap = await getDoc(doc(db, 'tikbookLiveStreams', cleanClearTargetId)).catch(
+      () => null
+    );
+    if (targetSnap?.exists()) {
+      ops.push({
+        type: 'set',
+        merge: true,
+        col: 'tikbookLiveStreams',
+        id: cleanClearTargetId,
+        data: {
+          pkInviteStatus: 'none',
+          pkInviteFromStreamId: '',
+          pkInviteFromOwnerId: '',
+          pkInviteFromName: '',
+        },
+      });
+    }
   }
-  if (pkCleanup?.clearFromStreamId && pkCleanup.clearFromStreamId !== streamId) {
-    ops.push({
-      type: 'update',
-      col: 'tikbookLiveStreams',
-      id: pkCleanup.clearFromStreamId,
-      data: {
-        pkInviteStatus: 'none',
-        pkInviteTargetStreamId: '',
-        pkInviteTargetOwnerId: '',
-        pkInviteTargetName: '',
-      },
-    });
+
+  const cleanClearFromId = pkCleanup?.clearFromStreamId?.trim();
+  if (
+    cleanClearFromId &&
+    isValidFirestoreDocId(cleanClearFromId, 64) &&
+    cleanClearFromId !== cleanStreamId
+  ) {
+    const fromSnap = await getDoc(doc(db, 'tikbookLiveStreams', cleanClearFromId)).catch(
+      () => null
+    );
+    if (fromSnap?.exists()) {
+      ops.push({
+        type: 'set',
+        merge: true,
+        col: 'tikbookLiveStreams',
+        id: cleanClearFromId,
+        data: {
+          pkInviteStatus: 'none',
+          pkInviteTargetStreamId: '',
+          pkInviteTargetOwnerId: '',
+          pkInviteTargetName: '',
+        },
+      });
+    }
   }
-  if (systemMsg) {
+
+  if (systemMsg && isValidFirestoreDocId(systemMsg.id, 64)) {
     ops.push({
       type: 'set',
+      merge: true,
       col: 'tikbookLiveMessages',
       id: systemMsg.id,
       data: sanitizeTikbookLiveMessage(systemMsg),
     });
   }
-  if (log) {
+  if (log && isValidFirestoreDocId(log.id, 64)) {
     ops.push({ type: 'set', col: 'logs', id: log.id, data: sanitizeLog(log) });
   }
-  await commitBatchOps(ops);
+  await commitBatchOps(ops, 'fsEndTikbookLiveStream');
 }
 
 export async function fsSendTikbookLiveSpeech(
@@ -5177,30 +5340,52 @@ export async function fsSendTikbookLiveSpeech(
   speechText: string,
   speechLog: TikbookLiveSpeechLog
 ): Promise<void> {
-  await commitBatchOps([
-    {
-      type: 'update',
-      col: 'tikbookLiveStreams',
-      id: streamId,
-      data: {
-        currentSpeech: clampStr(speechText.trim(), 200),
-        currentSpeechAt: clampStr(speechLog.createdAt, 64),
+  const cleanStreamId = (streamId ?? '').trim();
+  if (!isValidFirestoreDocId(cleanStreamId, 64)) {
+    console.error('[fsSendTikbookLiveSpeech] Invalid streamId', {
+      functionName: 'fsSendTikbookLiveSpeech',
+      path: `tikbookLiveStreams/${streamId ?? ''}`,
+      payload: { streamId, speechText },
+    });
+    throw new Error('معرّف البث غير صالح أو فارغ.');
+  }
+  await commitBatchOps(
+    [
+      {
+        type: 'set',
+        merge: true,
+        col: 'tikbookLiveStreams',
+        id: cleanStreamId,
+        data: {
+          currentSpeech: clampStr(speechText.trim(), 200),
+          currentSpeechAt: clampStr(speechLog.createdAt, 64),
+        },
       },
-    },
-    {
-      type: 'set',
-      col: 'tikbookLiveSpeechLogs',
-      id: speechLog.id,
-      data: sanitizeTikbookLiveSpeechLog(speechLog),
-    },
-  ]);
+      {
+        type: 'set',
+        merge: true,
+        col: 'tikbookLiveSpeechLogs',
+        id: speechLog.id,
+        data: sanitizeTikbookLiveSpeechLog(speechLog),
+      },
+    ],
+    'fsSendTikbookLiveSpeech'
+  );
 }
 
 export async function fsSendTikbookLiveChatMessage(msg: TikbookLiveMessage): Promise<void> {
+  const path = `tikbookLiveMessages/${msg.id}`;
+  const payload = stripUndefined(sanitizeTikbookLiveMessage(msg));
   try {
-    await setDoc(doc(db, 'tikbookLiveMessages', msg.id), sanitizeTikbookLiveMessage(msg));
+    await setDoc(doc(db, 'tikbookLiveMessages', msg.id), payload, { merge: true });
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `tikbookLiveMessages/${msg.id}`);
+    logAndThrowPkFirestoreError(
+      'fsSendTikbookLiveChatMessage',
+      path,
+      payload,
+      error,
+      'تعذر إرسال الرسالة في البث المباشر.'
+    );
   }
 }
 
@@ -5215,74 +5400,199 @@ export async function fsSendTikbookPkInvite(params: {
   targetCharacterId: TikbookLiveCharacterId;
   durationSec: number;
 }): Promise<void> {
-  const safeDuration = Math.max(10, Math.min(3600, Math.round(params.durationSec)));
-  const cleanTargetStreamId = clampStr(params.targetStreamId ?? '', 64);
-  const ops: BatchOp[] = [
-    {
-      type: 'update',
-      col: 'tikbookLiveStreams',
-      id: params.fromStreamId,
-      data: {
-        pkInviteStatus: 'sent',
-        pkInviteTargetStreamId: cleanTargetStreamId,
-        pkInviteTargetOwnerId: clampStr(params.targetOwnerId, 64),
-        pkInviteTargetName: clampStr(params.targetName, 80),
-        pkInviteTargetCharacterId: params.targetCharacterId,
-        pkDurationSec: safeDuration,
-        pkWinner: '',
-      },
-    },
-  ];
-  if (cleanTargetStreamId && cleanTargetStreamId !== params.fromStreamId) {
-    ops.push({
-      type: 'update',
-      col: 'tikbookLiveStreams',
-      id: cleanTargetStreamId,
-      data: {
-        pkInviteStatus: 'received',
-        pkInviteFromStreamId: clampStr(params.fromStreamId, 64),
-        pkInviteFromOwnerId: clampStr(params.fromOwnerId, 64),
-        pkInviteFromName: clampStr(params.fromName, 80),
-        pkInviteFromCharacterId: params.fromCharacterId,
-        pkDurationSec: safeDuration,
-        pkWinner: '',
-      },
+  const cleanFromStreamId = (params.fromStreamId ?? '').trim();
+  const cleanFromOwnerId = (params.fromOwnerId ?? '').trim();
+  const cleanTargetOwnerId = (params.targetOwnerId ?? '').trim();
+  const cleanTargetStreamId = clampStr((params.targetStreamId ?? '').trim(), 64);
+
+  if (
+    !isValidFirestoreDocId(cleanFromStreamId, 64) ||
+    !cleanFromOwnerId ||
+    !cleanTargetOwnerId ||
+    cleanTargetOwnerId === cleanFromOwnerId
+  ) {
+    console.error('[fsSendTikbookPkInvite] Invalid PK invite identifiers', {
+      functionName: 'fsSendTikbookPkInvite',
+      path: `tikbookLiveStreams/${cleanFromStreamId}`,
+      payload: params,
     });
+    throw new Error('بيانات المضيف أو الخصم غير صالحة لإرسال دعوة PK.');
   }
-  await commitBatchOps(ops);
+
+  if (cleanTargetStreamId && !isValidFirestoreDocId(cleanTargetStreamId, 64)) {
+    console.error('[fsSendTikbookPkInvite] Invalid targetStreamId', {
+      functionName: 'fsSendTikbookPkInvite',
+      path: `tikbookLiveStreams/${cleanTargetStreamId}`,
+      payload: params,
+    });
+    throw new Error('معرّف بث الخصم غير صالح.');
+  }
+
+  const fromPath = `tikbookLiveStreams/${cleanFromStreamId}`;
+  const fromRef = doc(db, 'tikbookLiveStreams', cleanFromStreamId);
+  const fromSnap = await getDoc(fromRef).catch((error) =>
+    logAndThrowPkFirestoreError(
+      'fsSendTikbookPkInvite',
+      fromPath,
+      { step: 'getDoc_from', params },
+      error,
+      'تعذر التحقق من بثك المباشر في قاعدة البيانات.'
+    )
+  );
+  if (!fromSnap.exists()) {
+    console.error('[fsSendTikbookPkInvite] Host stream document not found', {
+      functionName: 'fsSendTikbookPkInvite',
+      path: fromPath,
+      payload: params,
+    });
+    throw new Error('مستند بثك المباشر غير موجود في قاعدة البيانات.');
+  }
+  const fromData = fromSnap.data() as Partial<TikbookLiveStream>;
+  if (fromData.status !== 'live') {
+    throw new Error('بثك المباشر قد انتهى ولا يمكن إرسال دعوة PK.');
+  }
+
+  const safeDuration = Math.max(10, Math.min(3600, Math.round(params.durationSec)));
+  const safeFromChar = normalizeLiveCharId(params.fromCharacterId, 'broadcaster');
+  const safeTargetChar = normalizeLiveCharId(params.targetCharacterId, 'suit');
+
+  const hostInvitePayload = stripUndefined({
+    pkInviteStatus: 'sent',
+    pkInviteTargetStreamId: cleanTargetStreamId,
+    pkInviteTargetOwnerId: clampStr(cleanTargetOwnerId, 64),
+    pkInviteTargetName: clampStr((params.targetName || 'المنافس').trim(), 80),
+    pkInviteTargetCharacterId: safeTargetChar,
+    pkDurationSec: safeDuration,
+    pkWinner: '',
+  });
+
+  try {
+    await setDoc(fromRef, hostInvitePayload, { merge: true });
+  } catch (error) {
+    logAndThrowPkFirestoreError(
+      'fsSendTikbookPkInvite',
+      fromPath,
+      hostInvitePayload,
+      error,
+      'تعذر حفظ دعوة PK في مستند بثك المباشر.'
+    );
+  }
+
+  if (cleanTargetStreamId && cleanTargetStreamId !== cleanFromStreamId) {
+    const targetPath = `tikbookLiveStreams/${cleanTargetStreamId}`;
+    const targetRef = doc(db, 'tikbookLiveStreams', cleanTargetStreamId);
+    const targetSnap = await getDoc(targetRef).catch((error) =>
+      logAndThrowPkFirestoreError(
+        'fsSendTikbookPkInvite',
+        targetPath,
+        { step: 'getDoc_target', cleanTargetStreamId },
+        error,
+        'تعذر التحقق من بث الخصم في قاعدة البيانات.'
+      )
+    );
+    if (targetSnap.exists()) {
+      const targetData = targetSnap.data() as Partial<TikbookLiveStream>;
+      if (targetData.status === 'live') {
+        const targetInvitePayload = stripUndefined({
+          pkInviteStatus: 'received',
+          pkInviteFromStreamId: clampStr(cleanFromStreamId, 64),
+          pkInviteFromOwnerId: clampStr(cleanFromOwnerId, 64),
+          pkInviteFromName: clampStr((params.fromName || 'المضيف').trim(), 80),
+          pkInviteFromCharacterId: safeFromChar,
+          pkDurationSec: safeDuration,
+          pkWinner: '',
+        });
+        try {
+          await setDoc(targetRef, targetInvitePayload, { merge: true });
+        } catch (error) {
+          logAndThrowPkFirestoreError(
+            'fsSendTikbookPkInvite',
+            targetPath,
+            targetInvitePayload,
+            error,
+            'تعذر إيصال دعوة PK إلى بث الخصم في قاعدة البيانات.'
+          );
+        }
+      }
+    }
+  }
 }
 
 export async function fsCancelTikbookPkInvite(params: {
   fromStreamId: string;
   targetStreamId?: string;
 }): Promise<void> {
-  const ops: BatchOp[] = [
-    {
-      type: 'update',
-      col: 'tikbookLiveStreams',
-      id: params.fromStreamId,
-      data: {
-        pkInviteStatus: 'none',
-        pkInviteTargetStreamId: '',
-        pkInviteTargetOwnerId: '',
-        pkInviteTargetName: '',
-      },
-    },
-  ];
-  if (params.targetStreamId && params.targetStreamId !== params.fromStreamId) {
-    ops.push({
-      type: 'update',
-      col: 'tikbookLiveStreams',
-      id: params.targetStreamId,
-      data: {
+  const cleanFromStreamId = (params.fromStreamId ?? '').trim();
+  if (!isValidFirestoreDocId(cleanFromStreamId, 64)) {
+    console.error('[fsCancelTikbookPkInvite] Invalid fromStreamId', {
+      functionName: 'fsCancelTikbookPkInvite',
+      path: `tikbookLiveStreams/${params.fromStreamId ?? ''}`,
+      payload: params,
+    });
+    throw new Error('معرّف البث غير صالح لإلغاء الدعوة.');
+  }
+
+  const fromPath = `tikbookLiveStreams/${cleanFromStreamId}`;
+  const fromRef = doc(db, 'tikbookLiveStreams', cleanFromStreamId);
+  const fromSnap = await getDoc(fromRef).catch((error) =>
+    logAndThrowPkFirestoreError(
+      'fsCancelTikbookPkInvite',
+      fromPath,
+      params,
+      error,
+      'تعذر التحقق من مستند البث عند إلغاء الدعوة.'
+    )
+  );
+
+  if (fromSnap.exists()) {
+    const clearHostPayload = {
+      pkInviteStatus: 'none',
+      pkInviteTargetStreamId: '',
+      pkInviteTargetOwnerId: '',
+      pkInviteTargetName: '',
+    };
+    try {
+      await setDoc(fromRef, clearHostPayload, { merge: true });
+    } catch (error) {
+      logAndThrowPkFirestoreError(
+        'fsCancelTikbookPkInvite',
+        fromPath,
+        clearHostPayload,
+        error,
+        'تعذر إلغاء دعوة التحدي في مستند بثك.'
+      );
+    }
+  }
+
+  const cleanTargetStreamId = (params.targetStreamId ?? '').trim();
+  if (
+    cleanTargetStreamId &&
+    isValidFirestoreDocId(cleanTargetStreamId, 64) &&
+    cleanTargetStreamId !== cleanFromStreamId
+  ) {
+    const targetPath = `tikbookLiveStreams/${cleanTargetStreamId}`;
+    const targetRef = doc(db, 'tikbookLiveStreams', cleanTargetStreamId);
+    const targetSnap = await getDoc(targetRef).catch(() => null);
+    if (targetSnap?.exists()) {
+      const clearTargetPayload = {
         pkInviteStatus: 'none',
         pkInviteFromStreamId: '',
         pkInviteFromOwnerId: '',
         pkInviteFromName: '',
-      },
-    });
+      };
+      try {
+        await setDoc(targetRef, clearTargetPayload, { merge: true });
+      } catch (error) {
+        logAndThrowPkFirestoreError(
+          'fsCancelTikbookPkInvite',
+          targetPath,
+          clearTargetPayload,
+          error,
+          'تعذر مسح الدعوة من بث الطرف الآخر.'
+        );
+      }
+    }
   }
-  await commitBatchOps(ops);
 }
 
 export async function fsRespondTikbookPkInvite(params: {
@@ -5302,142 +5612,321 @@ export async function fsRespondTikbookPkInvite(params: {
   hostSysMsg?: TikbookLiveMessage;
   opponentSysMsg?: TikbookLiveMessage;
 }): Promise<void> {
-  const hostRef = doc(db, 'tikbookLiveStreams', params.hostStreamId);
+  const cleanHostStreamId = (params.hostStreamId ?? '').trim();
+  const cleanHostOwnerId = (params.hostOwnerId ?? '').trim();
+  const cleanOpponentOwnerId = (params.opponentOwnerId ?? '').trim();
+  const cleanMatchId = (params.matchId ?? '').trim();
+  const rawOppStreamId = (params.opponentStreamId ?? '').trim();
   const cleanOppStreamId =
-    params.opponentStreamId && params.opponentStreamId !== params.hostStreamId
-      ? params.opponentStreamId
-      : '';
+    rawOppStreamId && rawOppStreamId !== cleanHostStreamId ? rawOppStreamId : '';
+
+  if (!isValidFirestoreDocId(cleanHostStreamId, 64)) {
+    console.error('[fsRespondTikbookPkInvite] Invalid or empty hostStreamId', {
+      functionName: 'fsRespondTikbookPkInvite',
+      path: `tikbookLiveStreams/${params.hostStreamId ?? ''}`,
+      payload: params,
+    });
+    throw new Error('معرّف بث المضيف غير صالح أو فارغ.');
+  }
+
+  if (!cleanHostOwnerId || !cleanOpponentOwnerId || cleanHostOwnerId === cleanOpponentOwnerId) {
+    console.error('[fsRespondTikbookPkInvite] Invalid hostOwnerId or opponentOwnerId', {
+      functionName: 'fsRespondTikbookPkInvite',
+      path: `tikbookLiveStreams/${cleanHostStreamId}`,
+      payload: params,
+    });
+    throw new Error('معرّف المضيف أو الخصم غير صالح أو فارغ.');
+  }
+
+  if (params.accept && !isValidFirestoreDocId(cleanMatchId, 64)) {
+    console.error('[fsRespondTikbookPkInvite] Invalid matchId', {
+      functionName: 'fsRespondTikbookPkInvite',
+      path: `tikbookLiveStreams/${cleanHostStreamId}`,
+      payload: params,
+    });
+    throw new Error('معرّف جولة التحدي غير صالح.');
+  }
+
+  if (rawOppStreamId && !isValidFirestoreDocId(rawOppStreamId, 64)) {
+    console.error('[fsRespondTikbookPkInvite] Invalid opponentStreamId', {
+      functionName: 'fsRespondTikbookPkInvite',
+      path: `tikbookLiveStreams/${rawOppStreamId}`,
+      payload: params,
+    });
+    throw new Error('معرّف بث الخصم غير صالح.');
+  }
+
+  const hostPath = `tikbookLiveStreams/${cleanHostStreamId}`;
+  const hostRef = doc(db, 'tikbookLiveStreams', cleanHostStreamId);
+
+  const hostSnap = await getDoc(hostRef).catch((error) =>
+    logAndThrowPkFirestoreError(
+      'fsRespondTikbookPkInvite',
+      hostPath,
+      { step: 'getDoc_host', cleanHostStreamId },
+      error,
+      'تعذر قراءة بيانات بث المضيف من قاعدة البيانات.'
+    )
+  );
+
+  if (!hostSnap.exists()) {
+    console.error('[fsRespondTikbookPkInvite] Host stream document does not exist', {
+      functionName: 'fsRespondTikbookPkInvite',
+      path: hostPath,
+      payload: {
+        cleanHostStreamId,
+        cleanOppStreamId,
+        cleanOpponentOwnerId,
+        accept: params.accept,
+      },
+    });
+    throw new Error('مستند بث المضيف غير موجود في قاعدة البيانات (ربما انتهى البث).');
+  }
+
+  const hostData = hostSnap.data() as Partial<TikbookLiveStream>;
+  if (hostData.status !== 'live') {
+    console.error('[fsRespondTikbookPkInvite] Host stream is no longer live', {
+      functionName: 'fsRespondTikbookPkInvite',
+      path: hostPath,
+      payload: { hostStatus: hostData.status, accept: params.accept },
+    });
+    throw new Error('البث المرسل للدعوة قد انتهى ولم يعد نشطاً.');
+  }
+
+  const oppPath = cleanOppStreamId ? `tikbookLiveStreams/${cleanOppStreamId}` : '';
   const oppRef = cleanOppStreamId ? doc(db, 'tikbookLiveStreams', cleanOppStreamId) : null;
+  const oppSnap = oppRef
+    ? await getDoc(oppRef).catch((error) =>
+        logAndThrowPkFirestoreError(
+          'fsRespondTikbookPkInvite',
+          oppPath,
+          { step: 'getDoc_opponent', cleanOppStreamId },
+          error,
+          'تعذر قراءة بيانات بثك المباشر من قاعدة البيانات.'
+        )
+      )
+    : null;
+  const oppData = oppSnap && oppSnap.exists() ? (oppSnap.data() as Partial<TikbookLiveStream>) : null;
 
-  try {
-    await runTransaction(db, async (tx) => {
-      const hostSnap = await tx.get(hostRef);
-      const oppSnap = oppRef ? await tx.get(oppRef) : null;
-      if (!hostSnap.exists()) {
-        throw new Error('HOST_STREAM_MISSING');
-      }
-      const hostData = hostSnap.data() as Partial<TikbookLiveStream>;
-      if (hostData.status !== 'live') {
-        throw new Error('HOST_STREAM_ENDED');
-      }
+  if (!params.accept) {
+    const hostDeclinePayload = stripUndefined({
+      pkInviteStatus: 'none',
+      pkInviteTargetStreamId: '',
+      pkInviteTargetOwnerId: '',
+      pkInviteTargetName: '',
+    });
+    try {
+      await setDoc(hostRef, hostDeclinePayload, { merge: true });
+    } catch (error) {
+      logAndThrowPkFirestoreError(
+        'fsRespondTikbookPkInvite',
+        hostPath,
+        hostDeclinePayload,
+        error,
+        'تعذر تحديث حالة رفض الدعوة في مستند بث المضيف.'
+      );
+    }
 
-      if (!params.accept) {
-        tx.update(hostRef, {
-          pkInviteStatus: 'none',
-          pkInviteTargetStreamId: '',
-          pkInviteTargetOwnerId: '',
-          pkInviteTargetName: '',
-        });
-        if (oppRef && oppSnap && oppSnap.exists()) {
-          const oppData = oppSnap.data() as Partial<TikbookLiveStream>;
-          if (oppData.status === 'live') {
-            tx.update(oppRef, {
-              pkInviteStatus: 'none',
-              pkInviteFromStreamId: '',
-              pkInviteFromOwnerId: '',
-              pkInviteFromName: '',
-            });
-          }
-        }
-        if (params.hostSysMsg) {
-          tx.set(
-            doc(db, 'tikbookLiveMessages', params.hostSysMsg.id),
-            stripUndefined(sanitizeTikbookLiveMessage(params.hostSysMsg))
-          );
-        }
-        return;
-      }
-
-      if (hostData.pkActive) {
-        // Idempotent guard if invite was double-tapped or already started with same opponent
-        if (hostData.pkOpponentOwnerId === params.opponentOwnerId) {
-          if (oppRef && oppSnap && oppSnap.exists()) {
-            const oppData = oppSnap.data() as Partial<TikbookLiveStream>;
-            if (oppData.status === 'live') {
-              tx.update(oppRef, {
-                status: 'ended',
-                endedReason: 'pk_merged',
-                endedAt: clampStr(params.startedAt, 64),
-                pkRedirectStreamId: clampStr(params.hostStreamId, 64),
-                pkActive: false,
-                pkInviteStatus: 'none',
-                pkInviteFromStreamId: '',
-                pkInviteFromOwnerId: '',
-                pkInviteFromName: '',
-                pkInviteTargetStreamId: '',
-                pkInviteTargetOwnerId: '',
-                pkInviteTargetName: '',
-              });
-            }
-          }
-          return;
-        }
-        throw new Error('HOST_ALREADY_IN_PK');
-      }
-
-      const safeDuration = Math.max(10, Math.min(3600, Math.round(params.durationSec)));
-      tx.update(hostRef, {
-        pkActive: true,
-        pkMatchId: clampStr(params.matchId, 64),
-        pkHostStreamId: clampStr(params.hostStreamId, 64),
-        pkHostOwnerId: clampStr(params.hostOwnerId, 64),
-        pkHostName: clampStr(params.hostName, 80),
-        pkHostCharacterId: params.hostCharacterId,
-        pkOpponentStreamId: clampStr(cleanOppStreamId, 64),
-        pkOpponentOwnerId: clampStr(params.opponentOwnerId, 64),
-        pkOpponentName: clampStr(params.opponentName, 80),
-        pkOpponentCharacterId: params.opponentCharacterId,
-        pkHostScore: 0,
-        pkOpponentScore: 0,
-        pkMultiplier: 1,
-        pkDurationSec: safeDuration,
-        pkStartedAt: clampStr(params.startedAt, 64),
-        pkEndsAt: clampStr(params.endsAt, 64),
-        pkWinner: '',
+    if (oppRef && oppSnap && oppSnap.exists() && oppData?.status === 'live') {
+      const oppDeclinePayload = stripUndefined({
         pkInviteStatus: 'none',
         pkInviteFromStreamId: '',
         pkInviteFromOwnerId: '',
         pkInviteFromName: '',
-        pkInviteTargetStreamId: '',
-        pkInviteTargetOwnerId: '',
-        pkInviteTargetName: '',
       });
+      try {
+        await setDoc(oppRef, oppDeclinePayload, { merge: true });
+      } catch (error) {
+        logAndThrowPkFirestoreError(
+          'fsRespondTikbookPkInvite',
+          oppPath,
+          oppDeclinePayload,
+          error,
+          'تعذر مسح دعوة PK من مستند بثك.'
+        );
+      }
+    }
 
-      if (oppRef && oppSnap && oppSnap.exists()) {
-        const oppData = oppSnap.data() as Partial<TikbookLiveStream>;
-        if (oppData.status === 'live') {
-          tx.update(oppRef, {
-            status: 'ended',
-            endedReason: 'pk_merged',
-            endedAt: clampStr(params.startedAt, 64),
-            pkRedirectStreamId: clampStr(params.hostStreamId, 64),
-            pkActive: false,
-            pkInviteStatus: 'none',
-            pkInviteFromStreamId: '',
-            pkInviteFromOwnerId: '',
-            pkInviteFromName: '',
-            pkInviteTargetStreamId: '',
-            pkInviteTargetOwnerId: '',
-            pkInviteTargetName: '',
-          });
+    if (params.hostSysMsg && isValidFirestoreDocId(params.hostSysMsg.id, 64)) {
+      const msgPath = `tikbookLiveMessages/${params.hostSysMsg.id}`;
+      const msgPayload = stripUndefined(sanitizeTikbookLiveMessage(params.hostSysMsg));
+      try {
+        await setDoc(doc(db, 'tikbookLiveMessages', params.hostSysMsg.id), msgPayload, {
+          merge: true,
+        });
+      } catch (error) {
+        console.error('[fsRespondTikbookPkInvite] Failed to write decline system message', {
+          functionName: 'fsRespondTikbookPkInvite',
+          path: msgPath,
+          payload: msgPayload,
+          error,
+        });
+      }
+    }
+    return;
+  }
+
+  if (hostData.pkActive) {
+    if (hostData.pkOpponentOwnerId === cleanOpponentOwnerId) {
+      if (oppRef && oppSnap && oppSnap.exists() && oppData?.status === 'live') {
+        const oppIdempotentMergePayload = stripUndefined({
+          status: 'ended',
+          endedReason: 'pk_merged',
+          endedAt: clampStr(params.startedAt, 64),
+          pkRedirectStreamId: clampStr(cleanHostStreamId, 64),
+          pkActive: false,
+          pkInviteStatus: 'none',
+          pkInviteFromStreamId: '',
+          pkInviteFromOwnerId: '',
+          pkInviteFromName: '',
+          pkInviteTargetStreamId: '',
+          pkInviteTargetOwnerId: '',
+          pkInviteTargetName: '',
+        });
+        try {
+          await setDoc(oppRef, oppIdempotentMergePayload, { merge: true });
+        } catch (error) {
+          logAndThrowPkFirestoreError(
+            'fsRespondTikbookPkInvite',
+            oppPath,
+            oppIdempotentMergePayload,
+            error,
+            'تعذر إغلاق بثك بعد تفعيل الجولة.'
+          );
         }
       }
+      return;
+    }
+    throw new Error('بدأ المضيف جولة PK مع منافس آخر بالفعل.');
+  }
 
-      if (params.hostSysMsg) {
-        tx.set(
-          doc(db, 'tikbookLiveMessages', params.hostSysMsg.id),
-          stripUndefined(sanitizeTikbookLiveMessage(params.hostSysMsg))
-        );
-      }
-      if (cleanOppStreamId && params.opponentSysMsg) {
-        tx.set(
-          doc(db, 'tikbookLiveMessages', params.opponentSysMsg.id),
-          stripUndefined(sanitizeTikbookLiveMessage(params.opponentSysMsg))
-        );
-      }
+  const hostInviteMatches =
+    hostData.pkInviteStatus === 'sent' &&
+    (!hostData.pkInviteTargetOwnerId || hostData.pkInviteTargetOwnerId === cleanOpponentOwnerId);
+  const oppInviteMatches = Boolean(
+    oppData &&
+      oppData.pkInviteStatus === 'received' &&
+      oppData.pkInviteFromStreamId === cleanHostStreamId
+  );
+
+  if (!hostInviteMatches && !oppInviteMatches) {
+    console.error('[fsRespondTikbookPkInvite] Invite is no longer active or does not match opponent', {
+      functionName: 'fsRespondTikbookPkInvite',
+      path: hostPath,
+      payload: {
+        hostInviteStatus: hostData.pkInviteStatus,
+        hostInviteTargetOwnerId: hostData.pkInviteTargetOwnerId,
+        oppInviteStatus: oppData?.pkInviteStatus,
+        oppInviteFromStreamId: oppData?.pkInviteFromStreamId,
+        cleanOpponentOwnerId,
+      },
     });
+    throw new Error('لم تعد دعوة التحدي نشطة أو تم إلغاؤها من المضيف.');
+  }
+
+  const safeDuration = Math.max(10, Math.min(3600, Math.round(Number(params.durationSec) || 180)));
+  const safeHostChar = normalizeLiveCharId(params.hostCharacterId || hostData.characterId, 'broadcaster');
+  const safeOppChar = normalizeLiveCharId(params.opponentCharacterId || oppData?.characterId, 'suit');
+
+  const hostAcceptPayload = stripUndefined({
+    pkActive: true,
+    pkMatchId: clampStr(cleanMatchId, 64),
+    pkHostStreamId: clampStr(cleanHostStreamId, 64),
+    pkHostOwnerId: clampStr(cleanHostOwnerId, 64),
+    pkHostName: clampStr((params.hostName || hostData.broadcasterName || 'المضيف').trim(), 80),
+    pkHostCharacterId: safeHostChar,
+    pkOpponentStreamId: clampStr(cleanOppStreamId, 64),
+    pkOpponentOwnerId: clampStr(cleanOpponentOwnerId, 64),
+    pkOpponentName: clampStr((params.opponentName || 'المنافس').trim(), 80),
+    pkOpponentCharacterId: safeOppChar,
+    pkHostScore: 0,
+    pkOpponentScore: 0,
+    pkMultiplier: 1,
+    pkDurationSec: safeDuration,
+    pkStartedAt: clampStr(params.startedAt, 64),
+    pkEndsAt: clampStr(params.endsAt, 64),
+    pkWinner: '',
+    pkInviteStatus: 'none',
+    pkInviteFromStreamId: '',
+    pkInviteFromOwnerId: '',
+    pkInviteFromName: '',
+    pkInviteTargetStreamId: '',
+    pkInviteTargetOwnerId: '',
+    pkInviteTargetName: '',
+  });
+
+  try {
+    await setDoc(hostRef, hostAcceptPayload, { merge: true });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `tikbookLiveStreams/${params.hostStreamId}`);
+    logAndThrowPkFirestoreError(
+      'fsRespondTikbookPkInvite',
+      hostPath,
+      hostAcceptPayload,
+      error,
+      'تعذر تحديث مستند بث المضيف لبدء جولة PK.'
+    );
+  }
+
+  if (oppRef && oppSnap && oppSnap.exists() && oppData?.status === 'live') {
+    const oppMergePayload = stripUndefined({
+      status: 'ended',
+      endedReason: 'pk_merged',
+      endedAt: clampStr(params.startedAt, 64),
+      pkRedirectStreamId: clampStr(cleanHostStreamId, 64),
+      pkActive: false,
+      pkInviteStatus: 'none',
+      pkInviteFromStreamId: '',
+      pkInviteFromOwnerId: '',
+      pkInviteFromName: '',
+      pkInviteTargetStreamId: '',
+      pkInviteTargetOwnerId: '',
+      pkInviteTargetName: '',
+    });
+    try {
+      await setDoc(oppRef, oppMergePayload, { merge: true });
+    } catch (error) {
+      logAndThrowPkFirestoreError(
+        'fsRespondTikbookPkInvite',
+        oppPath,
+        oppMergePayload,
+        error,
+        'بدأت الجولة ولكن تعذر تحديث وإغلاق مستند بثك السابق.'
+      );
+    }
+  }
+
+  if (params.hostSysMsg && isValidFirestoreDocId(params.hostSysMsg.id, 64)) {
+    const hostMsgPath = `tikbookLiveMessages/${params.hostSysMsg.id}`;
+    const hostMsgPayload = stripUndefined(sanitizeTikbookLiveMessage(params.hostSysMsg));
+    try {
+      await setDoc(doc(db, 'tikbookLiveMessages', params.hostSysMsg.id), hostMsgPayload, {
+        merge: true,
+      });
+    } catch (error) {
+      console.error('[fsRespondTikbookPkInvite] Failed to write host start message', {
+        functionName: 'fsRespondTikbookPkInvite',
+        path: hostMsgPath,
+        payload: hostMsgPayload,
+        error,
+      });
+    }
+  }
+
+  if (cleanOppStreamId && params.opponentSysMsg && isValidFirestoreDocId(params.opponentSysMsg.id, 64)) {
+    const oppMsgPath = `tikbookLiveMessages/${params.opponentSysMsg.id}`;
+    const oppMsgPayload = stripUndefined(sanitizeTikbookLiveMessage(params.opponentSysMsg));
+    try {
+      await setDoc(doc(db, 'tikbookLiveMessages', params.opponentSysMsg.id), oppMsgPayload, {
+        merge: true,
+      });
+    } catch (error) {
+      console.error('[fsRespondTikbookPkInvite] Failed to write opponent merge message', {
+        functionName: 'fsRespondTikbookPkInvite',
+        path: oppMsgPath,
+        payload: oppMsgPayload,
+        error,
+      });
+    }
   }
 }
 
@@ -5446,23 +5935,63 @@ export async function fsSetTikbookPkMultiplier(
   multiplier: 1 | 2 | 3 | 5,
   partnerStreamId?: string
 ): Promise<void> {
-  const ops: BatchOp[] = [
-    {
-      type: 'update',
-      col: 'tikbookLiveStreams',
-      id: streamId,
-      data: { pkMultiplier: multiplier },
-    },
-  ];
-  if (partnerStreamId && partnerStreamId !== streamId) {
-    ops.push({
-      type: 'update',
-      col: 'tikbookLiveStreams',
-      id: partnerStreamId,
-      data: { pkMultiplier: multiplier },
+  const cleanStreamId = (streamId ?? '').trim();
+  if (!isValidFirestoreDocId(cleanStreamId, 64)) {
+    console.error('[fsSetTikbookPkMultiplier] Invalid streamId', {
+      functionName: 'fsSetTikbookPkMultiplier',
+      path: `tikbookLiveStreams/${streamId ?? ''}`,
+      payload: { streamId, multiplier, partnerStreamId },
     });
+    throw new Error('معرّف البث غير صالح لتحديث المضاعف.');
   }
-  await commitBatchOps(ops);
+
+  const streamPath = `tikbookLiveStreams/${cleanStreamId}`;
+  const streamRef = doc(db, 'tikbookLiveStreams', cleanStreamId);
+  const streamSnap = await getDoc(streamRef).catch((error) =>
+    logAndThrowPkFirestoreError(
+      'fsSetTikbookPkMultiplier',
+      streamPath,
+      { multiplier },
+      error,
+      'تعذر التحقق من مستند البث لتحديث المضاعف.'
+    )
+  );
+  if (!streamSnap.exists()) {
+    throw new Error('مستند البث غير موجود في قاعدة البيانات.');
+  }
+
+  const multPayload = { pkMultiplier: multiplier };
+  try {
+    await setDoc(streamRef, multPayload, { merge: true });
+  } catch (error) {
+    logAndThrowPkFirestoreError(
+      'fsSetTikbookPkMultiplier',
+      streamPath,
+      multPayload,
+      error,
+      'تعذر تحديث مضاعف النقاط في قاعدة البيانات.'
+    );
+  }
+
+  const cleanPartnerId = (partnerStreamId ?? '').trim();
+  if (cleanPartnerId && isValidFirestoreDocId(cleanPartnerId, 64) && cleanPartnerId !== cleanStreamId) {
+    const partnerPath = `tikbookLiveStreams/${cleanPartnerId}`;
+    const partnerRef = doc(db, 'tikbookLiveStreams', cleanPartnerId);
+    const partnerSnap = await getDoc(partnerRef).catch(() => null);
+    if (partnerSnap?.exists()) {
+      try {
+        await setDoc(partnerRef, multPayload, { merge: true });
+      } catch (error) {
+        logAndThrowPkFirestoreError(
+          'fsSetTikbookPkMultiplier',
+          partnerPath,
+          multPayload,
+          error,
+          'تعذر مزامنة مضاعف النقاط مع بث الطرف الآخر.'
+        );
+      }
+    }
+  }
 }
 
 export async function fsEndTikbookPkBattle(params: {
@@ -5472,47 +6001,80 @@ export async function fsEndTikbookPkBattle(params: {
   systemMsg?: TikbookLiveMessage;
   partnerSystemMsg?: TikbookLiveMessage;
 }): Promise<void> {
+  const cleanStreamId = (params.streamId ?? '').trim();
+  if (!isValidFirestoreDocId(cleanStreamId, 64)) {
+    console.error('[fsEndTikbookPkBattle] Invalid streamId', {
+      functionName: 'fsEndTikbookPkBattle',
+      path: `tikbookLiveStreams/${params.streamId ?? ''}`,
+      payload: params,
+    });
+    throw new Error('معرّف البث غير صالح لإنهاء جولة PK.');
+  }
+
+  const streamPath = `tikbookLiveStreams/${cleanStreamId}`;
+  const streamRef = doc(db, 'tikbookLiveStreams', cleanStreamId);
+  const streamSnap = await getDoc(streamRef).catch((error) =>
+    logAndThrowPkFirestoreError(
+      'fsEndTikbookPkBattle',
+      streamPath,
+      params,
+      error,
+      'تعذر التحقق من مستند البث عند إنهاء الجولة.'
+    )
+  );
+  if (!streamSnap.exists()) {
+    throw new Error('مستند البث المستهدف غير موجود في قاعدة البيانات.');
+  }
+
+  const endPayload = {
+    pkActive: false,
+    pkWinner: params.winner,
+    pkInviteStatus: 'none',
+  };
+
   const ops: BatchOp[] = [
     {
-      type: 'update',
+      type: 'set',
+      merge: true,
       col: 'tikbookLiveStreams',
-      id: params.streamId,
-      data: {
-        pkActive: false,
-        pkWinner: params.winner,
-        pkInviteStatus: 'none',
-      },
+      id: cleanStreamId,
+      data: endPayload,
     },
   ];
-  if (params.partnerStreamId && params.partnerStreamId !== params.streamId) {
-    ops.push({
-      type: 'update',
-      col: 'tikbookLiveStreams',
-      id: params.partnerStreamId,
-      data: {
-        pkActive: false,
-        pkWinner: params.winner,
-        pkInviteStatus: 'none',
-      },
-    });
+
+  const cleanPartnerId = (params.partnerStreamId ?? '').trim();
+  if (cleanPartnerId && isValidFirestoreDocId(cleanPartnerId, 64) && cleanPartnerId !== cleanStreamId) {
+    const partnerSnap = await getDoc(doc(db, 'tikbookLiveStreams', cleanPartnerId)).catch(() => null);
+    if (partnerSnap?.exists()) {
+      ops.push({
+        type: 'set',
+        merge: true,
+        col: 'tikbookLiveStreams',
+        id: cleanPartnerId,
+        data: endPayload,
+      });
+    }
   }
-  if (params.systemMsg) {
+
+  if (params.systemMsg && isValidFirestoreDocId(params.systemMsg.id, 64)) {
     ops.push({
       type: 'set',
+      merge: true,
       col: 'tikbookLiveMessages',
       id: params.systemMsg.id,
       data: sanitizeTikbookLiveMessage(params.systemMsg),
     });
   }
-  if (params.partnerSystemMsg) {
+  if (params.partnerSystemMsg && isValidFirestoreDocId(params.partnerSystemMsg.id, 64)) {
     ops.push({
       type: 'set',
+      merge: true,
       col: 'tikbookLiveMessages',
       id: params.partnerSystemMsg.id,
       data: sanitizeTikbookLiveMessage(params.partnerSystemMsg),
     });
   }
-  await commitBatchOps(ops);
+  await commitBatchOps(ops, 'fsEndTikbookPkBattle');
 }
 
 export async function fsIncrementTikbookLiveLikes(
@@ -5522,6 +6084,15 @@ export async function fsIncrementTikbookLiveLikes(
   pkMultiplier?: 1 | 2 | 3 | 5,
   pkPartnerStreamId?: string
 ): Promise<void> {
+  const cleanStreamId = (streamId ?? '').trim();
+  if (!isValidFirestoreDocId(cleanStreamId, 64)) {
+    console.error('[fsIncrementTikbookLiveLikes] Invalid streamId', {
+      functionName: 'fsIncrementTikbookLiveLikes',
+      path: `tikbookLiveStreams/${streamId ?? ''}`,
+      payload: { streamId, delta, pkTargetSide, pkMultiplier, pkPartnerStreamId },
+    });
+    return;
+  }
   const safeDelta = Math.max(1, Math.min(200, Math.round(delta)));
   const mult = pkMultiplier === 2 || pkMultiplier === 3 || pkMultiplier === 5 ? pkMultiplier : 1;
   const updateData: Record<string, unknown> = {
@@ -5537,25 +6108,29 @@ export async function fsIncrementTikbookLiveLikes(
   }
   const ops: BatchOp[] = [
     {
-      type: 'update',
+      type: 'set',
+      merge: true,
       col: 'tikbookLiveStreams',
-      id: streamId,
+      id: cleanStreamId,
       data: updateData,
     },
   ];
+  const cleanPartnerId = (pkPartnerStreamId ?? '').trim();
   if (
-    pkPartnerStreamId &&
-    pkPartnerStreamId !== streamId &&
+    cleanPartnerId &&
+    isValidFirestoreDocId(cleanPartnerId, 64) &&
+    cleanPartnerId !== cleanStreamId &&
     Object.keys(partnerScoreUpdate).length > 0
   ) {
     ops.push({
-      type: 'update',
+      type: 'set',
+      merge: true,
       col: 'tikbookLiveStreams',
-      id: pkPartnerStreamId,
+      id: cleanPartnerId,
       data: partnerScoreUpdate,
     });
   }
-  await commitBatchOps(ops);
+  await commitBatchOps(ops, 'fsIncrementTikbookLiveLikes');
 }
 
 export async function fsSendTikbookLiveGift(params: {
@@ -5570,6 +6145,17 @@ export async function fsSendTikbookLiveGift(params: {
   pkTargetSide?: 'host' | 'opponent';
   pkPointsDelta?: number;
 }): Promise<void> {
+  const cleanStreamId = (params.streamId ?? '').trim();
+  const cleanSupporterId = (params.supporterCitizenId ?? '').trim();
+  if (!isValidFirestoreDocId(cleanStreamId, 64) || !isValidFirestoreDocId(cleanSupporterId, 64)) {
+    console.error('[fsSendTikbookLiveGift] Invalid streamId or supporterCitizenId', {
+      functionName: 'fsSendTikbookLiveGift',
+      path: `tikbookLiveStreams/${cleanStreamId}`,
+      payload: params,
+    });
+    throw new Error('بيانات البث أو الداعم غير صالحة لإرسال الهدية.');
+  }
+
   const streamUpdateData: Record<string, unknown> = {
     giftsCount: increment(1),
     totalGiftsValue: increment(Math.abs(params.giftAmount)),
@@ -5593,43 +6179,50 @@ export async function fsSendTikbookLiveGift(params: {
     {
       type: 'update',
       col: 'citizens',
-      id: params.supporterCitizenId,
+      id: cleanSupporterId,
       data: { balance: increment(-Math.abs(params.giftAmount)) },
     },
     {
-      type: 'update',
+      type: 'set',
+      merge: true,
       col: 'tikbookLiveStreams',
-      id: params.streamId,
+      id: cleanStreamId,
       data: streamUpdateData,
     },
     {
       type: 'set',
+      merge: true,
       col: 'tikbookLiveMessages',
       id: params.liveMessage.id,
       data: sanitizeTikbookLiveMessage(params.liveMessage),
     },
     {
       type: 'set',
+      merge: true,
       col: 'tikbookLiveGiftRecords',
       id: params.giftRecord.id,
       data: sanitizeTikbookLiveGiftRecord(params.giftRecord),
     },
   ];
+  const cleanPartnerId = (params.pkPartnerStreamId ?? '').trim();
   if (
-    params.pkPartnerStreamId &&
-    params.pkPartnerStreamId !== params.streamId &&
+    cleanPartnerId &&
+    isValidFirestoreDocId(cleanPartnerId, 64) &&
+    cleanPartnerId !== cleanStreamId &&
     Object.keys(partnerScoreUpdate).length > 0
   ) {
     ops.push({
-      type: 'update',
+      type: 'set',
+      merge: true,
       col: 'tikbookLiveStreams',
-      id: params.pkPartnerStreamId,
+      id: cleanPartnerId,
       data: partnerScoreUpdate,
     });
   }
   if (
     params.broadcasterCitizenId &&
-    params.broadcasterCitizenId !== params.supporterCitizenId
+    isValidFirestoreDocId(params.broadcasterCitizenId, 64) &&
+    params.broadcasterCitizenId !== cleanSupporterId
   ) {
     ops.push({
       type: 'update',
@@ -5638,15 +6231,16 @@ export async function fsSendTikbookLiveGift(params: {
       data: { balance: increment(Math.abs(params.giftAmount)) },
     });
   }
-  if (params.bankTx) {
+  if (params.bankTx && isValidFirestoreDocId(params.bankTx.id, 64)) {
     ops.push({
       type: 'set',
+      merge: true,
       col: 'bankTransactions',
       id: params.bankTx.id,
       data: sanitizeBankTx(params.bankTx),
     });
   }
-  await commitBatchOps(ops);
+  await commitBatchOps(ops, 'fsSendTikbookLiveGift');
 }
 
 export async function fsSetTikbookLiveBan(
@@ -5684,10 +6278,33 @@ export async function fsMarkDirectMessagesRead(
 }
 
 export async function fsUpsertLiveViewer(viewer: TikbookLiveViewer): Promise<void> {
+  const cleanId = (viewer.id ?? '').trim();
+  const cleanStreamId = (viewer.streamId ?? '').trim();
+  const cleanViewerOwnerId = (viewer.viewerOwnerId ?? '').trim();
+  if (
+    !isValidFirestoreDocId(cleanId, 140) ||
+    !isValidFirestoreDocId(cleanStreamId, 64) ||
+    !cleanViewerOwnerId
+  ) {
+    console.error('[fsUpsertLiveViewer] Invalid viewer identifier', {
+      functionName: 'fsUpsertLiveViewer',
+      path: `tikbookLiveViewers/${cleanId}`,
+      payload: viewer,
+    });
+    return;
+  }
+  const path = `tikbookLiveViewers/${cleanId}`;
+  const payload = stripUndefined(sanitizeTikbookLiveViewer(viewer));
   try {
-    await setDoc(doc(db, 'tikbookLiveViewers', viewer.id), sanitizeTikbookLiveViewer(viewer));
+    await setDoc(doc(db, 'tikbookLiveViewers', cleanId), payload, { merge: true });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `tikbookLiveViewers/${viewer.id}`);
+    logAndThrowPkFirestoreError(
+      'fsUpsertLiveViewer',
+      path,
+      payload,
+      error,
+      'تعذر تسجيل وجود المشاهد في البث.'
+    );
   }
 }
 
@@ -5705,32 +6322,67 @@ export async function fsMigrateTikbookLiveViewers(
   toStreamId: string,
   viewers: TikbookLiveViewer[]
 ): Promise<void> {
-  if (!fromStreamId || !toStreamId || fromStreamId === toStreamId || viewers.length === 0) return;
+  const cleanFromId = (fromStreamId ?? '').trim();
+  const cleanToId = (toStreamId ?? '').trim();
+  if (
+    !isValidFirestoreDocId(cleanFromId, 64) ||
+    !isValidFirestoreDocId(cleanToId, 64) ||
+    cleanFromId === cleanToId ||
+    viewers.length === 0
+  ) {
+    return;
+  }
+
+  const targetStreamSnap = await getDoc(doc(db, 'tikbookLiveStreams', cleanToId)).catch((error) => {
+    console.error('[fsMigrateTikbookLiveViewers] Failed verifying target stream', {
+      functionName: 'fsMigrateTikbookLiveViewers',
+      path: `tikbookLiveStreams/${cleanToId}`,
+      payload: { cleanFromId, cleanToId },
+      error,
+    });
+    return null;
+  });
+  if (!targetStreamSnap?.exists()) {
+    console.error('[fsMigrateTikbookLiveViewers] Target stream missing for viewer migration', {
+      functionName: 'fsMigrateTikbookLiveViewers',
+      path: `tikbookLiveStreams/${cleanToId}`,
+      payload: { cleanFromId, cleanToId },
+    });
+    return;
+  }
+
   const nowIso = new Date().toISOString();
   const ops: BatchOp[] = [];
   for (const v of viewers) {
-    if (!v.viewerOwnerId) continue;
+    const cleanViewerOwnerId = (v.viewerOwnerId ?? '').trim();
+    if (!cleanViewerOwnerId) continue;
+    const sanitizedOwnerPart = cleanViewerOwnerId.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const nextViewerId = `${cleanToId}__${sanitizedOwnerPart}`.slice(0, 140);
+    if (!isValidFirestoreDocId(nextViewerId, 140)) continue;
     const nextViewer: TikbookLiveViewer = {
-      id: `${toStreamId}__${v.viewerOwnerId}`,
-      streamId: toStreamId,
-      viewerOwnerId: v.viewerOwnerId,
+      id: nextViewerId,
+      streamId: cleanToId,
+      viewerOwnerId: cleanViewerOwnerId,
       viewerName: v.viewerName || 'مشاهد',
       lastSeenAt: nowIso,
     };
     ops.push({
       type: 'set',
+      merge: true,
       col: 'tikbookLiveViewers',
       id: nextViewer.id,
       data: sanitizeTikbookLiveViewer(nextViewer),
     });
-    ops.push({
-      type: 'delete',
-      col: 'tikbookLiveViewers',
-      id: v.id,
-    });
+    if (v.id && isValidFirestoreDocId(v.id, 140) && v.id !== nextViewer.id) {
+      ops.push({
+        type: 'delete',
+        col: 'tikbookLiveViewers',
+        id: v.id,
+      });
+    }
   }
   if (ops.length > 0) {
-    await commitBatchOps(ops);
+    await commitBatchOps(ops, 'fsMigrateTikbookLiveViewers');
   }
 }
 

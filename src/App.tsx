@@ -441,8 +441,15 @@ export default function App() {
   const mobileSearchBoxRef = useRef<HTMLDivElement>(null);
 
   const addToast = (type: ToastMessage['type'], text: string) => {
+    const cleanText = text.trim();
+    if (!cleanText) return;
     const id = generateId('toast');
-    setToasts((prev) => [...prev, { id, type, text }]);
+    setToasts((prev) => {
+      if (prev.some((t) => t.type === type && t.text === cleanText)) {
+        return prev;
+      }
+      return [...prev, { id, type, text: cleanText }];
+    });
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4500);
@@ -555,13 +562,18 @@ export default function App() {
 
   const runCloudOp = (promise: Promise<void>, fallbackErrMsg: string) => {
     promise.catch((err) => {
-      console.error(err);
+      console.error('[runCloudOp]', { fallbackErrMsg, err });
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('operationType') || msg.includes('Missing or insufficient permissions')) {
+      if (
+        msg.includes('Missing or insufficient permissions') ||
+        msg.includes('permission-denied')
+      ) {
         setFatalError(err instanceof Error ? err : new Error(msg));
         return;
       }
-      addToast('error', fallbackErrMsg);
+      const displayMsg =
+        err instanceof Error && msg && !msg.startsWith('{') ? msg : fallbackErrMsg;
+      addToast('error', displayMsg);
     });
   };
 
@@ -2249,22 +2261,28 @@ export default function App() {
       durationSec: 60 | 180 | 300 | 600;
     }
   ): Promise<string | null> => {
+    const cleanStreamId = (streamId ?? '').trim();
+    const cleanTargetOwnerId = (payload.targetOwnerId ?? '').trim();
+    if (!cleanStreamId || cleanStreamId.includes('/')) {
+      return 'معرّف البث المباشر غير صالح.';
+    }
     const identity = getPhoneSocialIdentity();
-    if (!identity) return 'يجب تسجيل الدخول أولاً.';
-    const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!identity || !identity.ownerId.trim()) return 'يجب تسجيل الدخول أولاً.';
+    const stream = db.tikbookLiveStreams.find((s) => s.id === cleanStreamId);
     if (!stream || stream.status !== 'live') return 'بثك المباشر غير نشط حالياً.';
     if (stream.broadcasterOwnerId !== identity.ownerId) {
       return 'فقط صاحب البث يمكنه إرسال دعوة PK.';
     }
     if (stream.pkActive) return 'يوجد تحدي PK نشط حالياً في هذا البث.';
-    if (!payload.targetOwnerId || payload.targetOwnerId === identity.ownerId) {
+    if (!cleanTargetOwnerId || cleanTargetOwnerId === identity.ownerId.trim()) {
       return 'لا يمكنك إرسال دعوة تحدي PK لنفسك؛ اختر شخصاً حقيقياً آخر.';
     }
 
-    const resolvedTargetStream = payload.targetStreamId
-      ? db.tikbookLiveStreams.find((s) => s.id === payload.targetStreamId && s.status === 'live')
+    const cleanTargetStreamId = (payload.targetStreamId ?? '').trim();
+    const resolvedTargetStream = cleanTargetStreamId
+      ? db.tikbookLiveStreams.find((s) => s.id === cleanTargetStreamId && s.status === 'live')
       : db.tikbookLiveStreams.find(
-          (s) => s.status === 'live' && s.broadcasterOwnerId === payload.targetOwnerId
+          (s) => s.status === 'live' && s.broadcasterOwnerId === cleanTargetOwnerId
         );
 
     if (
@@ -2283,7 +2301,7 @@ export default function App() {
         fromName: stream.broadcasterName,
         fromCharacterId: stream.characterId,
         targetStreamId: resolvedTargetStream?.id,
-        targetOwnerId: payload.targetOwnerId,
+        targetOwnerId: cleanTargetOwnerId,
         targetName: resolvedTargetStream?.broadcasterName ?? payload.targetName,
         targetCharacterId: resolvedTargetStream?.characterId ?? payload.targetCharacterId,
         durationSec: payload.durationSec,
@@ -2293,8 +2311,15 @@ export default function App() {
         `تم إرسال دعوة تحدي PK إلى ${resolvedTargetStream?.broadcasterName ?? payload.targetName}!`
       );
       return null;
-    } catch {
-      return 'تعذر إرسال دعوة PK عبر السحابة.';
+    } catch (err) {
+      console.error('[handleSendLivePkInvite] Failed to send PK invite', {
+        functionName: 'handleSendLivePkInvite',
+        streamId: cleanStreamId,
+        payload,
+        err,
+      });
+      const msg = err instanceof Error ? err.message : '';
+      return msg && !msg.startsWith('{') ? msg : 'تعذر إرسال دعوة PK عبر السحابة.';
     }
   };
 
@@ -2315,10 +2340,17 @@ export default function App() {
     streamId: string,
     accept: boolean
   ): Promise<{ error?: string; hostStreamId?: string }> => {
-    const identity = getPhoneSocialIdentity();
-    if (!identity) return { error: 'يجب تسجيل الدخول أولاً.' };
+    const cleanStreamId = (streamId ?? '').trim();
+    if (!cleanStreamId || cleanStreamId.includes('/')) {
+      return { error: 'معرّف البث الخاص بالدعوة غير صالح أو فارغ.' };
+    }
 
-    const refStream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    const identity = getPhoneSocialIdentity();
+    if (!identity || !identity.ownerId.trim()) {
+      return { error: 'يجب تسجيل الدخول أولاً.' };
+    }
+
+    const refStream = db.tikbookLiveStreams.find((s) => s.id === cleanStreamId);
     if (!refStream || refStream.status !== 'live') {
       return { error: 'لم تعد الدعوة أو البث متاحاً.' };
     }
@@ -2329,13 +2361,16 @@ export default function App() {
     if (
       refStream.pkInviteStatus === 'received' &&
       refStream.broadcasterOwnerId === identity.ownerId &&
-      refStream.pkInviteFromStreamId
+      refStream.pkInviteFromStreamId?.trim() &&
+      refStream.pkInviteFromOwnerId?.trim()
     ) {
       opponentStream = refStream;
-      hostStream = db.tikbookLiveStreams.find((s) => s.id === refStream.pkInviteFromStreamId);
+      hostStream = db.tikbookLiveStreams.find(
+        (s) => s.id === refStream.pkInviteFromStreamId?.trim()
+      );
     } else if (
       refStream.pkInviteStatus === 'sent' &&
-      refStream.pkInviteTargetOwnerId === identity.ownerId
+      refStream.pkInviteTargetOwnerId?.trim() === identity.ownerId.trim()
     ) {
       hostStream = refStream;
       opponentStream = db.tikbookLiveStreams.find(
@@ -2348,12 +2383,20 @@ export default function App() {
       return { error: 'لا توجد دعوة تحدي PK نشطة موجهة لك حالياً.' };
     }
 
-    if (!hostStream || hostStream.status !== 'live') {
-      await fsCancelTikbookPkInvite({
-        fromStreamId: opponentStream?.pkInviteFromStreamId || hostStream?.id || refStream.id,
-        targetStreamId: opponentStream?.id,
-      }).catch(() => {});
+    if (!hostStream || hostStream.status !== 'live' || !hostStream.id.trim()) {
+      const cleanupFromId =
+        opponentStream?.pkInviteFromStreamId?.trim() || hostStream?.id?.trim() || '';
+      if (cleanupFromId) {
+        await fsCancelTikbookPkInvite({
+          fromStreamId: cleanupFromId,
+          targetStreamId: opponentStream?.id,
+        }).catch(() => {});
+      }
       return accept ? { error: 'البث المرسل للدعوة قد انتهى ولم يعد متاحاً.' } : {};
+    }
+
+    if (!hostStream.broadcasterOwnerId?.trim() || hostStream.broadcasterOwnerId === identity.ownerId) {
+      return { error: 'بيانات المضيف غير صالحة لهذه الجولة.' };
     }
 
     const myDisplayName =
@@ -2441,8 +2484,23 @@ export default function App() {
       }
       addToast('info', 'تم رفض دعوة التحدي.');
       return {};
-    } catch {
-      return { error: 'تعذر تنفيذ الرد على دعوة PK في السحابة.' };
+    } catch (err) {
+      console.error('[handleRespondLivePkInvite] Failed responding to PK invite', {
+        functionName: 'handleRespondLivePkInvite',
+        streamId: cleanStreamId,
+        accept,
+        hostStreamId: hostStream.id,
+        opponentStreamId: opponentStream?.id,
+        opponentOwnerId: identity.ownerId,
+        err,
+      });
+      const msg = err instanceof Error ? err.message : '';
+      return {
+        error:
+          msg && !msg.startsWith('{')
+            ? msg
+            : 'تعذر تنفيذ الرد على دعوة PK في قاعدة البيانات.',
+      };
     }
   };
 
