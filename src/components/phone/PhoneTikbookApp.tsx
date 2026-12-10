@@ -152,12 +152,18 @@ interface PhoneTikbookAppProps {
   onSendLivePkInvite?: (
     streamId: string,
     payload: {
-      targetStreamId: string;
-      durationSec: 60 | 180 | 300;
+      targetOwnerId: string;
+      targetName: string;
+      targetCharacterId: TikbookLiveCharacterId;
+      targetStreamId?: string;
+      durationSec: 60 | 180 | 300 | 600;
     }
   ) => Promise<string | null>;
   onCancelLivePkInvite?: (streamId: string) => Promise<void>;
-  onRespondLivePkInvite?: (streamId: string, accept: boolean) => Promise<string | null>;
+  onRespondLivePkInvite?: (
+    streamId: string,
+    accept: boolean
+  ) => Promise<{ error?: string; hostStreamId?: string }>;
   onSetLivePkMultiplier?: (streamId: string, multiplier: 1 | 2 | 3 | 5) => Promise<void>;
   onEndLivePkBattle?: (streamId: string, winner: 'host' | 'opponent' | 'draw') => Promise<void>;
   onJoinLiveStream?: (streamId: string) => void;
@@ -707,14 +713,22 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   const pendingLikesSideRef = useRef<'host' | 'opponent' | undefined>(undefined);
   const [pkTargetSide, setPkTargetSide] = useState<'host' | 'opponent'>('host');
   const [showPkSetupModal, setShowPkSetupModal] = useState(false);
-  const [selectedPkTargetStreamId, setSelectedPkTargetStreamId] = useState('');
-  const [pkDurationSecInput, setPkDurationSecInput] = useState<60 | 180 | 300>(180);
+  const [pkSourceTab, setPkSourceTab] = useState<'streams' | 'chat'>('streams');
+  const [selectedPkCandidate, setSelectedPkCandidate] = useState<{
+    targetOwnerId: string;
+    targetName: string;
+    targetCharacterId: TikbookLiveCharacterId;
+    targetStreamId?: string;
+  } | null>(null);
+  const [pkDurationSecInput, setPkDurationSecInput] = useState<60 | 180 | 300 | 600>(180);
   const [startingPk, setStartingPk] = useState(false);
   const [respondingPkInvite, setRespondingPkInvite] = useState(false);
   const autoEndedPkRef = useRef<string | null>(null);
   const activeStreamIdRef = useRef<string | null>(null);
   const onTapLiveLikeRef = useRef(onTapLiveLike);
   onTapLiveLikeRef.current = onTapLiveLike;
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
   const liveChatEndRef = useRef<HTMLDivElement>(null);
 
   const myLiveBan = useMemo(
@@ -753,6 +767,78 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
       .filter((m) => m.streamId === activeLiveStreamId)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }, [liveMessages, activeLiveStreamId]);
+
+  const pkChatParticipants = useMemo(() => {
+    if (!activeLiveStream) return [];
+    const byOwner = new Map<
+      string,
+      {
+        targetOwnerId: string;
+        targetName: string;
+        targetCharacterId: TikbookLiveCharacterId;
+        targetStreamId?: string;
+        isCurrentlyLive: boolean;
+      }
+    >();
+
+    const cutoff = Date.now() - 95_000;
+    const pickCharacter = (uid: string, idxSeed: number): TikbookLiveCharacterId => {
+      const liveOwned = activeLiveStreams.find((s) => s.broadcasterOwnerId === uid);
+      if (liveOwned) return liveOwned.characterId;
+      const chars = TIKBOOK_LIVE_CHARACTERS;
+      return chars[Math.abs(idxSeed) % chars.length].id;
+    };
+
+    const addParticipant = (uid: string, fallbackName: string, idxSeed: number) => {
+      if (!uid || uid === ownerId || uid === activeLiveStream.broadcasterOwnerId) return;
+      if (uid === 'system' || uid === 'ADMIN') return;
+      const ownedLive = activeLiveStreams.find((s) => s.broadcasterOwnerId === uid);
+      if (
+        ownedLive &&
+        (ownedLive.pkActive ||
+          ownedLive.pkInviteStatus === 'sent' ||
+          ownedLive.pkInviteStatus === 'received')
+      ) {
+        return;
+      }
+      if (byOwner.has(uid)) return;
+      const prof = profiles.find((p) => p.ownerId === uid);
+      byOwner.set(uid, {
+        targetOwnerId: uid,
+        targetName: prof?.displayName || fallbackName || 'مستخدم',
+        targetCharacterId: pickCharacter(uid, idxSeed),
+        targetStreamId: ownedLive?.id,
+        isCurrentlyLive: Boolean(ownedLive),
+      });
+    };
+
+    let seedIdx = 0;
+    for (const v of liveViewers) {
+      if (v.streamId !== activeLiveStream.id) continue;
+      const ts = Date.parse(v.lastSeenAt);
+      if (Number.isNaN(ts) || ts < cutoff) continue;
+      addParticipant(v.viewerOwnerId, v.viewerName, seedIdx++);
+    }
+    for (const msg of [...activeStreamMessages].reverse()) {
+      if (msg.kind === 'chat' || msg.kind === 'gift') {
+        addParticipant(msg.senderOwnerId, msg.senderName, seedIdx++);
+      }
+    }
+    return Array.from(byOwner.values());
+  }, [activeLiveStream, activeLiveStreams, liveViewers, activeStreamMessages, ownerId, profiles]);
+
+  const pendingIncomingPkStream = useMemo(() => {
+    return (
+      activeLiveStreams.find(
+        (s) =>
+          !s.pkActive &&
+          ((s.pkInviteStatus === 'received' &&
+            s.broadcasterOwnerId === ownerId &&
+            Boolean(s.pkInviteFromStreamId)) ||
+            (s.pkInviteStatus === 'sent' && s.pkInviteTargetOwnerId === ownerId))
+      ) ?? null
+    );
+  }, [activeLiveStreams, ownerId]);
 
   const getActiveViewersCount = (streamId: string): number => {
     const cutoff = Date.now() - 75_000;
@@ -859,6 +945,28 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     onJoinLiveRef.current = onJoinLiveStream;
     onLeaveLiveRef.current = onLeaveLiveStream;
   }, [onJoinLiveStream, onLeaveLiveStream]);
+
+  // Automatically move guest broadcaster & all viewers to Host stream when PK streams merge
+  useEffect(() => {
+    if (
+      activeLiveStream &&
+      activeLiveStream.status === 'ended' &&
+      activeLiveStream.endedReason === 'pk_merged' &&
+      activeLiveStream.pkRedirectStreamId &&
+      activeLiveStream.pkRedirectStreamId !== activeLiveStream.id
+    ) {
+      const targetHostId = activeLiveStream.pkRedirectStreamId;
+      setShowPkSetupModal(false);
+      setShowGiftDrawer(false);
+      setConfirmEndLive(false);
+      setFeedTab('live');
+      setActiveLiveStreamId(targetHostId);
+      onNotifyRef.current('info', copy.tikbook.pkRedirectedToast);
+    }
+  }, [
+    activeLiveStream,
+    copy.tikbook.pkRedirectedToast,
+  ]);
 
   // Real-time Live Viewer Presence Heartbeat (every 30s, cleaned up on exit)
   useEffect(() => {
@@ -1159,31 +1267,41 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
   const handleSendPkInviteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeLiveStream || !onSendLivePkInvite || startingPk || !selectedPkTargetStreamId) return;
+    if (!activeLiveStream || !onSendLivePkInvite || startingPk || !selectedPkCandidate) return;
     setStartingPk(true);
     try {
       const err = await onSendLivePkInvite(activeLiveStream.id, {
-        targetStreamId: selectedPkTargetStreamId,
+        targetOwnerId: selectedPkCandidate.targetOwnerId,
+        targetName: selectedPkCandidate.targetName,
+        targetCharacterId: selectedPkCandidate.targetCharacterId,
+        targetStreamId: selectedPkCandidate.targetStreamId,
         durationSec: pkDurationSecInput,
       });
       if (err) {
         onNotify('error', err);
       } else {
         setShowPkSetupModal(false);
-        setSelectedPkTargetStreamId('');
+        setSelectedPkCandidate(null);
       }
     } finally {
       setStartingPk(false);
     }
   };
 
-  const handleRespondPkInviteAction = async (accept: boolean) => {
-    if (!activeLiveStream || !onRespondLivePkInvite || respondingPkInvite) return;
+  const handleRespondPkInviteAction = async (accept: boolean, inviteStreamId?: string) => {
+    const targetInviteStreamId = inviteStreamId ?? pendingIncomingPkStream?.id ?? activeLiveStream?.id;
+    if (!targetInviteStreamId || !onRespondLivePkInvite || respondingPkInvite) return;
     setRespondingPkInvite(true);
     try {
-      const err = await onRespondLivePkInvite(activeLiveStream.id, accept);
-      if (err) {
-        onNotify('error', err);
+      const res = await onRespondLivePkInvite(targetInviteStreamId, accept);
+      if (res?.error) {
+        onNotify('error', res.error);
+      } else if (accept && res?.hostStreamId) {
+        setShowPkSetupModal(false);
+        setShowGiftDrawer(false);
+        setConfirmEndLive(false);
+        setFeedTab('live');
+        setActiveLiveStreamId(res.hostStreamId);
       }
     } finally {
       setRespondingPkInvite(false);
@@ -2009,29 +2127,33 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
         {/* Bottom Transparent Live Controls (Broadcaster Speech & PK Controls OR Viewer Comment + PK Target + Tap-Like + Gift) */}
         <div className="absolute inset-x-0 bottom-0 z-20 w-full max-w-full px-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-4 bg-gradient-to-t from-black/95 via-black/75 to-transparent space-y-1.5">
-          {/* Incoming PK Challenge Invitation Card (Real Streamer-to-Streamer Invite) */}
-          {isBroadcaster &&
-            !activeLiveStream.pkActive &&
-            activeLiveStream.pkInviteStatus === 'received' &&
-            activeLiveStream.pkInviteFromName && (
+          {/* Incoming PK Challenge Invitation Card (From Active Stream OR Host Stream Chat) */}
+          {!activeLiveStream.pkActive && pendingIncomingPkStream && (() => {
+            const isDirectStreamInvite =
+              pendingIncomingPkStream.pkInviteStatus === 'received' &&
+              pendingIncomingPkStream.broadcasterOwnerId === ownerId;
+            const inviterName = isDirectStreamInvite
+              ? pendingIncomingPkStream.pkInviteFromName || ''
+              : pendingIncomingPkStream.broadcasterName;
+            const inviterChar = isDirectStreamInvite
+              ? pendingIncomingPkStream.pkInviteFromCharacterId ?? 'broadcaster'
+              : pendingIncomingPkStream.characterId;
+            return (
               <div className="p-2.5 rounded-2xl bg-[#111827]/95 border border-amber-400/50 shadow-2xl space-y-2 backdrop-blur-md">
                 <div className="flex items-center gap-2.5">
                   <div className="shrink-0">
-                    <Character2DSvg
-                      characterId={activeLiveStream.pkInviteFromCharacterId ?? 'broadcaster'}
-                      size={40}
-                    />
+                    <Character2DSvg characterId={inviterChar} size={40} />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-[11px] font-black text-amber-300 flex items-center gap-1">
                       <Swords className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">
-                        {copy.tikbook.pkInviteReceived} {activeLiveStream.pkInviteFromName}
+                        {copy.tikbook.pkInviteReceived} {inviterName}
                       </span>
                     </p>
                     <p className="text-[10px] text-slate-300 mt-0.5">
                       {copy.tikbook.pkDurationLabel}:{' '}
-                      {Math.round((activeLiveStream.pkDurationSec ?? 180) / 60)}{' '}
+                      {Math.max(1, Math.round((pendingIncomingPkStream.pkDurationSec ?? 180) / 60))}{' '}
                       {language === 'en' ? 'min' : 'دقائق'}
                     </p>
                   </div>
@@ -2040,7 +2162,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   <button
                     type="button"
                     disabled={respondingPkInvite}
-                    onClick={() => handleRespondPkInviteAction(true)}
+                    onClick={() => handleRespondPkInviteAction(true, pendingIncomingPkStream.id)}
                     className="h-9 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 disabled:opacity-50 text-white text-[11px] font-black shadow"
                   >
                     {copy.tikbook.pkAcceptInvite}
@@ -2048,16 +2170,17 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   <button
                     type="button"
                     disabled={respondingPkInvite}
-                    onClick={() => handleRespondPkInviteAction(false)}
+                    onClick={() => handleRespondPkInviteAction(false, pendingIncomingPkStream.id)}
                     className="h-9 rounded-xl bg-white/10 hover:bg-rose-600/80 disabled:opacity-50 text-white text-[11px] font-bold border border-white/15"
                   >
                     {copy.tikbook.pkDeclineInvite}
                   </button>
                 </div>
               </div>
-            )}
+            );
+          })()}
 
-          {/* PK Control Strip (Broadcaster: Challenge Active Stream / Sent Status / Multiplier / End | Viewer: Host vs Opponent Target) */}
+          {/* PK Control Strip (Broadcaster: Challenge Active Stream / Chat User / Sent Status / Multiplier / End) */}
           {isBroadcaster && (onSendLivePkInvite || activeLiveStream.pkActive) && (
             <div className="flex items-center justify-between gap-1.5 w-full overflow-x-auto no-scrollbar">
               {!activeLiveStream.pkActive ? (
@@ -2081,7 +2204,30 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedPkTargetStreamId(pkInviteEligibleStreams[0]?.id ?? '');
+                      const defaultTab =
+                        pkInviteEligibleStreams.length === 0 && pkChatParticipants.length > 0
+                          ? 'chat'
+                          : 'streams';
+                      setPkSourceTab(defaultTab);
+                      if (defaultTab === 'streams' && pkInviteEligibleStreams[0]) {
+                        const s = pkInviteEligibleStreams[0];
+                        setSelectedPkCandidate({
+                          targetOwnerId: s.broadcasterOwnerId,
+                          targetName: s.broadcasterName,
+                          targetCharacterId: s.characterId,
+                          targetStreamId: s.id,
+                        });
+                      } else if (pkChatParticipants[0]) {
+                        const c = pkChatParticipants[0];
+                        setSelectedPkCandidate({
+                          targetOwnerId: c.targetOwnerId,
+                          targetName: c.targetName,
+                          targetCharacterId: c.targetCharacterId,
+                          targetStreamId: c.targetStreamId,
+                        });
+                      } else {
+                        setSelectedPkCandidate(null);
+                      }
                       setPkDurationSecInput(180);
                       setShowPkSetupModal(true);
                     }}
@@ -2310,7 +2456,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             </div>
           </div>
         )}
-        {/* Send Real PK Battle Invite Sheet (Select Active Live Streamer — Zero Bots) */}
+        {/* Send Real PK Battle Invite Sheet (Active Live Streams OR Host Stream Chat + 4 Durations) */}
         {showPkSetupModal && (
           <div
             className="absolute inset-0 z-30 bg-black/75 backdrop-blur-xs flex items-end justify-center"
@@ -2319,7 +2465,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             <form
               onSubmit={handleSendPkInviteSubmit}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-h-[85%] overflow-y-auto rounded-t-3xl bg-[#111827] border-t border-slate-700 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-3.5 shadow-2xl"
+              className="w-full max-h-[88%] overflow-y-auto rounded-t-3xl bg-[#111827] border-t border-slate-700 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-3.5 shadow-2xl"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -2336,27 +2482,143 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                 </button>
               </div>
 
+              {/* Source Switcher: Live Streams vs Stream Chat */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0B0F19] border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPkSourceTab('streams');
+                    if (pkInviteEligibleStreams[0]) {
+                      const s = pkInviteEligibleStreams[0];
+                      setSelectedPkCandidate({
+                        targetOwnerId: s.broadcasterOwnerId,
+                        targetName: s.broadcasterName,
+                        targetCharacterId: s.characterId,
+                        targetStreamId: s.id,
+                      });
+                    } else {
+                      setSelectedPkCandidate(null);
+                    }
+                  }}
+                  className={`py-2 px-2 rounded-lg text-[11px] font-extrabold transition-all flex items-center justify-center gap-1.5 ${
+                    pkSourceTab === 'streams'
+                      ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                      : 'text-slate-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  <Radio className="w-3.5 h-3.5" />
+                  <span>
+                    {copy.tikbook.pkStreamsTab} ({pkInviteEligibleStreams.length})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPkSourceTab('chat');
+                    if (pkChatParticipants[0]) {
+                      const c = pkChatParticipants[0];
+                      setSelectedPkCandidate({
+                        targetOwnerId: c.targetOwnerId,
+                        targetName: c.targetName,
+                        targetCharacterId: c.targetCharacterId,
+                        targetStreamId: c.targetStreamId,
+                      });
+                    } else {
+                      setSelectedPkCandidate(null);
+                    }
+                  }}
+                  className={`py-2 px-2 rounded-lg text-[11px] font-extrabold transition-all flex items-center justify-center gap-1.5 ${
+                    pkSourceTab === 'chat'
+                      ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                      : 'text-slate-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>
+                    {copy.tikbook.pkChatTab} ({pkChatParticipants.length})
+                  </span>
+                </button>
+              </div>
+
               <div>
                 <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
                   {copy.tikbook.pkOpponentLabel}
                 </label>
-                {pkInviteEligibleStreams.length === 0 ? (
+
+                {pkSourceTab === 'streams' ? (
+                  pkInviteEligibleStreams.length === 0 ? (
+                    <div className="p-3.5 rounded-2xl bg-[#0B0F19] border border-slate-800 text-center space-y-1.5">
+                      <Radio className="w-5 h-5 text-rose-400 mx-auto opacity-80" />
+                      <p className="text-[11px] text-slate-300 leading-relaxed">
+                        {copy.tikbook.pkNoActiveStreams}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 max-h-[190px] overflow-y-auto pr-0.5">
+                      {pkInviteEligibleStreams.map((candidate) => {
+                        const selected =
+                          selectedPkCandidate?.targetOwnerId === candidate.broadcasterOwnerId;
+                        const candViewers = getActiveViewersCount(candidate.id);
+                        return (
+                          <button
+                            key={candidate.id}
+                            type="button"
+                            onClick={() =>
+                              setSelectedPkCandidate({
+                                targetOwnerId: candidate.broadcasterOwnerId,
+                                targetName: candidate.broadcasterName,
+                                targetCharacterId: candidate.characterId,
+                                targetStreamId: candidate.id,
+                              })
+                            }
+                            className={`w-full p-2.5 rounded-2xl border flex items-center gap-2.5 text-start transition-all ${
+                              selected
+                                ? 'bg-amber-500/15 border-amber-400 ring-1 ring-amber-400/60'
+                                : 'bg-[#0B0F19] border-slate-800 hover:border-slate-700'
+                            }`}
+                          >
+                            <div className="shrink-0">
+                              <Character2DSvg characterId={candidate.characterId} size={42} />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-extrabold text-white truncate">
+                                {candidate.broadcasterName}
+                              </p>
+                              <p className="text-[10px] text-slate-400 truncate">{candidate.title}</p>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-full bg-rose-600/25 border border-rose-500/40 text-rose-300 text-[10px] font-mono-tabular font-bold inline-flex items-center gap-1 shrink-0">
+                              <Eye className="w-2.5 h-2.5" />
+                              <span>{candViewers}</span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )
+                ) : pkChatParticipants.length === 0 ? (
                   <div className="p-3.5 rounded-2xl bg-[#0B0F19] border border-slate-800 text-center space-y-1.5">
-                    <Radio className="w-5 h-5 text-rose-400 mx-auto opacity-80" />
+                    <MessageCircle className="w-5 h-5 text-sky-400 mx-auto opacity-80" />
                     <p className="text-[11px] text-slate-300 leading-relaxed">
-                      {copy.tikbook.pkNoActiveStreams}
+                      {copy.tikbook.pkNoChatUsers}
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-1.5 max-h-[190px] overflow-y-auto pr-0.5">
-                    {pkInviteEligibleStreams.map((candidate) => {
-                      const selected = selectedPkTargetStreamId === candidate.id;
-                      const candViewers = getActiveViewersCount(candidate.id);
+                    {pkChatParticipants.map((participant) => {
+                      const selected =
+                        selectedPkCandidate?.targetOwnerId === participant.targetOwnerId;
                       return (
                         <button
-                          key={candidate.id}
+                          key={participant.targetOwnerId}
                           type="button"
-                          onClick={() => setSelectedPkTargetStreamId(candidate.id)}
+                          onClick={() =>
+                            setSelectedPkCandidate({
+                              targetOwnerId: participant.targetOwnerId,
+                              targetName: participant.targetName,
+                              targetCharacterId: participant.targetCharacterId,
+                              targetStreamId: participant.targetStreamId,
+                            })
+                          }
                           className={`w-full p-2.5 rounded-2xl border flex items-center gap-2.5 text-start transition-all ${
                             selected
                               ? 'bg-amber-500/15 border-amber-400 ring-1 ring-amber-400/60'
@@ -2364,17 +2626,31 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                           }`}
                         >
                           <div className="shrink-0">
-                            <Character2DSvg characterId={candidate.characterId} size={42} />
+                            <Character2DSvg
+                              characterId={participant.targetCharacterId}
+                              size={40}
+                            />
                           </div>
                           <div className="min-w-0 flex-1">
                             <p className="text-xs font-extrabold text-white truncate">
-                              {candidate.broadcasterName}
+                              {participant.targetName}
                             </p>
-                            <p className="text-[10px] text-slate-400 truncate">{candidate.title}</p>
+                            <p className="text-[10px] text-slate-400 truncate">
+                              {participant.isCurrentlyLive
+                                ? copy.tikbook.pkAlreadyLiveBadge
+                                : copy.tikbook.pkInChatBadge}
+                            </p>
                           </div>
-                          <span className="px-2 py-0.5 rounded-full bg-rose-600/25 border border-rose-500/40 text-rose-300 text-[10px] font-mono-tabular font-bold inline-flex items-center gap-1 shrink-0">
-                            <Eye className="w-2.5 h-2.5" />
-                            <span>{candViewers}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold border shrink-0 ${
+                              participant.isCurrentlyLive
+                                ? 'bg-rose-600/20 border-rose-500/40 text-rose-300'
+                                : 'bg-sky-600/20 border-sky-500/40 text-sky-300'
+                            }`}
+                          >
+                            {participant.isCurrentlyLive
+                              ? copy.tikbook.pkAlreadyLiveBadge
+                              : copy.tikbook.pkInChatBadge}
                           </span>
                         </button>
                       );
@@ -2387,17 +2663,18 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
                 <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                   {copy.tikbook.pkDurationLabel}
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 min-[340px]:grid-cols-4 gap-1.5">
                   {([
-                    { sec: 60, label: language === 'en' ? '1 Min' : 'دقيقة واحدة' },
+                    { sec: 60, label: language === 'en' ? '1 Min' : 'دقيقة' },
                     { sec: 180, label: language === 'en' ? '3 Min' : '3 دقائق' },
                     { sec: 300, label: language === 'en' ? '5 Min' : '5 دقائق' },
+                    { sec: 600, label: language === 'en' ? '10 Min' : '10 دقائق' },
                   ] as const).map((opt) => (
                     <button
                       key={opt.sec}
                       type="button"
                       onClick={() => setPkDurationSecInput(opt.sec)}
-                      className={`py-2 rounded-xl border text-[11px] font-bold transition-all ${
+                      className={`py-2 px-1 rounded-xl border text-[11px] font-bold transition-all ${
                         pkDurationSecInput === opt.sec
                           ? 'bg-amber-500/20 border-amber-400 text-amber-200'
                           : 'bg-[#0B0F19] border-slate-800 text-slate-400 hover:text-white'
@@ -2411,7 +2688,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
               <button
                 type="submit"
-                disabled={startingPk || !selectedPkTargetStreamId || pkInviteEligibleStreams.length === 0}
+                disabled={startingPk || !selectedPkCandidate}
                 className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 disabled:opacity-40 text-white text-xs font-black inline-flex items-center justify-center gap-2 shadow-lg"
               >
                 <Zap className="w-4 h-4 fill-current" />
@@ -2531,6 +2808,59 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
           <Search className="w-4 h-4" />
         </button>
       </div>
+
+      {/* Global Incoming PK Invite Banner when outside a live stream room */}
+      {pendingIncomingPkStream && (() => {
+        const isDirect =
+          pendingIncomingPkStream.pkInviteStatus === 'received' &&
+          pendingIncomingPkStream.broadcasterOwnerId === ownerId;
+        const inviterName = isDirect
+          ? pendingIncomingPkStream.pkInviteFromName || ''
+          : pendingIncomingPkStream.broadcasterName;
+        const inviterChar = isDirect
+          ? pendingIncomingPkStream.pkInviteFromCharacterId ?? 'broadcaster'
+          : pendingIncomingPkStream.characterId;
+        return (
+          <div className="px-3 pt-2 shrink-0 z-20">
+            <div className="p-2.5 rounded-2xl bg-[#111827] border border-amber-400/50 shadow-xl space-y-2">
+              <div className="flex items-center gap-2.5">
+                <Character2DSvg characterId={inviterChar} size={36} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-black text-amber-300 flex items-center gap-1">
+                    <Swords className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {copy.tikbook.pkInviteReceived} {inviterName}
+                    </span>
+                  </p>
+                  <p className="text-[10px] text-slate-300 mt-0.5">
+                    {copy.tikbook.pkDurationLabel}:{' '}
+                    {Math.max(1, Math.round((pendingIncomingPkStream.pkDurationSec ?? 180) / 60))}{' '}
+                    {language === 'en' ? 'min' : 'دقائق'}
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={respondingPkInvite}
+                  onClick={() => handleRespondPkInviteAction(true, pendingIncomingPkStream.id)}
+                  className="h-8 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 disabled:opacity-50 text-white text-[11px] font-black shadow"
+                >
+                  {copy.tikbook.pkAcceptInvite}
+                </button>
+                <button
+                  type="button"
+                  disabled={respondingPkInvite}
+                  onClick={() => handleRespondPkInviteAction(false, pendingIncomingPkStream.id)}
+                  className="h-8 rounded-xl bg-white/10 hover:bg-rose-600/80 disabled:opacity-50 text-white text-[11px] font-bold border border-white/15"
+                >
+                  {copy.tikbook.pkDeclineInvite}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Main Content Area: Live Lobby / Discover / Inbox / Vertical Video Feed */}
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">

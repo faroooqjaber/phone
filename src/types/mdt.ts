@@ -469,7 +469,8 @@ export interface TikbookLiveStream {
   characterId: TikbookLiveCharacterId;
   backdropId: TikbookLiveBackdropId;
   status: 'live' | 'ended';
-  endedReason?: 'owner_ended' | 'admin_stopped';
+  endedReason?: 'owner_ended' | 'admin_stopped' | 'pk_merged';
+  pkRedirectStreamId?: string;
   currentSpeech: string;
   currentSpeechAt: string;
   likesCount: number;
@@ -500,7 +501,9 @@ export interface TikbookLiveStream {
   pkInviteFromName?: string;
   pkInviteFromCharacterId?: TikbookLiveCharacterId;
   pkInviteTargetStreamId?: string;
+  pkInviteTargetOwnerId?: string;
   pkInviteTargetName?: string;
+  pkInviteTargetCharacterId?: TikbookLiveCharacterId;
 }
 
 export interface TikbookLiveMessage {

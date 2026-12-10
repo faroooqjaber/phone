@@ -360,7 +360,7 @@ service cloud.firestore {
 
     function isValidTikbookLiveStream(data) {
       return data.keys().hasAll(['id', 'broadcasterProfileId', 'broadcasterOwnerId', 'broadcasterOwnerType', 'broadcasterName', 'broadcasterUsername', 'broadcasterNationalId', 'title', 'characterId', 'backdropId', 'status', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'startedAt']) &&
-        data.keys().hasOnly(['id', 'broadcasterProfileId', 'broadcasterOwnerId', 'broadcasterOwnerType', 'broadcasterName', 'broadcasterUsername', 'broadcasterNationalId', 'title', 'characterId', 'backdropId', 'status', 'endedReason', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'startedAt', 'endedAt', 'pkActive', 'pkMatchId', 'pkHostStreamId', 'pkHostOwnerId', 'pkHostName', 'pkHostCharacterId', 'pkOpponentStreamId', 'pkOpponentOwnerId', 'pkOpponentName', 'pkOpponentCharacterId', 'pkHostScore', 'pkOpponentScore', 'pkMultiplier', 'pkDurationSec', 'pkStartedAt', 'pkEndsAt', 'pkWinner', 'pkInviteStatus', 'pkInviteFromStreamId', 'pkInviteFromOwnerId', 'pkInviteFromName', 'pkInviteFromCharacterId', 'pkInviteTargetStreamId', 'pkInviteTargetName']) &&
+        data.keys().hasOnly(['id', 'broadcasterProfileId', 'broadcasterOwnerId', 'broadcasterOwnerType', 'broadcasterName', 'broadcasterUsername', 'broadcasterNationalId', 'title', 'characterId', 'backdropId', 'status', 'endedReason', 'pkRedirectStreamId', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'startedAt', 'endedAt', 'pkActive', 'pkMatchId', 'pkHostStreamId', 'pkHostOwnerId', 'pkHostName', 'pkHostCharacterId', 'pkOpponentStreamId', 'pkOpponentOwnerId', 'pkOpponentName', 'pkOpponentCharacterId', 'pkHostScore', 'pkOpponentScore', 'pkMultiplier', 'pkDurationSec', 'pkStartedAt', 'pkEndsAt', 'pkWinner', 'pkInviteStatus', 'pkInviteFromStreamId', 'pkInviteFromOwnerId', 'pkInviteFromName', 'pkInviteFromCharacterId', 'pkInviteTargetStreamId', 'pkInviteTargetOwnerId', 'pkInviteTargetName', 'pkInviteTargetCharacterId']) &&
         isValidId(data.id) &&
         isValidId(data.broadcasterProfileId) &&
         isNonEmptyStr(data.broadcasterOwnerId, 64) &&
@@ -372,7 +372,8 @@ service cloud.firestore {
         data.characterId in ['classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter', 'medic', 'judge', 'gang_boss', 'pilot'] &&
         data.backdropId in ['studio', 'courtroom', 'city_night', 'emergency', 'facility', 'vip_lounge', 'rooftop', 'police_hq', 'arena'] &&
         data.status in ['live', 'ended'] &&
-        (!('endedReason' in data) || data.endedReason in ['owner_ended', 'admin_stopped']) &&
+        (!('endedReason' in data) || data.endedReason in ['owner_ended', 'admin_stopped', 'pk_merged']) &&
+        (!('pkRedirectStreamId' in data) || isBoundedStr(data.pkRedirectStreamId, 64)) &&
         isBoundedStr(data.currentSpeech, 200) &&
         isBoundedStr(data.currentSpeechAt, 64) &&
         data.likesCount is number && data.likesCount >= 0 && data.likesCount <= 100000000 &&
@@ -403,7 +404,9 @@ service cloud.firestore {
         (!('pkInviteFromName' in data) || isBoundedStr(data.pkInviteFromName, 80)) &&
         (!('pkInviteFromCharacterId' in data) || data.pkInviteFromCharacterId in ['classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter', 'medic', 'judge', 'gang_boss', 'pilot']) &&
         (!('pkInviteTargetStreamId' in data) || isBoundedStr(data.pkInviteTargetStreamId, 64)) &&
-        (!('pkInviteTargetName' in data) || isBoundedStr(data.pkInviteTargetName, 80));
+        (!('pkInviteTargetOwnerId' in data) || isBoundedStr(data.pkInviteTargetOwnerId, 64)) &&
+        (!('pkInviteTargetName' in data) || isBoundedStr(data.pkInviteTargetName, 80)) &&
+        (!('pkInviteTargetCharacterId' in data) || data.pkInviteTargetCharacterId in ['classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter', 'medic', 'judge', 'gang_boss', 'pilot']);
     }
 
     function isValidTikbookLiveViewer(data) {
@@ -1453,7 +1456,7 @@ service cloud.firestore {
         incoming().broadcasterProfileId == existing().broadcasterProfileId &&
         incoming().broadcasterOwnerId == existing().broadcasterOwnerId &&
         incoming().startedAt == existing().startedAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedReason', 'endedAt', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'pkActive', 'pkMatchId', 'pkHostStreamId', 'pkHostOwnerId', 'pkHostName', 'pkHostCharacterId', 'pkOpponentStreamId', 'pkOpponentOwnerId', 'pkOpponentName', 'pkOpponentCharacterId', 'pkHostScore', 'pkOpponentScore', 'pkMultiplier', 'pkDurationSec', 'pkStartedAt', 'pkEndsAt', 'pkWinner', 'pkInviteStatus', 'pkInviteFromStreamId', 'pkInviteFromOwnerId', 'pkInviteFromName', 'pkInviteFromCharacterId', 'pkInviteTargetStreamId', 'pkInviteTargetName']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedReason', 'pkRedirectStreamId', 'endedAt', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'pkActive', 'pkMatchId', 'pkHostStreamId', 'pkHostOwnerId', 'pkHostName', 'pkHostCharacterId', 'pkOpponentStreamId', 'pkOpponentOwnerId', 'pkOpponentName', 'pkOpponentCharacterId', 'pkHostScore', 'pkOpponentScore', 'pkMultiplier', 'pkDurationSec', 'pkStartedAt', 'pkEndsAt', 'pkWinner', 'pkInviteStatus', 'pkInviteFromStreamId', 'pkInviteFromOwnerId', 'pkInviteFromName', 'pkInviteFromCharacterId', 'pkInviteTargetStreamId', 'pkInviteTargetOwnerId', 'pkInviteTargetName', 'pkInviteTargetCharacterId']);
       allow delete: if isValidId(streamId);
     }
 

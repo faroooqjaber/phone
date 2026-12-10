@@ -323,6 +323,13 @@ export const PhoneInvestmentsApp: React.FC<PhoneInvestmentsAppProps> = ({
   const totalBuyDebit = parsedBuyUsd + buyFeeUsd;
   const estimatedBuyQty = buyUnitPrice > 0 ? parsedBuyUsd / buyUnitPrice : 0;
 
+  const exitFactor = Math.max(
+    0.01,
+    (1 - settings.sellSpreadPercent / 100) * (1 - settings.sellTaxPercent / 100)
+  );
+  const buyFactor = (1 + settings.buySpreadPercent / 100) * (1 + settings.buyFeePercent / 100);
+  const breakEvenPrice = selectedAsset ? selectedAsset.currentPrice * (buyFactor / exitFactor) : 0;
+
   const parsedSellQty = Math.max(0, Number(sellQtyInput) || 0);
   const ownedQty = selectedHolding?.quantity ?? 0;
   const clampedSellQty = Math.min(ownedQty, parsedSellQty);
@@ -823,6 +830,18 @@ export const PhoneInvestmentsApp: React.FC<PhoneInvestmentsAppProps> = ({
                   }`}
                 >
                   +{formatCurrency(buyFeeUsd)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="opacity-70">
+                  {isEn ? 'Est. Break-Even Price' : 'سعر التعادل المتوقع'}
+                </span>
+                <span
+                  className={`font-mono-tabular font-bold ${
+                    isDark ? 'text-sky-400' : 'text-sky-600'
+                  }`}
+                >
+                  {formatCryptoPrice(breakEvenPrice)}
                 </span>
               </div>
               <div className={`flex justify-between pt-1 border-t ${dividerBorder}`}>

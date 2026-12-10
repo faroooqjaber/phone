@@ -309,11 +309,11 @@ export const INITIAL_SEED_DATA: MDTDatabase = {
   ],
   cryptoSettings: {
     id: 'main',
-    buySpreadPercent: 4,
-    sellSpreadPercent: 4,
-    buyFeePercent: 10,
-    sellTaxPercent: 15,
-    cooldownMinutes: 15,
+    buySpreadPercent: 1.5,
+    sellSpreadPercent: 1.5,
+    buyFeePercent: 3,
+    sellTaxPercent: 5,
+    cooldownMinutes: 5,
     maxInvestmentPerCoin: 50000,
     tradingEnabled: true,
     updatedAt: '2026-11-20T08:00:00.000Z',
@@ -322,8 +322,8 @@ export const INITIAL_SEED_DATA: MDTDatabase = {
   cryptoNews: [
     {
       id: 'cnews-seed-1',
-      title: 'تحذير المصرف المركزي: تشديد الرقابة الضريبية على التداولات الرقمية',
-      body: 'تطبق رسوم تداول 10% عند الشراء وضريبة أرباح وسحب 15% عند البيع مع فترة حظر بيع إلزامية 15 دقيقة.',
+      title: 'نشرة السوق الاستثماري: بيئة تداول متوازنة ومستقرة',
+      body: 'تطبق رسوم شراء 3% وضريبة بيع 5% مع فترة انتظار 5 دقائق، مع موجات صعود حقيقية وتصحيحات سعرية مدروسة.',
       impact: 'neutral',
       targetAssetId: '',
       authorName: 'المصرف المركزي',

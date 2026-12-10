@@ -254,6 +254,7 @@ import {
   fsSendTikbookLiveGift,
   fsSetTikbookLiveBan,
   fsUpsertLiveViewer,
+  fsMigrateTikbookLiveViewers,
   fsSaveCitizenNote,
   fsDeleteCitizenNote,
   fsExecuteCryptoBuyTrade,
@@ -807,11 +808,12 @@ export default function App() {
         .filter(
           (s) =>
             s.status === 'live' &&
-            s.pkInviteStatus === 'received' &&
-            Boolean(s.pkInviteFromStreamId) &&
-            s.broadcasterOwnerId === myOwnerId
+            ((s.pkInviteStatus === 'received' &&
+              Boolean(s.pkInviteFromStreamId) &&
+              s.broadcasterOwnerId === myOwnerId) ||
+              (s.pkInviteStatus === 'sent' && s.pkInviteTargetOwnerId === myOwnerId))
         )
-        .map((s) => `${s.id}:${s.pkInviteFromStreamId ?? ''}`)
+        .map((s) => `${s.id}:${s.pkInviteFromStreamId || s.broadcasterOwnerId}:${s.pkInviteTargetOwnerId ?? ''}`)
     );
     const curAnnIds = new Set(db.ministryAnnouncements.map((a) => a.id));
     const curGangAnnIds = new Set(db.gangAnnouncements.map((a) => a.id));
@@ -1059,18 +1061,24 @@ export default function App() {
         });
       }
 
-      const pkInviteKey = `${st.id}:${st.pkInviteFromStreamId ?? ''}`;
-      if (
+      const isDirectReceivedInvite =
         st.status === 'live' &&
         st.pkInviteStatus === 'received' &&
         Boolean(st.pkInviteFromStreamId) &&
-        st.broadcasterOwnerId === myOwnerId &&
-        !prev.pkInviteReceivedIds.has(pkInviteKey)
-      ) {
+        st.broadcasterOwnerId === myOwnerId;
+      const isChatTargetInvite =
+        st.status === 'live' &&
+        st.pkInviteStatus === 'sent' &&
+        st.pkInviteTargetOwnerId === myOwnerId;
+      const pkInviteKey = `${st.id}:${st.pkInviteFromStreamId || st.broadcasterOwnerId}:${st.pkInviteTargetOwnerId ?? ''}`;
+      if ((isDirectReceivedInvite || isChatTargetInvite) && !prev.pkInviteReceivedIds.has(pkInviteKey)) {
+        const inviterName = isDirectReceivedInvite
+          ? st.pkInviteFromName ?? 'مذيع'
+          : st.broadcasterName;
         const inviteTitle = isEn ? 'Live PK Battle Challenge!' : 'دعوة تحدي PK مباشرة!';
         const inviteBody = isEn
-          ? `${st.pkInviteFromName ?? 'A streamer'} challenged your stream to a PK battle.`
-          : `${st.pkInviteFromName ?? 'مذيع'} دعاك إلى جولة تحدي PK الآن!`;
+          ? `${inviterName} challenged you to a PK battle.`
+          : `${inviterName} دعاك إلى جولة تحدي PK الآن!`;
         pushPhoneNotification({
           appId: 'tikbook',
           title: inviteTitle,
@@ -1951,7 +1959,10 @@ export default function App() {
 
   const getPkPartnerStreamId = (s: TikbookLiveStream): string | undefined => {
     if (!s.pkHostStreamId || !s.pkOpponentStreamId) return undefined;
-    return s.id === s.pkHostStreamId ? s.pkOpponentStreamId : s.pkHostStreamId;
+    const candidateId = s.id === s.pkHostStreamId ? s.pkOpponentStreamId : s.pkHostStreamId;
+    if (!candidateId || candidateId === s.id) return undefined;
+    const partner = db.tikbookLiveStreams.find((st) => st.id === candidateId);
+    return partner && partner.status === 'live' ? candidateId : undefined;
   };
 
   const buildLiveEndPkCleanup = (stream: TikbookLiveStream) => {
@@ -2118,9 +2129,6 @@ export default function App() {
     }
     const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
     if (!stream || stream.status !== 'live') return 'البث غير نشط حالياً.';
-    if (stream.broadcasterOwnerId === currentPhoneCitizen.id) {
-      return 'لا يمكنك إرسال هدية لنفسك داخل بثك المباشر.';
-    }
     const gift = TIKBOOK_LIVE_GIFTS.find((g) => g.id === giftId);
     if (!gift) return 'الهدية المحددة غير صالحة.';
     const balance = currentPhoneCitizen.balance ?? 0;
@@ -2129,33 +2137,36 @@ export default function App() {
     }
 
     const isPk = Boolean(stream.pkActive && pkTargetSide);
-    const targetStream = isPk
-      ? db.tikbookLiveStreams.find(
-          (s) =>
-            s.id ===
-            (pkTargetSide === 'host' ? stream.pkHostStreamId : stream.pkOpponentStreamId)
-        ) ?? stream
-      : stream;
-    if (targetStream.broadcasterOwnerId === currentPhoneCitizen.id) {
+    const resolvedSide: 'host' | 'opponent' = pkTargetSide === 'opponent' ? 'opponent' : 'host';
+    const recipientOwnerId = isPk
+      ? resolvedSide === 'opponent'
+        ? stream.pkOpponentOwnerId || ''
+        : stream.pkHostOwnerId || stream.broadcasterOwnerId
+      : stream.broadcasterOwnerId;
+
+    if (!recipientOwnerId || recipientOwnerId === currentPhoneCitizen.id) {
       return 'لا يمكنك إرسال هدية دعم مالية لنفسك.';
+    }
+    if (!isPk && stream.broadcasterOwnerId === currentPhoneCitizen.id) {
+      return 'لا يمكنك إرسال هدية لنفسك داخل بثك المباشر.';
     }
 
     const supporterName = getCitizenFullName(currentPhoneCitizen);
     const nowIso = new Date().toISOString();
-    const broadcasterCitizen =
-      targetStream.broadcasterOwnerType === 'citizen'
-        ? db.citizens.find((c) => c.id === targetStream.broadcasterOwnerId) ?? null
-        : null;
+    const recipientCitizen = db.citizens.find((c) => c.id === recipientOwnerId) ?? null;
 
-    const mult = stream.pkMultiplier === 2 || stream.pkMultiplier === 3 || stream.pkMultiplier === 5
-      ? stream.pkMultiplier
-      : 1;
+    const mult =
+      stream.pkMultiplier === 2 || stream.pkMultiplier === 3 || stream.pkMultiplier === 5
+        ? stream.pkMultiplier
+        : 1;
     const pkPointsDelta = isPk ? gift.price * mult : undefined;
     const partnerStreamId = isPk ? getPkPartnerStreamId(stream) : undefined;
-    const supportedLabel =
-      pkTargetSide === 'host'
+    const supportedLabel = isPk
+      ? resolvedSide === 'host'
         ? stream.pkHostName || stream.broadcasterName
-        : stream.pkOpponentName || targetStream.broadcasterName;
+        : stream.pkOpponentName || (recipientCitizen ? getCitizenFullName(recipientCitizen) : 'المنافس')
+      : stream.broadcasterName;
+    const recipientNationalId = recipientCitizen?.nationalId ?? stream.broadcasterNationalId;
 
     const liveMessage: TikbookLiveMessage = {
       id: generateId('lmsg'),
@@ -2175,31 +2186,31 @@ export default function App() {
 
     const giftRecord: TikbookLiveGiftRecord = {
       id: generateId('lgift'),
-      streamId: targetStream.id,
-      streamTitle: targetStream.title,
+      streamId: stream.id,
+      streamTitle: stream.title,
       supporterCitizenId: currentPhoneCitizen.id,
       supporterName,
       supporterNationalId: currentPhoneCitizen.nationalId,
-      broadcasterOwnerId: targetStream.broadcasterOwnerId,
-      broadcasterName: targetStream.broadcasterName,
-      broadcasterNationalId: targetStream.broadcasterNationalId,
+      broadcasterOwnerId: recipientOwnerId,
+      broadcasterName: supportedLabel,
+      broadcasterNationalId: recipientNationalId,
       giftId: gift.id,
       giftName: gift.name,
       amount: gift.price,
       createdAt: nowIso,
     };
 
-    const bankTx: BankTransaction | null = broadcasterCitizen
+    const bankTx: BankTransaction | null = recipientCitizen
       ? {
           id: generateId('tx'),
           fromCitizenId: currentPhoneCitizen.id,
           fromName: supporterName,
           fromNationalId: currentPhoneCitizen.nationalId,
-          toCitizenId: broadcasterCitizen.id,
-          toName: getCitizenFullName(broadcasterCitizen),
-          toNationalId: broadcasterCitizen.nationalId,
+          toCitizenId: recipientCitizen.id,
+          toName: getCitizenFullName(recipientCitizen),
+          toNationalId: recipientCitizen.nationalId,
           amount: gift.price,
-          reason: `هدية بث تيك بوك (${gift.name}) — ${targetStream.title}`,
+          reason: `هدية بث تيك بوك (${gift.name}) — ${supportedLabel}`,
           type: 'transfer',
           createdAt: nowIso,
         }
@@ -2210,12 +2221,12 @@ export default function App() {
         streamId: stream.id,
         pkPartnerStreamId: partnerStreamId,
         supporterCitizenId: currentPhoneCitizen.id,
-        broadcasterCitizenId: broadcasterCitizen?.id ?? null,
+        broadcasterCitizenId: recipientCitizen?.id ?? null,
         giftAmount: gift.price,
         liveMessage,
         giftRecord,
         bankTx,
-        pkTargetSide: isPk ? pkTargetSide : undefined,
+        pkTargetSide: isPk ? resolvedSide : undefined,
         pkPointsDelta,
       });
       addToast(
@@ -2231,8 +2242,11 @@ export default function App() {
   const handleSendLivePkInvite = async (
     streamId: string,
     payload: {
-      targetStreamId: string;
-      durationSec: 60 | 180 | 300;
+      targetOwnerId: string;
+      targetName: string;
+      targetCharacterId: TikbookLiveCharacterId;
+      targetStreamId?: string;
+      durationSec: 60 | 180 | 300 | 600;
     }
   ): Promise<string | null> => {
     const identity = getPhoneSocialIdentity();
@@ -2243,27 +2257,41 @@ export default function App() {
       return 'فقط صاحب البث يمكنه إرسال دعوة PK.';
     }
     if (stream.pkActive) return 'يوجد تحدي PK نشط حالياً في هذا البث.';
-    const target = db.tikbookLiveStreams.find((s) => s.id === payload.targetStreamId);
-    if (!target || target.status !== 'live') {
-      return 'البث المباشر المختار لم يعد نشطاً.';
+    if (!payload.targetOwnerId || payload.targetOwnerId === identity.ownerId) {
+      return 'لا يمكنك إرسال دعوة تحدي PK لنفسك؛ اختر شخصاً حقيقياً آخر.';
     }
-    if (target.id === stream.id || target.broadcasterOwnerId === identity.ownerId) {
-      return 'لا يمكنك إرسال دعوة تحدي PK لنفسك؛ يجب اختيار مذيع حقيقي آخر.';
+
+    const resolvedTargetStream = payload.targetStreamId
+      ? db.tikbookLiveStreams.find((s) => s.id === payload.targetStreamId && s.status === 'live')
+      : db.tikbookLiveStreams.find(
+          (s) => s.status === 'live' && s.broadcasterOwnerId === payload.targetOwnerId
+        );
+
+    if (
+      resolvedTargetStream &&
+      (resolvedTargetStream.pkActive ||
+        resolvedTargetStream.pkInviteStatus === 'received' ||
+        resolvedTargetStream.pkInviteStatus === 'sent')
+    ) {
+      return 'هذا المذيع مشغول حالياً بجولة أو دعوة PK أخرى.';
     }
-    if (target.pkActive || target.pkInviteStatus === 'received' || target.pkInviteStatus === 'sent') {
-      return 'هذا البث مشغول حالياً بجولة أو دعوة PK أخرى.';
-    }
+
     try {
       await fsSendTikbookPkInvite({
         fromStreamId: stream.id,
         fromOwnerId: stream.broadcasterOwnerId,
         fromName: stream.broadcasterName,
         fromCharacterId: stream.characterId,
-        targetStreamId: target.id,
-        targetName: target.broadcasterName,
+        targetStreamId: resolvedTargetStream?.id,
+        targetOwnerId: payload.targetOwnerId,
+        targetName: resolvedTargetStream?.broadcasterName ?? payload.targetName,
+        targetCharacterId: resolvedTargetStream?.characterId ?? payload.targetCharacterId,
         durationSec: payload.durationSec,
       });
-      addToast('success', `تم إرسال دعوة تحدي PK إلى ${target.broadcasterName}!`);
+      addToast(
+        'success',
+        `تم إرسال دعوة تحدي PK إلى ${resolvedTargetStream?.broadcasterName ?? payload.targetName}!`
+      );
       return null;
     } catch {
       return 'تعذر إرسال دعوة PK عبر السحابة.';
@@ -2286,35 +2314,68 @@ export default function App() {
   const handleRespondLivePkInvite = async (
     streamId: string,
     accept: boolean
-  ): Promise<string | null> => {
+  ): Promise<{ error?: string; hostStreamId?: string }> => {
     const identity = getPhoneSocialIdentity();
-    if (!identity) return 'يجب تسجيل الدخول أولاً.';
-    const opponentStream = db.tikbookLiveStreams.find((s) => s.id === streamId);
-    if (!opponentStream || opponentStream.status !== 'live') return 'بثك المباشر غير نشط.';
-    if (opponentStream.broadcasterOwnerId !== identity.ownerId) {
-      return 'فقط صاحب البث يمكنه الرد على دعوة التحدي.';
-    }
-    if (opponentStream.pkInviteStatus !== 'received' || !opponentStream.pkInviteFromStreamId) {
-      return 'لا توجد دعوة تحدي PK نشطة حالياً.';
-    }
-    const hostStream = db.tikbookLiveStreams.find(
-      (s) => s.id === opponentStream.pkInviteFromStreamId
-    );
-    if (!hostStream || hostStream.status !== 'live') {
-      await fsCancelTikbookPkInvite({
-        fromStreamId: opponentStream.pkInviteFromStreamId,
-        targetStreamId: opponentStream.id,
-      }).catch(() => {});
-      return accept ? 'البث المرسل للدعوة قد انتهى ولم يعد متاحاً.' : null;
+    if (!identity) return { error: 'يجب تسجيل الدخول أولاً.' };
+
+    const refStream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!refStream || refStream.status !== 'live') {
+      return { error: 'لم تعد الدعوة أو البث متاحاً.' };
     }
 
-    const safeDur = Math.max(60, Math.min(600, Math.round(opponentStream.pkDurationSec ?? 180)));
+    let hostStream: TikbookLiveStream | undefined;
+    let opponentStream: TikbookLiveStream | undefined;
+
+    if (
+      refStream.pkInviteStatus === 'received' &&
+      refStream.broadcasterOwnerId === identity.ownerId &&
+      refStream.pkInviteFromStreamId
+    ) {
+      opponentStream = refStream;
+      hostStream = db.tikbookLiveStreams.find((s) => s.id === refStream.pkInviteFromStreamId);
+    } else if (
+      refStream.pkInviteStatus === 'sent' &&
+      refStream.pkInviteTargetOwnerId === identity.ownerId
+    ) {
+      hostStream = refStream;
+      opponentStream = db.tikbookLiveStreams.find(
+        (s) =>
+          s.status === 'live' &&
+          s.id !== hostStream?.id &&
+          s.broadcasterOwnerId === identity.ownerId
+      );
+    } else {
+      return { error: 'لا توجد دعوة تحدي PK نشطة موجهة لك حالياً.' };
+    }
+
+    if (!hostStream || hostStream.status !== 'live') {
+      await fsCancelTikbookPkInvite({
+        fromStreamId: opponentStream?.pkInviteFromStreamId || hostStream?.id || refStream.id,
+        targetStreamId: opponentStream?.id,
+      }).catch(() => {});
+      return accept ? { error: 'البث المرسل للدعوة قد انتهى ولم يعد متاحاً.' } : {};
+    }
+
+    const myDisplayName =
+      db.tikbookProfiles.find((p) => p.ownerId === identity.ownerId)?.displayName ||
+      opponentStream?.broadcasterName ||
+      hostStream.pkInviteTargetName ||
+      (identity.ownerType === 'citizen' && currentPhoneCitizen
+        ? `${currentPhoneCitizen.firstName} ${currentPhoneCitizen.secondName}`.trim()
+        : phoneAdminAccount?.fullName) ||
+      'مشارك';
+    const myCharId: TikbookLiveCharacterId =
+      opponentStream?.characterId || hostStream.pkInviteTargetCharacterId || 'suit';
+
+    const rawDuration = opponentStream?.pkDurationSec ?? hostStream.pkDurationSec ?? 180;
+    const safeDur = Math.max(60, Math.min(600, Math.round(rawDuration)));
+    const durationMinutes = Math.max(1, Math.round(safeDur / 60));
     const nowMs = Date.now();
     const startedAt = new Date(nowMs).toISOString();
     const endsAt = new Date(nowMs + safeDur * 1000).toISOString();
     const matchId = generateId('pk');
 
-    const hostSysMsg: TikbookLiveMessage | undefined = accept
+    const hostSysMsg: TikbookLiveMessage = accept
       ? {
           id: generateId('lmsg'),
           streamId: hostStream.id,
@@ -2322,32 +2383,33 @@ export default function App() {
           senderName: hostStream.broadcasterName,
           senderNationalId: hostStream.broadcasterNationalId,
           kind: 'system',
-          text: `قبل ${opponentStream.broadcasterName} التحدي! بدأت جولة PK المباشرة لمدة ${Math.round(safeDur / 60)} دقائق.`,
+          text: `قبل ${myDisplayName} التحدي! بدأت جولة PK المباشرة لمدة ${durationMinutes} دقيقة.`,
           createdAt: startedAt,
         }
       : {
           id: generateId('lmsg'),
           streamId: hostStream.id,
-          senderOwnerId: opponentStream.broadcasterOwnerId,
-          senderName: opponentStream.broadcasterName,
-          senderNationalId: opponentStream.broadcasterNationalId,
+          senderOwnerId: identity.ownerId,
+          senderName: myDisplayName,
+          senderNationalId: identity.nationalId,
           kind: 'system',
-          text: `اعتذر ${opponentStream.broadcasterName} عن قبول جولة التحدي.`,
+          text: `اعتذر ${myDisplayName} عن قبول جولة التحدي.`,
           createdAt: startedAt,
         };
 
-    const opponentSysMsg: TikbookLiveMessage | undefined = accept
-      ? {
-          id: generateId('lmsg'),
-          streamId: opponentStream.id,
-          senderOwnerId: opponentStream.broadcasterOwnerId,
-          senderName: opponentStream.broadcasterName,
-          senderNationalId: opponentStream.broadcasterNationalId,
-          kind: 'system',
-          text: `بدأت جولة تحدي PK المباشرة ضد ${hostStream.broadcasterName} لمدة ${Math.round(safeDur / 60)} دقائق!`,
-          createdAt: startedAt,
-        }
-      : undefined;
+    const opponentSysMsg: TikbookLiveMessage | undefined =
+      accept && opponentStream
+        ? {
+            id: generateId('lmsg'),
+            streamId: opponentStream.id,
+            senderOwnerId: opponentStream.broadcasterOwnerId,
+            senderName: opponentStream.broadcasterName,
+            senderNationalId: opponentStream.broadcasterNationalId,
+            kind: 'system',
+            text: `تم دمج البث والانتقال إلى جولة تحدي PK المباشرة مع ${hostStream.broadcasterName}!`,
+            createdAt: startedAt,
+          }
+        : undefined;
 
     try {
       await fsRespondTikbookPkInvite({
@@ -2357,24 +2419,30 @@ export default function App() {
         hostOwnerId: hostStream.broadcasterOwnerId,
         hostName: hostStream.broadcasterName,
         hostCharacterId: hostStream.characterId,
-        opponentStreamId: opponentStream.id,
-        opponentOwnerId: opponentStream.broadcasterOwnerId,
-        opponentName: opponentStream.broadcasterName,
-        opponentCharacterId: opponentStream.characterId,
+        opponentStreamId: opponentStream?.id,
+        opponentOwnerId: identity.ownerId,
+        opponentName: myDisplayName,
+        opponentCharacterId: myCharId,
         durationSec: safeDur,
         startedAt,
         endsAt,
         hostSysMsg,
         opponentSysMsg,
       });
-      if (accept) {
-        addToast('success', `بدأت جولة PK المباشرة ضد ${hostStream.broadcasterName}!`);
-      } else {
-        addToast('info', 'تم رفض دعوة التحدي.');
+      if (accept && opponentStream) {
+        const viewersToMove = db.tikbookLiveViewers.filter((v) => v.streamId === opponentStream!.id);
+        fsMigrateTikbookLiveViewers(opponentStream.id, hostStream.id, viewersToMove).catch(
+          () => {}
+        );
       }
-      return null;
+      if (accept) {
+        addToast('success', `بدأت جولة PK المباشرة مع ${hostStream.broadcasterName}!`);
+        return { hostStreamId: hostStream.id };
+      }
+      addToast('info', 'تم رفض دعوة التحدي.');
+      return {};
     } catch {
-      return 'تعذر تنفيذ الرد على دعوة PK في السحابة.';
+      return { error: 'تعذر تنفيذ الرد على دعوة PK في السحابة.' };
     }
   };
 
@@ -5657,9 +5725,18 @@ export default function App() {
 
   const stepCryptoAssetPrice = (
     asset: CryptoAsset,
-    mode: 'auto' | 'rally' | 'drop' | 'crash' = 'auto'
+    mode: 'auto' | 'rally' | 'drop' | 'crash' = 'auto',
+    cohortBias: -1 | 0 | 1 = 0
   ): CryptoAsset => {
     const base = Math.max(0.05, asset.currentPrice);
+    const baselinePrices: Record<string, number> = {
+      'crypto-btcx': 4250,
+      'crypto-ethp': 1840,
+      'crypto-rylc': 320,
+      'crypto-nova': 105,
+    };
+    const refPrice = baselinePrices[asset.id] ?? asset.priceHistory?.[0] ?? base;
+    const ratio = refPrice > 0 ? base / refPrice : 1;
     let pct = 0;
 
     if (mode === 'rally') {
@@ -5669,29 +5746,44 @@ export default function App() {
     } else if (mode === 'crash') {
       pct = -(0.28 + Math.random() * 0.22);
     } else {
-      // Asymmetric natural drift: slow rallies, sharp corrections & crash triggers after rally streaks
       const r = Math.random();
-      if (asset.rallyStreak >= 5) {
-        if (r < 0.45) {
-          pct = -(0.07 + Math.random() * 0.09);
-        } else if (r < 0.8) {
-          pct = -(0.025 + Math.random() * 0.045);
+      const biasShift = cohortBias === 1 ? 0.08 : cohortBias === -1 ? -0.08 : 0;
+
+      // Mean-reversion recovery boost when deeply discounted below baseline
+      if (ratio < 0.85) {
+        if (r < 0.72 + Math.max(0, biasShift)) {
+          pct = 0.035 + Math.random() * 0.05;
+        } else if (r < 0.92) {
+          pct = 0.005 + Math.random() * 0.023;
         } else {
-          pct = 0.003 + Math.random() * 0.01;
+          pct = -(0.01 + Math.random() * 0.015);
+        }
+      } else if (asset.rallyStreak >= 6) {
+        // Overheated rally -> higher chance of healthy correction or sharp crash
+        if (r < Math.max(0.12, 0.22 + biasShift)) {
+          pct = 0.012 + Math.random() * 0.018;
+        } else if (r < 0.7) {
+          pct = -(0.04 + Math.random() * 0.045);
+        } else {
+          pct = -(0.095 + Math.random() * 0.065);
         }
       } else if (asset.rallyStreak >= 3) {
-        if (r < 0.22) {
-          pct = -(0.05 + Math.random() * 0.08);
-        } else if (r < 0.55) {
-          pct = -(0.015 + Math.random() * 0.035);
+        // Healthy mid-trend with genuine continuation vs pullback risk
+        if (r < 0.52 + biasShift) {
+          pct = 0.018 + Math.random() * 0.03;
+        } else if (r < 0.75) {
+          pct = -(0.015 + Math.random() * 0.03);
         } else {
-          pct = 0.003 + Math.random() * 0.013;
+          pct = -(0.045 + Math.random() * 0.04);
         }
       } else {
-        if (r < 0.32) {
-          pct = -(0.012 + Math.random() * 0.043);
+        // Early / neutral phase -> constructive growth waves mixed with pullbacks
+        if (r < 0.58 + biasShift) {
+          pct = 0.016 + Math.random() * 0.028;
+        } else if (r < 0.8) {
+          pct = -0.012 + Math.random() * 0.026;
         } else {
-          pct = 0.0025 + Math.random() * 0.013;
+          pct = -(0.025 + Math.random() * 0.035);
         }
       }
     }
@@ -5709,9 +5801,9 @@ export default function App() {
         : 0;
     const nextStreak = pct > 0 ? asset.rallyStreak + 1 : 0;
     const marketStatus =
-      changePct <= -4 || nextStreak >= 4
+      changePct <= -5 || nextStreak >= 6
         ? 'crash_risk'
-        : Math.abs(changePct) >= 2.2
+        : Math.abs(changePct) >= 3.2 || nextStreak >= 4
         ? 'volatile'
         : 'bullish';
     const nextHistory = [...(asset.priceHistory ?? []), nextPrice].slice(-40);
@@ -5728,7 +5820,7 @@ export default function App() {
     };
   };
 
-  // Throttled Quota-Safe Live Market Simulation (max 1 write batch per ~50s when Investments or Admin Market is active)
+  // Throttled Quota-Safe Live Market Simulation (max 1 write batch per ~26s when Investments or Admin Market is active)
   useEffect(() => {
     if (
       !isCloudReady ||
@@ -5746,16 +5838,24 @@ export default function App() {
         const ms = Date.parse(a.updatedAt);
         return Number.isFinite(ms) ? Math.max(max, ms) : max;
       }, 0);
-      if (Date.now() - latestUpdateMs < 48_000) return;
+      if (Date.now() - latestUpdateMs < 24_000) return;
 
-      const updatedAssets = db.cryptoAssets.map((asset) => stepCryptoAssetPrice(asset, 'auto'));
+      const count = db.cryptoAssets.length;
+      const leaderIdx = count > 0 ? Math.floor(Math.random() * count) : -1;
+      const coolingIdx =
+        count > 1 ? (leaderIdx + 1 + Math.floor(Math.random() * (count - 1))) % count : -1;
+
+      const updatedAssets = db.cryptoAssets.map((asset, idx) => {
+        const bias: -1 | 0 | 1 = idx === leaderIdx ? 1 : idx === coolingIdx ? -1 : 0;
+        return stepCryptoAssetPrice(asset, 'auto', bias);
+      });
       fsSaveCryptoAssets(updatedAssets).catch(() => {
         // Ignore transient market tick conflicts
       });
     };
 
-    const initialTimer = window.setTimeout(runMarketTickIfDue, 8000);
-    const interval = window.setInterval(runMarketTickIfDue, 50_000);
+    const initialTimer = window.setTimeout(runMarketTickIfDue, 6000);
+    const interval = window.setInterval(runMarketTickIfDue, 26_000);
     return () => {
       window.clearTimeout(initialTimer);
       window.clearInterval(interval);

@@ -129,11 +129,13 @@ export const AdminCryptoMarketManager: React.FC<AdminCryptoMarketManagerProps> =
     };
     const nextSettings: CryptoMarketSettings = {
       id: 'main',
-      buySpreadPercent: clampPct(buySpread, 4, 40),
-      sellSpreadPercent: clampPct(sellSpread, 4, 40),
-      buyFeePercent: clampPct(buyFee, 10, 50),
-      sellTaxPercent: clampPct(sellTax, 15, 60),
-      cooldownMinutes: Math.max(0, Math.min(1440, Math.round(Number(cooldownMins) || 0))),
+      buySpreadPercent: clampPct(buySpread, 1.5, 40),
+      sellSpreadPercent: clampPct(sellSpread, 1.5, 40),
+      buyFeePercent: clampPct(buyFee, 3, 50),
+      sellTaxPercent: clampPct(sellTax, 5, 60),
+      cooldownMinutes: Number.isFinite(Number(cooldownMins))
+        ? Math.max(0, Math.min(1440, Math.round(Number(cooldownMins))))
+        : 5,
       maxInvestmentPerCoin: Math.max(100, Math.min(10000000, Math.round(Number(maxCap) || 50000))),
       tradingEnabled: cryptoSettings.tradingEnabled,
       updatedAt: new Date().toISOString(),
@@ -476,13 +478,34 @@ export const AdminCryptoMarketManager: React.FC<AdminCryptoMarketManagerProps> =
             </div>
           </div>
 
-          <button
-            type="submit"
-            className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-black text-white inline-flex items-center justify-center gap-2"
-          >
-            <Save className="w-4 h-4" />
-            <span>حفظ إعدادات السوق والضرائب</span>
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={async () => {
+                await onUpdateCryptoSettings({
+                  ...cryptoSettings,
+                  buySpreadPercent: 1.5,
+                  sellSpreadPercent: 1.5,
+                  buyFeePercent: 3,
+                  sellTaxPercent: 5,
+                  cooldownMinutes: 5,
+                  updatedAt: new Date().toISOString(),
+                });
+                setFeedback('تم تطبيق الإعدادات المتوازنة الموصى بها لسوق الاستثمار بنجاح.');
+              }}
+              className="w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-xs font-bold text-amber-300"
+            >
+              تطبيق الإعدادات المتوازنة الموصى بها (1.5% / 3% / 5% / 5 د)
+            </button>
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-black text-white inline-flex items-center justify-center gap-2"
+            >
+              <Save className="w-4 h-4" />
+              <span>حفظ إعدادات السوق والضرائب</span>
+            </button>
+          </div>
         </form>
 
         <form

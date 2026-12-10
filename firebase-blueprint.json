@@ -1420,7 +1420,8 @@
         "characterId": { "type": "string", "enum": ["classic_prisoner", "masked", "security", "suit", "broadcaster", "fighter", "medic", "judge", "gang_boss", "pilot"] },
         "backdropId": { "type": "string", "enum": ["studio", "courtroom", "city_night", "emergency", "facility", "vip_lounge", "rooftop", "police_hq", "arena"] },
         "status": { "type": "string", "enum": ["live", "ended"] },
-        "endedReason": { "type": "string", "enum": ["owner_ended", "admin_stopped"] },
+        "endedReason": { "type": "string", "enum": ["owner_ended", "admin_stopped", "pk_merged"] },
+        "pkRedirectStreamId": { "type": "string", "maxLength": 64 },
         "currentSpeech": { "type": "string", "maxLength": 200 },
         "currentSpeechAt": { "type": "string", "maxLength": 64 },
         "likesCount": { "type": "number" },
@@ -1451,7 +1452,9 @@
         "pkInviteFromName": { "type": "string", "maxLength": 80 },
         "pkInviteFromCharacterId": { "type": "string", "enum": ["classic_prisoner", "masked", "security", "suit", "broadcaster", "fighter", "medic", "judge", "gang_boss", "pilot"] },
         "pkInviteTargetStreamId": { "type": "string", "maxLength": 64 },
-        "pkInviteTargetName": { "type": "string", "maxLength": 80 }
+        "pkInviteTargetOwnerId": { "type": "string", "maxLength": 64 },
+        "pkInviteTargetName": { "type": "string", "maxLength": 80 },
+        "pkInviteTargetCharacterId": { "type": "string", "enum": ["classic_prisoner", "masked", "security", "suit", "broadcaster", "fighter", "medic", "judge", "gang_boss", "pilot"] }
       },
       "required": ["id", "broadcasterProfileId", "broadcasterOwnerId", "broadcasterOwnerType", "broadcasterName", "broadcasterUsername", "broadcasterNationalId", "title", "characterId", "backdropId", "status", "currentSpeech", "currentSpeechAt", "likesCount", "giftsCount", "totalGiftsValue", "startedAt"]
     },

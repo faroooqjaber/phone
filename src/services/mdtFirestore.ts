@@ -9,6 +9,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   where,
@@ -665,6 +666,7 @@ function sanitizeTikbookLiveStream(s: TikbookLiveStream): Record<string, unknown
   };
   if (s.endedReason) base.endedReason = s.endedReason;
   if (s.endedAt) base.endedAt = clampStr(s.endedAt, 64);
+  if (s.pkRedirectStreamId !== undefined) base.pkRedirectStreamId = clampStr(s.pkRedirectStreamId, 64);
   if (s.pkActive !== undefined) base.pkActive = Boolean(s.pkActive);
   if (s.pkMatchId !== undefined) base.pkMatchId = clampStr(s.pkMatchId, 64);
   if (s.pkHostStreamId !== undefined) base.pkHostStreamId = clampStr(s.pkHostStreamId, 64);
@@ -714,7 +716,9 @@ function sanitizeTikbookLiveStream(s: TikbookLiveStream): Record<string, unknown
   if (s.pkInviteFromName !== undefined) base.pkInviteFromName = clampStr(s.pkInviteFromName, 80);
   if (s.pkInviteFromCharacterId) base.pkInviteFromCharacterId = s.pkInviteFromCharacterId;
   if (s.pkInviteTargetStreamId !== undefined) base.pkInviteTargetStreamId = clampStr(s.pkInviteTargetStreamId, 64);
+  if (s.pkInviteTargetOwnerId !== undefined) base.pkInviteTargetOwnerId = clampStr(s.pkInviteTargetOwnerId, 64);
   if (s.pkInviteTargetName !== undefined) base.pkInviteTargetName = clampStr(s.pkInviteTargetName, 80);
+  if (s.pkInviteTargetCharacterId) base.pkInviteTargetCharacterId = s.pkInviteTargetCharacterId;
   return base;
 }
 
@@ -1570,6 +1574,30 @@ export async function ensureDatabaseSeeded(): Promise<void> {
           INITIAL_SEED_DATA.cryptoNews.forEach((n) =>
             upgradeOps.push({ type: 'set', col: 'cryptoNews', id: n.id, data: sanitizeCryptoNewsItem(n) })
           );
+        }
+      } else {
+        // Rebalance exact legacy default cryptoSettings (4/4/10/15/15) once without touching custom admin settings or balances
+        const existingCrypto = cryptoSettingsSnap.data() as Partial<CryptoMarketSettings>;
+        if (
+          existingCrypto.buySpreadPercent === 4 &&
+          existingCrypto.sellSpreadPercent === 4 &&
+          existingCrypto.buyFeePercent === 10 &&
+          existingCrypto.sellTaxPercent === 15 &&
+          existingCrypto.cooldownMinutes === 15
+        ) {
+          upgradeOps.push({
+            type: 'update',
+            col: 'cryptoSettings',
+            id: 'main',
+            data: {
+              buySpreadPercent: INITIAL_SEED_DATA.cryptoSettings.buySpreadPercent,
+              sellSpreadPercent: INITIAL_SEED_DATA.cryptoSettings.sellSpreadPercent,
+              buyFeePercent: INITIAL_SEED_DATA.cryptoSettings.buyFeePercent,
+              sellTaxPercent: INITIAL_SEED_DATA.cryptoSettings.sellTaxPercent,
+              cooldownMinutes: INITIAL_SEED_DATA.cryptoSettings.cooldownMinutes,
+              updatedAt: new Date().toISOString(),
+            },
+          });
         }
       }
 
@@ -5061,7 +5089,7 @@ export async function fsStartTikbookLiveStream(stream: TikbookLiveStream): Promi
 
 export async function fsEndTikbookLiveStream(
   streamId: string,
-  reason: 'owner_ended' | 'admin_stopped',
+  reason: 'owner_ended' | 'admin_stopped' | 'pk_merged',
   endedAt: string,
   systemMsg?: TikbookLiveMessage,
   log?: OperationLog,
@@ -5087,6 +5115,7 @@ export async function fsEndTikbookLiveStream(
         pkInviteFromOwnerId: '',
         pkInviteFromName: '',
         pkInviteTargetStreamId: '',
+        pkInviteTargetOwnerId: '',
         pkInviteTargetName: '',
       },
     },
@@ -5124,6 +5153,7 @@ export async function fsEndTikbookLiveStream(
       data: {
         pkInviteStatus: 'none',
         pkInviteTargetStreamId: '',
+        pkInviteTargetOwnerId: '',
         pkInviteTargetName: '',
       },
     });
@@ -5179,28 +5209,35 @@ export async function fsSendTikbookPkInvite(params: {
   fromOwnerId: string;
   fromName: string;
   fromCharacterId: TikbookLiveCharacterId;
-  targetStreamId: string;
+  targetStreamId?: string;
+  targetOwnerId: string;
   targetName: string;
+  targetCharacterId: TikbookLiveCharacterId;
   durationSec: number;
 }): Promise<void> {
   const safeDuration = Math.max(10, Math.min(3600, Math.round(params.durationSec)));
-  await commitBatchOps([
+  const cleanTargetStreamId = clampStr(params.targetStreamId ?? '', 64);
+  const ops: BatchOp[] = [
     {
       type: 'update',
       col: 'tikbookLiveStreams',
       id: params.fromStreamId,
       data: {
         pkInviteStatus: 'sent',
-        pkInviteTargetStreamId: clampStr(params.targetStreamId, 64),
+        pkInviteTargetStreamId: cleanTargetStreamId,
+        pkInviteTargetOwnerId: clampStr(params.targetOwnerId, 64),
         pkInviteTargetName: clampStr(params.targetName, 80),
+        pkInviteTargetCharacterId: params.targetCharacterId,
         pkDurationSec: safeDuration,
         pkWinner: '',
       },
     },
-    {
+  ];
+  if (cleanTargetStreamId && cleanTargetStreamId !== params.fromStreamId) {
+    ops.push({
       type: 'update',
       col: 'tikbookLiveStreams',
-      id: params.targetStreamId,
+      id: cleanTargetStreamId,
       data: {
         pkInviteStatus: 'received',
         pkInviteFromStreamId: clampStr(params.fromStreamId, 64),
@@ -5210,8 +5247,9 @@ export async function fsSendTikbookPkInvite(params: {
         pkDurationSec: safeDuration,
         pkWinner: '',
       },
-    },
-  ]);
+    });
+  }
+  await commitBatchOps(ops);
 }
 
 export async function fsCancelTikbookPkInvite(params: {
@@ -5226,6 +5264,7 @@ export async function fsCancelTikbookPkInvite(params: {
       data: {
         pkInviteStatus: 'none',
         pkInviteTargetStreamId: '',
+        pkInviteTargetOwnerId: '',
         pkInviteTargetName: '',
       },
     },
@@ -5253,7 +5292,7 @@ export async function fsRespondTikbookPkInvite(params: {
   hostOwnerId: string;
   hostName: string;
   hostCharacterId: TikbookLiveCharacterId;
-  opponentStreamId: string;
+  opponentStreamId?: string;
   opponentOwnerId: string;
   opponentName: string;
   opponentCharacterId: TikbookLiveCharacterId;
@@ -5263,90 +5302,143 @@ export async function fsRespondTikbookPkInvite(params: {
   hostSysMsg?: TikbookLiveMessage;
   opponentSysMsg?: TikbookLiveMessage;
 }): Promise<void> {
-  const ops: BatchOp[] = [];
-  if (!params.accept) {
-    ops.push(
-      {
-        type: 'update',
-        col: 'tikbookLiveStreams',
-        id: params.opponentStreamId,
-        data: {
-          pkInviteStatus: 'none',
-          pkInviteFromStreamId: '',
-          pkInviteFromOwnerId: '',
-          pkInviteFromName: '',
-        },
-      },
-      {
-        type: 'update',
-        col: 'tikbookLiveStreams',
-        id: params.hostStreamId,
-        data: {
+  const hostRef = doc(db, 'tikbookLiveStreams', params.hostStreamId);
+  const cleanOppStreamId =
+    params.opponentStreamId && params.opponentStreamId !== params.hostStreamId
+      ? params.opponentStreamId
+      : '';
+  const oppRef = cleanOppStreamId ? doc(db, 'tikbookLiveStreams', cleanOppStreamId) : null;
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const hostSnap = await tx.get(hostRef);
+      const oppSnap = oppRef ? await tx.get(oppRef) : null;
+      if (!hostSnap.exists()) {
+        throw new Error('HOST_STREAM_MISSING');
+      }
+      const hostData = hostSnap.data() as Partial<TikbookLiveStream>;
+      if (hostData.status !== 'live') {
+        throw new Error('HOST_STREAM_ENDED');
+      }
+
+      if (!params.accept) {
+        tx.update(hostRef, {
           pkInviteStatus: 'none',
           pkInviteTargetStreamId: '',
+          pkInviteTargetOwnerId: '',
           pkInviteTargetName: '',
-        },
+        });
+        if (oppRef && oppSnap && oppSnap.exists()) {
+          const oppData = oppSnap.data() as Partial<TikbookLiveStream>;
+          if (oppData.status === 'live') {
+            tx.update(oppRef, {
+              pkInviteStatus: 'none',
+              pkInviteFromStreamId: '',
+              pkInviteFromOwnerId: '',
+              pkInviteFromName: '',
+            });
+          }
+        }
+        if (params.hostSysMsg) {
+          tx.set(
+            doc(db, 'tikbookLiveMessages', params.hostSysMsg.id),
+            stripUndefined(sanitizeTikbookLiveMessage(params.hostSysMsg))
+          );
+        }
+        return;
       }
-    );
-  } else {
-    const safeDuration = Math.max(10, Math.min(3600, Math.round(params.durationSec)));
-    const sharedPkPayload: Record<string, unknown> = {
-      pkActive: true,
-      pkMatchId: clampStr(params.matchId, 64),
-      pkHostStreamId: clampStr(params.hostStreamId, 64),
-      pkHostOwnerId: clampStr(params.hostOwnerId, 64),
-      pkHostName: clampStr(params.hostName, 80),
-      pkHostCharacterId: params.hostCharacterId,
-      pkOpponentStreamId: clampStr(params.opponentStreamId, 64),
-      pkOpponentOwnerId: clampStr(params.opponentOwnerId, 64),
-      pkOpponentName: clampStr(params.opponentName, 80),
-      pkOpponentCharacterId: params.opponentCharacterId,
-      pkHostScore: 0,
-      pkOpponentScore: 0,
-      pkMultiplier: 1,
-      pkDurationSec: safeDuration,
-      pkStartedAt: clampStr(params.startedAt, 64),
-      pkEndsAt: clampStr(params.endsAt, 64),
-      pkWinner: '',
-      pkInviteStatus: 'accepted',
-      pkInviteFromStreamId: '',
-      pkInviteFromOwnerId: '',
-      pkInviteFromName: '',
-      pkInviteTargetStreamId: '',
-      pkInviteTargetName: '',
-    };
-    ops.push(
-      {
-        type: 'update',
-        col: 'tikbookLiveStreams',
-        id: params.hostStreamId,
-        data: sharedPkPayload,
-      },
-      {
-        type: 'update',
-        col: 'tikbookLiveStreams',
-        id: params.opponentStreamId,
-        data: sharedPkPayload,
+
+      if (hostData.pkActive) {
+        // Idempotent guard if invite was double-tapped or already started with same opponent
+        if (hostData.pkOpponentOwnerId === params.opponentOwnerId) {
+          if (oppRef && oppSnap && oppSnap.exists()) {
+            const oppData = oppSnap.data() as Partial<TikbookLiveStream>;
+            if (oppData.status === 'live') {
+              tx.update(oppRef, {
+                status: 'ended',
+                endedReason: 'pk_merged',
+                endedAt: clampStr(params.startedAt, 64),
+                pkRedirectStreamId: clampStr(params.hostStreamId, 64),
+                pkActive: false,
+                pkInviteStatus: 'none',
+                pkInviteFromStreamId: '',
+                pkInviteFromOwnerId: '',
+                pkInviteFromName: '',
+                pkInviteTargetStreamId: '',
+                pkInviteTargetOwnerId: '',
+                pkInviteTargetName: '',
+              });
+            }
+          }
+          return;
+        }
+        throw new Error('HOST_ALREADY_IN_PK');
       }
-    );
-  }
-  if (params.hostSysMsg) {
-    ops.push({
-      type: 'set',
-      col: 'tikbookLiveMessages',
-      id: params.hostSysMsg.id,
-      data: sanitizeTikbookLiveMessage(params.hostSysMsg),
+
+      const safeDuration = Math.max(10, Math.min(3600, Math.round(params.durationSec)));
+      tx.update(hostRef, {
+        pkActive: true,
+        pkMatchId: clampStr(params.matchId, 64),
+        pkHostStreamId: clampStr(params.hostStreamId, 64),
+        pkHostOwnerId: clampStr(params.hostOwnerId, 64),
+        pkHostName: clampStr(params.hostName, 80),
+        pkHostCharacterId: params.hostCharacterId,
+        pkOpponentStreamId: clampStr(cleanOppStreamId, 64),
+        pkOpponentOwnerId: clampStr(params.opponentOwnerId, 64),
+        pkOpponentName: clampStr(params.opponentName, 80),
+        pkOpponentCharacterId: params.opponentCharacterId,
+        pkHostScore: 0,
+        pkOpponentScore: 0,
+        pkMultiplier: 1,
+        pkDurationSec: safeDuration,
+        pkStartedAt: clampStr(params.startedAt, 64),
+        pkEndsAt: clampStr(params.endsAt, 64),
+        pkWinner: '',
+        pkInviteStatus: 'none',
+        pkInviteFromStreamId: '',
+        pkInviteFromOwnerId: '',
+        pkInviteFromName: '',
+        pkInviteTargetStreamId: '',
+        pkInviteTargetOwnerId: '',
+        pkInviteTargetName: '',
+      });
+
+      if (oppRef && oppSnap && oppSnap.exists()) {
+        const oppData = oppSnap.data() as Partial<TikbookLiveStream>;
+        if (oppData.status === 'live') {
+          tx.update(oppRef, {
+            status: 'ended',
+            endedReason: 'pk_merged',
+            endedAt: clampStr(params.startedAt, 64),
+            pkRedirectStreamId: clampStr(params.hostStreamId, 64),
+            pkActive: false,
+            pkInviteStatus: 'none',
+            pkInviteFromStreamId: '',
+            pkInviteFromOwnerId: '',
+            pkInviteFromName: '',
+            pkInviteTargetStreamId: '',
+            pkInviteTargetOwnerId: '',
+            pkInviteTargetName: '',
+          });
+        }
+      }
+
+      if (params.hostSysMsg) {
+        tx.set(
+          doc(db, 'tikbookLiveMessages', params.hostSysMsg.id),
+          stripUndefined(sanitizeTikbookLiveMessage(params.hostSysMsg))
+        );
+      }
+      if (cleanOppStreamId && params.opponentSysMsg) {
+        tx.set(
+          doc(db, 'tikbookLiveMessages', params.opponentSysMsg.id),
+          stripUndefined(sanitizeTikbookLiveMessage(params.opponentSysMsg))
+        );
+      }
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `tikbookLiveStreams/${params.hostStreamId}`);
   }
-  if (params.opponentSysMsg) {
-    ops.push({
-      type: 'set',
-      col: 'tikbookLiveMessages',
-      id: params.opponentSysMsg.id,
-      data: sanitizeTikbookLiveMessage(params.opponentSysMsg),
-    });
-  }
-  await commitBatchOps(ops);
 }
 
 export async function fsSetTikbookPkMultiplier(
@@ -5605,6 +5697,40 @@ export async function fsRemoveLiveViewer(viewerId: string): Promise<void> {
     await deleteDoc(doc(db, 'tikbookLiveViewers', viewerId));
   } catch {
     // Ignore stale viewer cleanup errors
+  }
+}
+
+export async function fsMigrateTikbookLiveViewers(
+  fromStreamId: string,
+  toStreamId: string,
+  viewers: TikbookLiveViewer[]
+): Promise<void> {
+  if (!fromStreamId || !toStreamId || fromStreamId === toStreamId || viewers.length === 0) return;
+  const nowIso = new Date().toISOString();
+  const ops: BatchOp[] = [];
+  for (const v of viewers) {
+    if (!v.viewerOwnerId) continue;
+    const nextViewer: TikbookLiveViewer = {
+      id: `${toStreamId}__${v.viewerOwnerId}`,
+      streamId: toStreamId,
+      viewerOwnerId: v.viewerOwnerId,
+      viewerName: v.viewerName || 'مشاهد',
+      lastSeenAt: nowIso,
+    };
+    ops.push({
+      type: 'set',
+      col: 'tikbookLiveViewers',
+      id: nextViewer.id,
+      data: sanitizeTikbookLiveViewer(nextViewer),
+    });
+    ops.push({
+      type: 'delete',
+      col: 'tikbookLiveViewers',
+      id: v.id,
+    });
+  }
+  if (ops.length > 0) {
+    await commitBatchOps(ops);
   }
 }
 
