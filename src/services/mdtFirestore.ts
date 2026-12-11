@@ -14,7 +14,8 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, isFirestoreQuotaError, OperationType } from '../firebase';
+import firebaseConfig from '../../firebase-applet-config.json';
 import {
   DEFAULT_HEALTH_COMMAND_PIN,
   EXCLUSIVE_ADMIN_PASSWORD,
@@ -90,6 +91,7 @@ import {
   SystemSettings,
   TaxiDriverApplication,
   TaxiDriverStatus,
+  TikbookLiveBackdropId,
   TikbookLiveBan,
   TikbookLiveCharacterId,
   TikbookLiveGiftRecord,
@@ -152,6 +154,27 @@ function normalizeLiveCharId(
     : fallback;
 }
 
+const VALID_LIVE_BACKDROP_IDS = new Set<TikbookLiveBackdropId>([
+  'studio',
+  'courtroom',
+  'city_night',
+  'emergency',
+  'facility',
+  'vip_lounge',
+  'rooftop',
+  'police_hq',
+  'arena',
+]);
+
+function normalizeLiveBackdropId(
+  val: unknown,
+  fallback: TikbookLiveBackdropId = 'studio'
+): TikbookLiveBackdropId {
+  return typeof val === 'string' && VALID_LIVE_BACKDROP_IDS.has(val as TikbookLiveBackdropId)
+    ? (val as TikbookLiveBackdropId)
+    : fallback;
+}
+
 function isPermissionDeniedFirestoreError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error);
   const code =
@@ -185,14 +208,34 @@ function logAndThrowPkFirestoreError(
   throw new Error(userMessage);
 }
 
-function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined) {
-      result[k] = v;
-    }
+function stripUndefinedValue(val: unknown): unknown {
+  if (val === undefined) return undefined;
+  if (Array.isArray(val)) {
+    return val
+      .map((item) => stripUndefinedValue(item))
+      .filter((item) => item !== undefined);
   }
-  return result;
+  if (
+    val !== null &&
+    typeof val === 'object' &&
+    Object.getPrototypeOf(val) === Object.prototype
+  ) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (v !== undefined) {
+        const cleaned = stripUndefinedValue(v);
+        if (cleaned !== undefined) {
+          out[k] = cleaned;
+        }
+      }
+    }
+    return out;
+  }
+  return val;
+}
+
+function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
+  return stripUndefinedValue(obj) as Record<string, unknown>;
 }
 
 function clampStr(val: string | undefined, maxLen: number): string {
@@ -713,12 +756,12 @@ function sanitizeTikbookLiveStream(s: TikbookLiveStream): Record<string, unknown
     broadcasterProfileId: clampStr(s.broadcasterProfileId, 64),
     broadcasterOwnerId: clampStr(s.broadcasterOwnerId, 64),
     broadcasterOwnerType: s.broadcasterOwnerType === 'admin' ? 'admin' : 'citizen',
-    broadcasterName: clampStr(s.broadcasterName, 120),
-    broadcasterUsername: clampStr(s.broadcasterUsername, 32),
+    broadcasterName: clampStr((s.broadcasterName ?? '').trim() || 'مذيع', 120),
+    broadcasterUsername: clampStr((s.broadcasterUsername ?? '').trim() || 'live_user', 32),
     broadcasterNationalId: clampStr(s.broadcasterNationalId || '000000', 24),
     title: clampStr(s.title.trim() || 'بث مباشر', 120),
-    characterId: s.characterId,
-    backdropId: s.backdropId,
+    characterId: normalizeLiveCharId(s.characterId, 'broadcaster'),
+    backdropId: normalizeLiveBackdropId(s.backdropId, 'studio'),
     status: s.status === 'ended' ? 'ended' : 'live',
     currentSpeech: clampStr(s.currentSpeech ?? '', 200),
     currentSpeechAt: clampStr(s.currentSpeechAt ?? '', 64),
@@ -740,6 +783,11 @@ function sanitizeTikbookLiveStream(s: TikbookLiveStream): Record<string, unknown
   if (s.pkOpponentOwnerId !== undefined) base.pkOpponentOwnerId = clampStr(s.pkOpponentOwnerId, 64);
   if (s.pkOpponentName !== undefined) base.pkOpponentName = clampStr(s.pkOpponentName, 80);
   if (s.pkOpponentCharacterId) base.pkOpponentCharacterId = s.pkOpponentCharacterId;
+  if (s.pkOpponentBackdropId !== undefined) {
+    base.pkOpponentBackdropId = s.pkOpponentBackdropId
+      ? normalizeLiveBackdropId(s.pkOpponentBackdropId, 'arena')
+      : '';
+  }
   if (s.pkHostScore !== undefined) {
     base.pkHostScore = Math.max(0, Math.min(1000000000, Math.round(Number(s.pkHostScore) || 0)));
   }
@@ -1590,12 +1638,26 @@ async function commitBatchOps(ops: BatchOp[], fnName?: string): Promise<void> {
   }
 }
 
+const SEED_SENTINEL_KEY = `mdt_db_seeded_v1_${firebaseConfig.firestoreDatabaseId}`;
+
 export async function ensureDatabaseSeeded(): Promise<void> {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage.getItem(SEED_SENTINEL_KEY) === '1') {
+      return;
+    }
+  } catch {
+    // ignore storage errors
+  }
+
   const settingsRef = doc(db, 'settings', 'main');
   let settingsSnap;
   try {
     settingsSnap = await getDoc(settingsRef);
   } catch (error) {
+    if (isFirestoreQuotaError(error)) {
+      console.warn('[ensureDatabaseSeeded] Firestore quota reached; skipping initial seed check.');
+      return;
+    }
     handleFirestoreError(error, OperationType.GET, 'settings/main');
   }
 
@@ -1617,6 +1679,10 @@ export async function ensureDatabaseSeeded(): Promise<void> {
         }
       }
     } catch (error) {
+      if (isFirestoreQuotaError(error)) {
+        console.warn('[ensureDatabaseSeeded] Firestore quota reached during admin check.');
+        return;
+      }
       handleFirestoreError(error, OperationType.WRITE, 'accounts/acc-admin');
     }
 
@@ -1706,7 +1772,16 @@ export async function ensureDatabaseSeeded(): Promise<void> {
       if (upgradeOps.length > 0) {
         await commitBatchOps(upgradeOps);
       }
+      try {
+        if (typeof window !== 'undefined') window.localStorage.setItem(SEED_SENTINEL_KEY, '1');
+      } catch {
+        // ignore storage errors
+      }
     } catch (error) {
+      if (isFirestoreQuotaError(error)) {
+        console.warn('[ensureDatabaseSeeded] Firestore quota reached during upgrade check.');
+        return;
+      }
       handleFirestoreError(error, OperationType.WRITE, 'healthRanks');
     }
 
@@ -1797,13 +1872,27 @@ export async function ensureDatabaseSeeded(): Promise<void> {
     ops.push({ type: 'set', col: 'cryptoNews', id: n.id, data: sanitizeCryptoNewsItem(n) })
   );
 
-  await commitBatchOps(ops);
+  try {
+    await commitBatchOps(ops);
+    try {
+      if (typeof window !== 'undefined') window.localStorage.setItem(SEED_SENTINEL_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  } catch (error) {
+    if (isFirestoreQuotaError(error)) {
+      console.warn('[ensureDatabaseSeeded] Firestore quota reached during fresh seed.');
+      return;
+    }
+    throw error;
+  }
 }
 
 export function subscribeToMdtDatabase(
   onUpdate: (snapshot: FirestoreSyncSnapshot) => void,
   onReady: () => void,
-  onFatalError: (err: unknown) => void
+  onFatalError: (err: unknown) => void,
+  onQuotaError?: (err: unknown) => void
 ): () => void {
   const state: {
     settings: SystemSettings;
@@ -2027,7 +2116,37 @@ export function subscribeToMdtDatabase(
     }
   };
 
-  const onSnapError = (path: string) => (err: unknown) => {
+  const markReadyIfDone = () => {
+    if (!notifiedReady && readyKeys.size >= TOTAL_STREAMS) {
+      notifiedReady = true;
+      onReady();
+    }
+  };
+
+  let notifiedQuota = false;
+  const readyFallbackTimer =
+    typeof window !== 'undefined'
+      ? window.setTimeout(() => {
+          if (!notifiedReady) {
+            notifiedReady = true;
+            onReady();
+          }
+        }, 4000)
+      : null;
+
+  const onSnapError = (path: string, key?: string) => (err: unknown) => {
+    if (isFirestoreQuotaError(err)) {
+      if (!notifiedQuota) {
+        notifiedQuota = true;
+        console.warn(`[subscribeToMdtDatabase] Firestore quota exceeded on ${path}`);
+        onQuotaError?.(err);
+      }
+      if (key) {
+        readyKeys.add(key);
+        markReadyIfDone();
+      }
+      return;
+    }
     try {
       handleFirestoreError(err, OperationType.GET, path);
     } catch (wrapped) {
@@ -2049,687 +2168,653 @@ export function subscribeToMdtDatabase(
         }
         emit('settings');
       },
-      onSnapError('settings/main')
+      onSnapError('settings/main', 'settings')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'provinces'),
+      query(collection(db, 'provinces'), limit(150)),
       (snap) => {
         state.provinceDocs = snap.docs
           .map((d) => d.data() as ProvinceDoc)
           .sort((a, b) => a.order - b.order);
         emit('provinces');
       },
-      onSnapError('provinces')
+      onSnapError('provinces', 'provinces')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'jobs'),
+      query(collection(db, 'jobs'), limit(200)),
       (snap) => {
         state.jobs = snap.docs
           .map((d) => d.data() as JobDefinition)
           .sort((a, b) => a.order - b.order || a.createdAt.localeCompare(b.createdAt));
         emit('jobs');
       },
-      onSnapError('jobs')
+      onSnapError('jobs', 'jobs')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'policeRanks'),
+      query(collection(db, 'policeRanks'), limit(150)),
       (snap) => {
         state.policeRanks = snap.docs
           .map((d) => d.data() as PoliceRank)
           .sort((a, b) => a.order - b.order);
         emit('policeRanks');
       },
-      onSnapError('policeRanks')
+      onSnapError('policeRanks', 'policeRanks')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'healthRanks'),
+      query(collection(db, 'healthRanks'), limit(150)),
       (snap) => {
         state.healthRanks = snap.docs
           .map((d) => d.data() as HealthRank)
           .sort((a, b) => a.order - b.order);
         emit('healthRanks');
       },
-      onSnapError('healthRanks')
+      onSnapError('healthRanks', 'healthRanks')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'judgeRanks'),
+      query(collection(db, 'judgeRanks'), limit(150)),
       (snap) => {
         state.judgeRanks = snap.docs
           .map((d) => d.data() as JudgeRank)
           .sort((a, b) => a.order - b.order);
         emit('judgeRanks');
       },
-      onSnapError('judgeRanks')
+      onSnapError('judgeRanks', 'judgeRanks')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'departments'),
+      query(collection(db, 'departments'), limit(150)),
       (snap) => {
         state.departments = snap.docs.map((d) => d.data() as Department);
         emit('departments');
       },
-      onSnapError('departments')
+      onSnapError('departments', 'departments')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'healthDepartments'),
+      query(collection(db, 'healthDepartments'), limit(150)),
       (snap) => {
         state.healthDepartments = snap.docs.map((d) => d.data() as Department);
         emit('healthDepartments');
       },
-      onSnapError('healthDepartments')
+      onSnapError('healthDepartments', 'healthDepartments')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'accounts'),
+      query(collection(db, 'accounts'), limit(200)),
       (snap) => {
         state.accounts = snap.docs
           .map((d) => d.data() as UserAccount)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         emit('accounts');
       },
-      onSnapError('accounts')
+      onSnapError('accounts', 'accounts')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'citizens'),
+      query(collection(db, 'citizens'), orderBy('createdAt', 'desc'), limit(250)),
       (snap) => {
-        state.citizens = snap.docs
-          .map((d) => normalizeCitizenDoc(d.data() as Partial<Citizen>))
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.citizens = snap.docs.map((d) => normalizeCitizenDoc(d.data() as Partial<Citizen>));
         emit('citizens');
       },
-      onSnapError('citizens')
+      onSnapError('citizens', 'citizens')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'assets'),
+      query(collection(db, 'assets'), orderBy('addedAt', 'desc'), limit(250)),
       (snap) => {
-        state.assets = snap.docs
-          .map((d) => d.data() as CitizenAsset)
-          .sort((a, b) => b.addedAt.localeCompare(a.addedAt));
+        state.assets = snap.docs.map((d) => d.data() as CitizenAsset);
         emit('assets');
       },
-      onSnapError('assets')
+      onSnapError('assets', 'assets')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'policeRoster'),
+      query(collection(db, 'policeRoster'), limit(200)),
       (snap) => {
         state.policeRoster = snap.docs
           .map((d) => d.data() as PoliceOfficer)
           .sort((a, b) => a.hiredAt.localeCompare(b.hiredAt));
         emit('policeRoster');
       },
-      onSnapError('policeRoster')
+      onSnapError('policeRoster', 'policeRoster')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'healthRoster'),
+      query(collection(db, 'healthRoster'), limit(200)),
       (snap) => {
         state.healthRoster = snap.docs
           .map((d) => d.data() as HealthOfficer)
           .sort((a, b) => a.hiredAt.localeCompare(b.hiredAt));
         emit('healthRoster');
       },
-      onSnapError('healthRoster')
+      onSnapError('healthRoster', 'healthRoster')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'records'),
+      query(collection(db, 'records'), orderBy('createdAt', 'desc'), limit(200)),
       (snap) => {
-        state.records = snap.docs
-          .map((d) => d.data() as CriminalRecord)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.records = snap.docs.map((d) => d.data() as CriminalRecord);
         emit('records');
       },
-      onSnapError('records')
+      onSnapError('records', 'records')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'warrants'),
+      query(collection(db, 'warrants'), orderBy('createdAt', 'desc'), limit(200)),
       (snap) => {
-        state.warrants = snap.docs
-          .map((d) => d.data() as Warrant)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.warrants = snap.docs.map((d) => d.data() as Warrant);
         emit('warrants');
       },
-      onSnapError('warrants')
+      onSnapError('warrants', 'warrants')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'logs'), orderBy('timestamp', 'desc'), limit(250)),
+      query(collection(db, 'logs'), orderBy('timestamp', 'desc'), limit(200)),
       (snap) => {
         state.logs = snap.docs.map((d) => d.data() as OperationLog);
         emit('logs');
       },
-      onSnapError('logs')
+      onSnapError('logs', 'logs')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'bankTransactions'),
+      query(collection(db, 'bankTransactions'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
-        state.bankTransactions = snap.docs
-          .map((d) => d.data() as BankTransaction)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.bankTransactions = snap.docs.map((d) => d.data() as BankTransaction);
         emit('bankTransactions');
       },
-      onSnapError('bankTransactions')
+      onSnapError('bankTransactions', 'bankTransactions')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'messages'),
+      query(collection(db, 'messages'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
         state.messages = snap.docs
           .map((d) => d.data() as ChatMessage)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         emit('messages');
       },
-      onSnapError('messages')
+      onSnapError('messages', 'messages')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'chatGroups'),
+      query(collection(db, 'chatGroups'), orderBy('updatedAt', 'desc'), limit(150)),
       (snap) => {
-        state.chatGroups = snap.docs
-          .map((d) => d.data() as ChatGroup)
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        state.chatGroups = snap.docs.map((d) => d.data() as ChatGroup);
         emit('chatGroups');
       },
-      onSnapError('chatGroups')
+      onSnapError('chatGroups', 'chatGroups')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'chatGroupMessages'),
+      query(collection(db, 'chatGroupMessages'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
         state.chatGroupMessages = snap.docs
           .map((d) => d.data() as ChatGroupMessage)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         emit('chatGroupMessages');
       },
-      onSnapError('chatGroupMessages')
+      onSnapError('chatGroupMessages', 'chatGroupMessages')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'emergencyReports'),
+      query(collection(db, 'emergencyReports'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
-        state.emergencyReports = snap.docs
-          .map((d) => d.data() as EmergencyReport)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.emergencyReports = snap.docs.map((d) => d.data() as EmergencyReport);
         emit('emergencyReports');
       },
-      onSnapError('emergencyReports')
+      onSnapError('emergencyReports', 'emergencyReports')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'healthReports'),
+      query(collection(db, 'healthReports'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
-        state.healthReports = snap.docs
-          .map((d) => d.data() as HealthReport)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.healthReports = snap.docs.map((d) => d.data() as HealthReport);
         emit('healthReports');
       },
-      onSnapError('healthReports')
+      onSnapError('healthReports', 'healthReports')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'taghreedaProfiles'),
+      query(collection(db, 'taghreedaProfiles'), limit(250)),
       (snap) => {
         state.taghreedaProfiles = snap.docs
           .map((d) => d.data() as SocialProfile)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         emit('taghreedaProfiles');
       },
-      onSnapError('taghreedaProfiles')
+      onSnapError('taghreedaProfiles', 'taghreedaProfiles')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tweets'),
+      query(collection(db, 'tweets'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
-        state.tweets = snap.docs
-          .map((d) => d.data() as Tweet)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.tweets = snap.docs.map((d) => d.data() as Tweet);
         emit('tweets');
       },
-      onSnapError('tweets')
+      onSnapError('tweets', 'tweets')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tweetLikes'),
+      query(collection(db, 'tweetLikes'), limit(300)),
       (snap) => {
         state.tweetLikes = snap.docs.map((d) => d.data() as SocialLike);
         emit('tweetLikes');
       },
-      onSnapError('tweetLikes')
+      onSnapError('tweetLikes', 'tweetLikes')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'taghreedaFollows'),
+      query(collection(db, 'taghreedaFollows'), limit(300)),
       (snap) => {
         state.taghreedaFollows = snap.docs.map((d) => d.data() as SocialFollow);
         emit('taghreedaFollows');
       },
-      onSnapError('taghreedaFollows')
+      onSnapError('taghreedaFollows', 'taghreedaFollows')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tikbookProfiles'),
+      query(collection(db, 'tikbookProfiles'), limit(250)),
       (snap) => {
         state.tikbookProfiles = snap.docs
           .map((d) => d.data() as SocialProfile)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         emit('tikbookProfiles');
       },
-      onSnapError('tikbookProfiles')
+      onSnapError('tikbookProfiles', 'tikbookProfiles')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tikbookVideos'),
+      query(collection(db, 'tikbookVideos'), orderBy('createdAt', 'desc'), limit(120)),
       (snap) => {
-        state.tikbookVideos = snap.docs
-          .map((d) => d.data() as TikbookVideo)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.tikbookVideos = snap.docs.map((d) => d.data() as TikbookVideo);
         emit('tikbookVideos');
       },
-      onSnapError('tikbookVideos')
+      onSnapError('tikbookVideos', 'tikbookVideos')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tikbookLikes'),
+      query(collection(db, 'tikbookLikes'), limit(300)),
       (snap) => {
         state.tikbookLikes = snap.docs.map((d) => d.data() as SocialLike);
         emit('tikbookLikes');
       },
-      onSnapError('tikbookLikes')
+      onSnapError('tikbookLikes', 'tikbookLikes')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tikbookFollows'),
+      query(collection(db, 'tikbookFollows'), limit(300)),
       (snap) => {
         state.tikbookFollows = snap.docs.map((d) => d.data() as SocialFollow);
         emit('tikbookFollows');
       },
-      onSnapError('tikbookFollows')
+      onSnapError('tikbookFollows', 'tikbookFollows')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tweetComments'),
+      query(collection(db, 'tweetComments'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
         state.tweetComments = snap.docs
           .map((d) => d.data() as SocialComment)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         emit('tweetComments');
       },
-      onSnapError('tweetComments')
+      onSnapError('tweetComments', 'tweetComments')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tikbookComments'),
+      query(collection(db, 'tikbookComments'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
         state.tikbookComments = snap.docs
           .map((d) => d.data() as SocialComment)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         emit('tikbookComments');
       },
-      onSnapError('tikbookComments')
+      onSnapError('tikbookComments', 'tikbookComments')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tikbookCommentLikes'),
+      query(collection(db, 'tikbookCommentLikes'), limit(300)),
       (snap) => {
         state.tikbookCommentLikes = snap.docs.map((d) => d.data() as SocialLike);
         emit('tikbookCommentLikes');
       },
-      onSnapError('tikbookCommentLikes')
+      onSnapError('tikbookCommentLikes', 'tikbookCommentLikes')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'gangs'),
+      query(collection(db, 'gangs'), limit(150)),
       (snap) => {
         state.gangs = snap.docs
           .map((d) => d.data() as Gang)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         emit('gangs');
       },
-      onSnapError('gangs')
+      onSnapError('gangs', 'gangs')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'gangRanks'),
+      query(collection(db, 'gangRanks'), limit(200)),
       (snap) => {
         state.gangRanks = snap.docs
           .map((d) => d.data() as GangRank)
           .sort((a, b) => a.order - b.order || a.createdAt.localeCompare(b.createdAt));
         emit('gangRanks');
       },
-      onSnapError('gangRanks')
+      onSnapError('gangRanks', 'gangRanks')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'gangMembers'),
+      query(collection(db, 'gangMembers'), limit(250)),
       (snap) => {
         state.gangMembers = snap.docs
           .map((d) => d.data() as GangMember)
           .sort((a, b) => a.joinedAt.localeCompare(b.joinedAt));
         emit('gangMembers');
       },
-      onSnapError('gangMembers')
+      onSnapError('gangMembers', 'gangMembers')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'gangMessages'),
+      query(collection(db, 'gangMessages'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
         state.gangMessages = snap.docs
           .map((d) => d.data() as GangMessage)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         emit('gangMessages');
       },
-      onSnapError('gangMessages')
+      onSnapError('gangMessages', 'gangMessages')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'gangAnnouncements'),
+      query(collection(db, 'gangAnnouncements'), orderBy('createdAt', 'desc'), limit(120)),
       (snap) => {
-        state.gangAnnouncements = snap.docs
-          .map((d) => d.data() as GangAnnouncement)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.gangAnnouncements = snap.docs.map((d) => d.data() as GangAnnouncement);
         emit('gangAnnouncements');
       },
-      onSnapError('gangAnnouncements')
+      onSnapError('gangAnnouncements', 'gangAnnouncements')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'gangSupervisors'),
+      query(collection(db, 'gangSupervisors'), limit(150)),
       (snap) => {
         state.gangSupervisors = snap.docs
           .map((d) => d.data() as GangSupervisor)
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
         emit('gangSupervisors');
       },
-      onSnapError('gangSupervisors')
+      onSnapError('gangSupervisors', 'gangSupervisors')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'gangBroadcastLogs'),
+      query(collection(db, 'gangBroadcastLogs'), orderBy('createdAt', 'desc'), limit(120)),
       (snap) => {
-        state.gangBroadcastLogs = snap.docs
-          .map((d) => d.data() as GangBroadcastLog)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.gangBroadcastLogs = snap.docs.map((d) => d.data() as GangBroadcastLog);
         emit('gangBroadcastLogs');
       },
-      onSnapError('gangBroadcastLogs')
+      onSnapError('gangBroadcastLogs', 'gangBroadcastLogs')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'turfZones'),
+      query(collection(db, 'turfZones'), limit(200)),
       (snap) => {
         state.turfZones = snap.docs
           .map((d) => d.data() as TurfZone)
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         emit('turfZones');
       },
-      onSnapError('turfZones')
+      onSnapError('turfZones', 'turfZones')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'darkWebPosts'),
+      query(collection(db, 'darkWebPosts'), orderBy('createdAt', 'desc'), limit(120)),
       (snap) => {
-        state.darkWebPosts = snap.docs
-          .map((d) => d.data() as DarkWebPost)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.darkWebPosts = snap.docs.map((d) => d.data() as DarkWebPost);
         emit('darkWebPosts');
       },
-      onSnapError('darkWebPosts')
+      onSnapError('darkWebPosts', 'darkWebPosts')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'darkWebComments'),
+      query(collection(db, 'darkWebComments'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
         state.darkWebComments = snap.docs
           .map((d) => d.data() as DarkWebComment)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         emit('darkWebComments');
       },
-      onSnapError('darkWebComments')
+      onSnapError('darkWebComments', 'darkWebComments')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'darkWebReactions'),
+      query(collection(db, 'darkWebReactions'), limit(300)),
       (snap) => {
         state.darkWebReactions = snap.docs.map((d) => d.data() as DarkWebReaction);
         emit('darkWebReactions');
       },
-      onSnapError('darkWebReactions')
+      onSnapError('darkWebReactions', 'darkWebReactions')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'entityAccounts'),
+      query(collection(db, 'entityAccounts'), limit(150)),
       (snap) => {
         state.entityAccounts = snap.docs
           .map((d) => d.data() as EntityAccount)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         emit('entityAccounts');
       },
-      onSnapError('entityAccounts')
+      onSnapError('entityAccounts', 'entityAccounts')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'entityTransactions'),
+      query(collection(db, 'entityTransactions'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
-        state.entityTransactions = snap.docs
-          .map((d) => d.data() as EntityTransaction)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.entityTransactions = snap.docs.map((d) => d.data() as EntityTransaction);
         emit('entityTransactions');
       },
-      onSnapError('entityTransactions')
+      onSnapError('entityTransactions', 'entityTransactions')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'chatPresence'),
+      query(collection(db, 'chatPresence'), limit(250)),
       (snap) => {
         state.chatPresence = snap.docs.map((d) => d.data() as CitizenPresence);
         emit('chatPresence');
       },
-      onSnapError('chatPresence')
+      onSnapError('chatPresence', 'chatPresence')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tikbookLiveStreams'),
+      query(collection(db, 'tikbookLiveStreams'), limit(150)),
       (snap) => {
         state.tikbookLiveStreams = snap.docs
           .map((d) => d.data() as TikbookLiveStream)
           .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
         emit('tikbookLiveStreams');
       },
-      onSnapError('tikbookLiveStreams')
+      onSnapError('tikbookLiveStreams', 'tikbookLiveStreams')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tikbookLiveMessages'),
+      query(collection(db, 'tikbookLiveMessages'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
         state.tikbookLiveMessages = snap.docs
           .map((d) => d.data() as TikbookLiveMessage)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         emit('tikbookLiveMessages');
       },
-      onSnapError('tikbookLiveMessages')
+      onSnapError('tikbookLiveMessages', 'tikbookLiveMessages')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tikbookLiveSpeechLogs'),
+      query(collection(db, 'tikbookLiveSpeechLogs'), orderBy('createdAt', 'desc'), limit(100)),
       (snap) => {
-        state.tikbookLiveSpeechLogs = snap.docs
-          .map((d) => d.data() as TikbookLiveSpeechLog)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.tikbookLiveSpeechLogs = snap.docs.map((d) => d.data() as TikbookLiveSpeechLog);
         emit('tikbookLiveSpeechLogs');
       },
-      onSnapError('tikbookLiveSpeechLogs')
+      onSnapError('tikbookLiveSpeechLogs', 'tikbookLiveSpeechLogs')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tikbookLiveGiftRecords'),
+      query(collection(db, 'tikbookLiveGiftRecords'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
-        state.tikbookLiveGiftRecords = snap.docs
-          .map((d) => d.data() as TikbookLiveGiftRecord)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.tikbookLiveGiftRecords = snap.docs.map((d) => d.data() as TikbookLiveGiftRecord);
         emit('tikbookLiveGiftRecords');
       },
-      onSnapError('tikbookLiveGiftRecords')
+      onSnapError('tikbookLiveGiftRecords', 'tikbookLiveGiftRecords')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tikbookLiveBans'),
+      query(collection(db, 'tikbookLiveBans'), limit(200)),
       (snap) => {
         state.tikbookLiveBans = snap.docs
           .map((d) => d.data() as TikbookLiveBan)
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         emit('tikbookLiveBans');
       },
-      onSnapError('tikbookLiveBans')
+      onSnapError('tikbookLiveBans', 'tikbookLiveBans')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'tikbookLiveViewers'),
+      query(collection(db, 'tikbookLiveViewers'), limit(250)),
       (snap) => {
         state.tikbookLiveViewers = snap.docs.map((d) => d.data() as TikbookLiveViewer);
         emit('tikbookLiveViewers');
       },
-      onSnapError('tikbookLiveViewers')
+      onSnapError('tikbookLiveViewers', 'tikbookLiveViewers')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'mapPins'),
+      query(collection(db, 'mapPins'), limit(250)),
       (snap) => {
         state.mapPins = snap.docs
           .map((d) => d.data() as MapPin)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         emit('mapPins');
       },
-      onSnapError('mapPins')
+      onSnapError('mapPins', 'mapPins')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'ministryAnnouncements'),
+      query(collection(db, 'ministryAnnouncements'), orderBy('createdAt', 'desc'), limit(120)),
       (snap) => {
-        state.ministryAnnouncements = snap.docs
-          .map((d) => d.data() as MinistryAnnouncement)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.ministryAnnouncements = snap.docs.map((d) => d.data() as MinistryAnnouncement);
         emit('ministryAnnouncements');
       },
-      onSnapError('ministryAnnouncements')
+      onSnapError('ministryAnnouncements', 'ministryAnnouncements')
     )
   );
 
@@ -2745,13 +2830,13 @@ export function subscribeToMdtDatabase(
         }
         emit('cryptoSettings');
       },
-      onSnapError('cryptoSettings/main')
+      onSnapError('cryptoSettings/main', 'cryptoSettings')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'cryptoAssets'),
+      query(collection(db, 'cryptoAssets'), limit(100)),
       (snap) => {
         const docs = snap.docs.map((d) => d.data() as CryptoAsset);
         state.cryptoAssets =
@@ -2760,113 +2845,101 @@ export function subscribeToMdtDatabase(
             : [...INITIAL_SEED_DATA.cryptoAssets];
         emit('cryptoAssets');
       },
-      onSnapError('cryptoAssets')
+      onSnapError('cryptoAssets', 'cryptoAssets')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'cryptoHoldings'),
+      query(collection(db, 'cryptoHoldings'), limit(250)),
       (snap) => {
         state.cryptoHoldings = snap.docs.map((d) => d.data() as CryptoHolding);
         emit('cryptoHoldings');
       },
-      onSnapError('cryptoHoldings')
+      onSnapError('cryptoHoldings', 'cryptoHoldings')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'cryptoNews'),
+      query(collection(db, 'cryptoNews'), orderBy('createdAt', 'desc'), limit(100)),
       (snap) => {
-        state.cryptoNews = snap.docs
-          .map((d) => d.data() as CryptoNewsItem)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.cryptoNews = snap.docs.map((d) => d.data() as CryptoNewsItem);
         emit('cryptoNews');
       },
-      onSnapError('cryptoNews')
+      onSnapError('cryptoNews', 'cryptoNews')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'cryptoTransactions'), orderBy('createdAt', 'desc'), limit(250)),
+      query(collection(db, 'cryptoTransactions'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
         state.cryptoTransactions = snap.docs.map((d) => d.data() as CryptoTransaction);
         emit('cryptoTransactions');
       },
-      onSnapError('cryptoTransactions')
+      onSnapError('cryptoTransactions', 'cryptoTransactions')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'marketListings'),
+      query(collection(db, 'marketListings'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
-        state.marketListings = snap.docs
-          .map((d) => d.data() as MarketListing)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.marketListings = snap.docs.map((d) => d.data() as MarketListing);
         emit('marketListings');
       },
-      onSnapError('marketListings')
+      onSnapError('marketListings', 'marketListings')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'cityBills'),
+      query(collection(db, 'cityBills'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
-        state.cityBills = snap.docs
-          .map((d) => d.data() as CityBill)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.cityBills = snap.docs.map((d) => d.data() as CityBill);
         emit('cityBills');
       },
-      onSnapError('cityBills')
+      onSnapError('cityBills', 'cityBills')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'jobApplications'),
+      query(collection(db, 'jobApplications'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
-        state.jobApplications = snap.docs
-          .map((d) => d.data() as JobApplication)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.jobApplications = snap.docs.map((d) => d.data() as JobApplication);
         emit('jobApplications');
       },
-      onSnapError('jobApplications')
+      onSnapError('jobApplications', 'jobApplications')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'rideRequests'),
+      query(collection(db, 'rideRequests'), orderBy('createdAt', 'desc'), limit(150)),
       (snap) => {
-        state.rideRequests = snap.docs
-          .map((d) => d.data() as RideRequest)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.rideRequests = snap.docs.map((d) => d.data() as RideRequest);
         emit('rideRequests');
       },
-      onSnapError('rideRequests')
+      onSnapError('rideRequests', 'rideRequests')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'taxiDriverApplications'),
+      query(collection(db, 'taxiDriverApplications'), orderBy('updatedAt', 'desc'), limit(150)),
       (snap) => {
-        state.taxiDriverApplications = snap.docs
-          .map((d) => d.data() as TaxiDriverApplication)
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        state.taxiDriverApplications = snap.docs.map((d) => d.data() as TaxiDriverApplication);
         emit('taxiDriverApplications');
       },
-      onSnapError('taxiDriverApplications')
+      onSnapError('taxiDriverApplications', 'taxiDriverApplications')
     )
   );
 
   unsubs.push(
     onSnapshot(
-      collection(db, 'citizenNotes'),
+      query(collection(db, 'citizenNotes'), limit(250)),
       (snap) => {
         state.citizenNotes = snap.docs
           .map((d) => d.data() as CitizenNote)
@@ -2876,11 +2949,14 @@ export function subscribeToMdtDatabase(
           });
         emit('citizenNotes');
       },
-      onSnapError('citizenNotes')
+      onSnapError('citizenNotes', 'citizenNotes')
     )
   );
 
   return () => {
+    if (readyFallbackTimer !== null) {
+      window.clearTimeout(readyFallbackTimer);
+    }
     unsubs.forEach((u) => u());
   };
 }
@@ -5253,7 +5329,12 @@ export async function fsEndTikbookLiveStream(
   ];
 
   const cleanPartnerId = pkCleanup?.partnerStreamId?.trim();
-  if (cleanPartnerId && isValidFirestoreDocId(cleanPartnerId, 64) && cleanPartnerId !== cleanStreamId) {
+  if (
+    cleanPartnerId &&
+    !cleanPartnerId.startsWith('pk-chat-') &&
+    isValidFirestoreDocId(cleanPartnerId, 64) &&
+    cleanPartnerId !== cleanStreamId
+  ) {
     const partnerSnap = await getDoc(doc(db, 'tikbookLiveStreams', cleanPartnerId)).catch(() => null);
     if (partnerSnap?.exists()) {
       ops.push({
@@ -5395,6 +5476,7 @@ export async function fsSendTikbookPkInvite(params: {
   fromName: string;
   fromCharacterId: TikbookLiveCharacterId;
   targetStreamId?: string;
+  targetHasLiveStream?: boolean;
   targetOwnerId: string;
   targetName: string;
   targetCharacterId: TikbookLiveCharacterId;
@@ -5403,7 +5485,6 @@ export async function fsSendTikbookPkInvite(params: {
   const cleanFromStreamId = (params.fromStreamId ?? '').trim();
   const cleanFromOwnerId = (params.fromOwnerId ?? '').trim();
   const cleanTargetOwnerId = (params.targetOwnerId ?? '').trim();
-  const cleanTargetStreamId = clampStr((params.targetStreamId ?? '').trim(), 64);
 
   if (
     !isValidFirestoreDocId(cleanFromStreamId, 64) ||
@@ -5414,16 +5495,25 @@ export async function fsSendTikbookPkInvite(params: {
     console.error('[fsSendTikbookPkInvite] Invalid PK invite identifiers', {
       functionName: 'fsSendTikbookPkInvite',
       path: `tikbookLiveStreams/${cleanFromStreamId}`,
-      payload: params,
+      payload: stripUndefined(params as unknown as Record<string, unknown>),
     });
     throw new Error('بيانات المضيف أو الخصم غير صالحة لإرسال دعوة PK.');
   }
 
-  if (cleanTargetStreamId && !isValidFirestoreDocId(cleanTargetStreamId, 64)) {
+  const rawTargetStreamId = (params.targetStreamId ?? '').trim();
+  const cleanTargetStreamId = clampStr(
+    rawTargetStreamId ||
+      `pk-chat-${cleanFromStreamId}-${cleanTargetOwnerId}`.replace(/[^a-zA-Z0-9_-]/g, '_'),
+    64
+  );
+  const isVirtualTargetStream =
+    params.targetHasLiveStream === false || cleanTargetStreamId.startsWith('pk-chat-');
+
+  if (!isValidFirestoreDocId(cleanTargetStreamId, 64)) {
     console.error('[fsSendTikbookPkInvite] Invalid targetStreamId', {
       functionName: 'fsSendTikbookPkInvite',
       path: `tikbookLiveStreams/${cleanTargetStreamId}`,
-      payload: params,
+      payload: stripUndefined(params as unknown as Record<string, unknown>),
     });
     throw new Error('معرّف بث الخصم غير صالح.');
   }
@@ -5434,7 +5524,7 @@ export async function fsSendTikbookPkInvite(params: {
     logAndThrowPkFirestoreError(
       'fsSendTikbookPkInvite',
       fromPath,
-      { step: 'getDoc_from', params },
+      { step: 'getDoc_from', cleanFromStreamId },
       error,
       'تعذر التحقق من بثك المباشر في قاعدة البيانات.'
     )
@@ -5443,7 +5533,7 @@ export async function fsSendTikbookPkInvite(params: {
     console.error('[fsSendTikbookPkInvite] Host stream document not found', {
       functionName: 'fsSendTikbookPkInvite',
       path: fromPath,
-      payload: params,
+      payload: stripUndefined(params as unknown as Record<string, unknown>),
     });
     throw new Error('مستند بثك المباشر غير موجود في قاعدة البيانات.');
   }
@@ -5478,7 +5568,7 @@ export async function fsSendTikbookPkInvite(params: {
     );
   }
 
-  if (cleanTargetStreamId && cleanTargetStreamId !== cleanFromStreamId) {
+  if (!isVirtualTargetStream && cleanTargetStreamId !== cleanFromStreamId) {
     const targetPath = `tikbookLiveStreams/${cleanTargetStreamId}`;
     const targetRef = doc(db, 'tikbookLiveStreams', cleanTargetStreamId);
     const targetSnap = await getDoc(targetRef).catch((error) =>
@@ -5527,7 +5617,7 @@ export async function fsCancelTikbookPkInvite(params: {
     console.error('[fsCancelTikbookPkInvite] Invalid fromStreamId', {
       functionName: 'fsCancelTikbookPkInvite',
       path: `tikbookLiveStreams/${params.fromStreamId ?? ''}`,
-      payload: params,
+      payload: stripUndefined(params as unknown as Record<string, unknown>),
     });
     throw new Error('معرّف البث غير صالح لإلغاء الدعوة.');
   }
@@ -5538,19 +5628,19 @@ export async function fsCancelTikbookPkInvite(params: {
     logAndThrowPkFirestoreError(
       'fsCancelTikbookPkInvite',
       fromPath,
-      params,
+      stripUndefined(params as unknown as Record<string, unknown>),
       error,
       'تعذر التحقق من مستند البث عند إلغاء الدعوة.'
     )
   );
 
   if (fromSnap.exists()) {
-    const clearHostPayload = {
+    const clearHostPayload = stripUndefined({
       pkInviteStatus: 'none',
       pkInviteTargetStreamId: '',
       pkInviteTargetOwnerId: '',
       pkInviteTargetName: '',
-    };
+    });
     try {
       await setDoc(fromRef, clearHostPayload, { merge: true });
     } catch (error) {
@@ -5567,6 +5657,7 @@ export async function fsCancelTikbookPkInvite(params: {
   const cleanTargetStreamId = (params.targetStreamId ?? '').trim();
   if (
     cleanTargetStreamId &&
+    !cleanTargetStreamId.startsWith('pk-chat-') &&
     isValidFirestoreDocId(cleanTargetStreamId, 64) &&
     cleanTargetStreamId !== cleanFromStreamId
   ) {
@@ -5574,12 +5665,12 @@ export async function fsCancelTikbookPkInvite(params: {
     const targetRef = doc(db, 'tikbookLiveStreams', cleanTargetStreamId);
     const targetSnap = await getDoc(targetRef).catch(() => null);
     if (targetSnap?.exists()) {
-      const clearTargetPayload = {
+      const clearTargetPayload = stripUndefined({
         pkInviteStatus: 'none',
         pkInviteFromStreamId: '',
         pkInviteFromOwnerId: '',
         pkInviteFromName: '',
-      };
+      });
       try {
         await setDoc(targetRef, clearTargetPayload, { merge: true });
       } catch (error) {
@@ -5602,10 +5693,12 @@ export async function fsRespondTikbookPkInvite(params: {
   hostOwnerId: string;
   hostName: string;
   hostCharacterId: TikbookLiveCharacterId;
-  opponentStreamId?: string;
+  opponentStreamId: string;
+  hasLiveOpponentStream?: boolean;
   opponentOwnerId: string;
   opponentName: string;
   opponentCharacterId: TikbookLiveCharacterId;
+  opponentBackdropId?: TikbookLiveBackdropId;
   durationSec: number;
   startedAt: string;
   endsAt: string;
@@ -5617,14 +5710,21 @@ export async function fsRespondTikbookPkInvite(params: {
   const cleanOpponentOwnerId = (params.opponentOwnerId ?? '').trim();
   const cleanMatchId = (params.matchId ?? '').trim();
   const rawOppStreamId = (params.opponentStreamId ?? '').trim();
-  const cleanOppStreamId =
-    rawOppStreamId && rawOppStreamId !== cleanHostStreamId ? rawOppStreamId : '';
+  const fallbackVirtualOppId = `pk-chat-${cleanHostStreamId}-${cleanOpponentOwnerId}`
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 64);
+  const cleanOppStreamId = clampStr(
+    rawOppStreamId && rawOppStreamId !== cleanHostStreamId ? rawOppStreamId : fallbackVirtualOppId,
+    64
+  );
+  const isVirtualOppStream =
+    params.hasLiveOpponentStream === false || cleanOppStreamId.startsWith('pk-chat-');
 
   if (!isValidFirestoreDocId(cleanHostStreamId, 64)) {
     console.error('[fsRespondTikbookPkInvite] Invalid or empty hostStreamId', {
       functionName: 'fsRespondTikbookPkInvite',
       path: `tikbookLiveStreams/${params.hostStreamId ?? ''}`,
-      payload: params,
+      payload: stripUndefined(params as unknown as Record<string, unknown>),
     });
     throw new Error('معرّف بث المضيف غير صالح أو فارغ.');
   }
@@ -5633,7 +5733,7 @@ export async function fsRespondTikbookPkInvite(params: {
     console.error('[fsRespondTikbookPkInvite] Invalid hostOwnerId or opponentOwnerId', {
       functionName: 'fsRespondTikbookPkInvite',
       path: `tikbookLiveStreams/${cleanHostStreamId}`,
-      payload: params,
+      payload: stripUndefined(params as unknown as Record<string, unknown>),
     });
     throw new Error('معرّف المضيف أو الخصم غير صالح أو فارغ.');
   }
@@ -5642,16 +5742,16 @@ export async function fsRespondTikbookPkInvite(params: {
     console.error('[fsRespondTikbookPkInvite] Invalid matchId', {
       functionName: 'fsRespondTikbookPkInvite',
       path: `tikbookLiveStreams/${cleanHostStreamId}`,
-      payload: params,
+      payload: stripUndefined(params as unknown as Record<string, unknown>),
     });
     throw new Error('معرّف جولة التحدي غير صالح.');
   }
 
-  if (rawOppStreamId && !isValidFirestoreDocId(rawOppStreamId, 64)) {
+  if (!isValidFirestoreDocId(cleanOppStreamId, 64)) {
     console.error('[fsRespondTikbookPkInvite] Invalid opponentStreamId', {
       functionName: 'fsRespondTikbookPkInvite',
-      path: `tikbookLiveStreams/${rawOppStreamId}`,
-      payload: params,
+      path: `tikbookLiveStreams/${cleanOppStreamId}`,
+      payload: stripUndefined(params as unknown as Record<string, unknown>),
     });
     throw new Error('معرّف بث الخصم غير صالح.');
   }
@@ -5693,8 +5793,9 @@ export async function fsRespondTikbookPkInvite(params: {
     throw new Error('البث المرسل للدعوة قد انتهى ولم يعد نشطاً.');
   }
 
-  const oppPath = cleanOppStreamId ? `tikbookLiveStreams/${cleanOppStreamId}` : '';
-  const oppRef = cleanOppStreamId ? doc(db, 'tikbookLiveStreams', cleanOppStreamId) : null;
+  const shouldCheckLiveOppDoc = !isVirtualOppStream && cleanOppStreamId !== cleanHostStreamId;
+  const oppPath = shouldCheckLiveOppDoc ? `tikbookLiveStreams/${cleanOppStreamId}` : '';
+  const oppRef = shouldCheckLiveOppDoc ? doc(db, 'tikbookLiveStreams', cleanOppStreamId) : null;
   const oppSnap = oppRef
     ? await getDoc(oppRef).catch((error) =>
         logAndThrowPkFirestoreError(
@@ -5814,11 +5915,12 @@ export async function fsRespondTikbookPkInvite(params: {
       functionName: 'fsRespondTikbookPkInvite',
       path: hostPath,
       payload: {
-        hostInviteStatus: hostData.pkInviteStatus,
-        hostInviteTargetOwnerId: hostData.pkInviteTargetOwnerId,
-        oppInviteStatus: oppData?.pkInviteStatus,
-        oppInviteFromStreamId: oppData?.pkInviteFromStreamId,
+        hostInviteStatus: hostData.pkInviteStatus ?? '',
+        hostInviteTargetOwnerId: hostData.pkInviteTargetOwnerId ?? '',
+        oppInviteStatus: oppData?.pkInviteStatus ?? '',
+        oppInviteFromStreamId: oppData?.pkInviteFromStreamId ?? '',
         cleanOpponentOwnerId,
+        cleanOppStreamId,
       },
     });
     throw new Error('لم تعد دعوة التحدي نشطة أو تم إلغاؤها من المضيف.');
@@ -5827,6 +5929,10 @@ export async function fsRespondTikbookPkInvite(params: {
   const safeDuration = Math.max(10, Math.min(3600, Math.round(Number(params.durationSec) || 180)));
   const safeHostChar = normalizeLiveCharId(params.hostCharacterId || hostData.characterId, 'broadcaster');
   const safeOppChar = normalizeLiveCharId(params.opponentCharacterId || oppData?.characterId, 'suit');
+  const safeOppBackdrop = normalizeLiveBackdropId(
+    params.opponentBackdropId || oppData?.backdropId || hostData.backdropId,
+    'arena'
+  );
 
   const hostAcceptPayload = stripUndefined({
     pkActive: true,
@@ -5839,6 +5945,7 @@ export async function fsRespondTikbookPkInvite(params: {
     pkOpponentOwnerId: clampStr(cleanOpponentOwnerId, 64),
     pkOpponentName: clampStr((params.opponentName || 'المنافس').trim(), 80),
     pkOpponentCharacterId: safeOppChar,
+    pkOpponentBackdropId: safeOppBackdrop,
     pkHostScore: 0,
     pkOpponentScore: 0,
     pkMultiplier: 1,
@@ -5912,7 +6019,11 @@ export async function fsRespondTikbookPkInvite(params: {
     }
   }
 
-  if (cleanOppStreamId && params.opponentSysMsg && isValidFirestoreDocId(params.opponentSysMsg.id, 64)) {
+  if (
+    shouldCheckLiveOppDoc &&
+    params.opponentSysMsg &&
+    isValidFirestoreDocId(params.opponentSysMsg.id, 64)
+  ) {
     const oppMsgPath = `tikbookLiveMessages/${params.opponentSysMsg.id}`;
     const oppMsgPayload = stripUndefined(sanitizeTikbookLiveMessage(params.opponentSysMsg));
     try {
@@ -5974,7 +6085,12 @@ export async function fsSetTikbookPkMultiplier(
   }
 
   const cleanPartnerId = (partnerStreamId ?? '').trim();
-  if (cleanPartnerId && isValidFirestoreDocId(cleanPartnerId, 64) && cleanPartnerId !== cleanStreamId) {
+  if (
+    cleanPartnerId &&
+    !cleanPartnerId.startsWith('pk-chat-') &&
+    isValidFirestoreDocId(cleanPartnerId, 64) &&
+    cleanPartnerId !== cleanStreamId
+  ) {
     const partnerPath = `tikbookLiveStreams/${cleanPartnerId}`;
     const partnerRef = doc(db, 'tikbookLiveStreams', cleanPartnerId);
     const partnerSnap = await getDoc(partnerRef).catch(() => null);
@@ -6006,7 +6122,7 @@ export async function fsEndTikbookPkBattle(params: {
     console.error('[fsEndTikbookPkBattle] Invalid streamId', {
       functionName: 'fsEndTikbookPkBattle',
       path: `tikbookLiveStreams/${params.streamId ?? ''}`,
-      payload: params,
+      payload: stripUndefined(params as unknown as Record<string, unknown>),
     });
     throw new Error('معرّف البث غير صالح لإنهاء جولة PK.');
   }
@@ -6017,7 +6133,7 @@ export async function fsEndTikbookPkBattle(params: {
     logAndThrowPkFirestoreError(
       'fsEndTikbookPkBattle',
       streamPath,
-      params,
+      stripUndefined(params as unknown as Record<string, unknown>),
       error,
       'تعذر التحقق من مستند البث عند إنهاء الجولة.'
     )
@@ -6043,7 +6159,12 @@ export async function fsEndTikbookPkBattle(params: {
   ];
 
   const cleanPartnerId = (params.partnerStreamId ?? '').trim();
-  if (cleanPartnerId && isValidFirestoreDocId(cleanPartnerId, 64) && cleanPartnerId !== cleanStreamId) {
+  if (
+    cleanPartnerId &&
+    !cleanPartnerId.startsWith('pk-chat-') &&
+    isValidFirestoreDocId(cleanPartnerId, 64) &&
+    cleanPartnerId !== cleanStreamId
+  ) {
     const partnerSnap = await getDoc(doc(db, 'tikbookLiveStreams', cleanPartnerId)).catch(() => null);
     if (partnerSnap?.exists()) {
       ops.push({
@@ -6118,6 +6239,7 @@ export async function fsIncrementTikbookLiveLikes(
   const cleanPartnerId = (pkPartnerStreamId ?? '').trim();
   if (
     cleanPartnerId &&
+    !cleanPartnerId.startsWith('pk-chat-') &&
     isValidFirestoreDocId(cleanPartnerId, 64) &&
     cleanPartnerId !== cleanStreamId &&
     Object.keys(partnerScoreUpdate).length > 0
@@ -6151,7 +6273,7 @@ export async function fsSendTikbookLiveGift(params: {
     console.error('[fsSendTikbookLiveGift] Invalid streamId or supporterCitizenId', {
       functionName: 'fsSendTikbookLiveGift',
       path: `tikbookLiveStreams/${cleanStreamId}`,
-      payload: params,
+      payload: stripUndefined(params as unknown as Record<string, unknown>),
     });
     throw new Error('بيانات البث أو الداعم غير صالحة لإرسال الهدية.');
   }
@@ -6207,6 +6329,7 @@ export async function fsSendTikbookLiveGift(params: {
   const cleanPartnerId = (params.pkPartnerStreamId ?? '').trim();
   if (
     cleanPartnerId &&
+    !cleanPartnerId.startsWith('pk-chat-') &&
     isValidFirestoreDocId(cleanPartnerId, 64) &&
     cleanPartnerId !== cleanStreamId &&
     Object.keys(partnerScoreUpdate).length > 0

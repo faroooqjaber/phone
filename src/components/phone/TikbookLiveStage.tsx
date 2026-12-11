@@ -1041,13 +1041,25 @@ export const TikbookLiveStage: React.FC<TikbookLiveStageProps> = ({
   const pkHostChar = stream.pkHostCharacterId || stream.characterId;
   const pkOppDisplay = stream.pkOpponentName || 'الخصم';
   const pkOppChar = stream.pkOpponentCharacterId || 'fighter';
+  const pkOppBackdrop = stream.pkOpponentBackdropId || stream.backdropId;
 
   if (fullScreenVertical) {
     return (
       <div className="relative w-full h-full overflow-hidden select-none bg-[#070a12]">
-        {/* Full-bleed 9:16 2D Backdrop */}
+        {/* Full-bleed 9:16 2D Backdrop (Split 50/50 Arena during PK) */}
         <div className="absolute inset-0">
-          <Backdrop2DSvg backdropId={stream.backdropId} />
+          {showPkMode && stream.pkOpponentBackdropId ? (
+            <div dir="ltr" className="relative w-full h-full grid grid-cols-2">
+              <div className="relative h-full overflow-hidden">
+                <Backdrop2DSvg backdropId={stream.backdropId} />
+              </div>
+              <div className="relative h-full overflow-hidden border-l border-white/25">
+                <Backdrop2DSvg backdropId={pkOppBackdrop} />
+              </div>
+            </div>
+          ) : (
+            <Backdrop2DSvg backdropId={stream.backdropId} />
+          )}
           <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/82" />
         </div>
 
@@ -1232,7 +1244,18 @@ export const TikbookLiveStage: React.FC<TikbookLiveStageProps> = ({
       }`}
     >
       <div className="absolute inset-0">
-        <Backdrop2DSvg backdropId={stream.backdropId} />
+        {showPkMode && stream.pkOpponentBackdropId ? (
+          <div dir="ltr" className="relative w-full h-full grid grid-cols-2">
+            <div className="relative h-full overflow-hidden">
+              <Backdrop2DSvg backdropId={stream.backdropId} />
+            </div>
+            <div className="relative h-full overflow-hidden border-l border-white/25">
+              <Backdrop2DSvg backdropId={pkOppBackdrop} />
+            </div>
+          </div>
+        ) : (
+          <Backdrop2DSvg backdropId={stream.backdropId} />
+        )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/45" />
       </div>
 

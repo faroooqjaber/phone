@@ -488,6 +488,7 @@ export interface TikbookLiveStream {
   pkOpponentOwnerId?: string;
   pkOpponentName?: string;
   pkOpponentCharacterId?: TikbookLiveCharacterId;
+  pkOpponentBackdropId?: TikbookLiveBackdropId;
   pkHostScore?: number;
   pkOpponentScore?: number;
   pkMultiplier?: 1 | 2 | 3 | 5;
@@ -620,6 +621,9 @@ export interface PhoneNotificationItem {
   createdAt: string;
   read: boolean;
   accent?: 'blue' | 'emerald' | 'rose' | 'amber' | 'purple';
+  kind?: 'notif' | 'toast';
+  toastType?: ToastMessage['type'];
+  navigateOnClick?: boolean;
 }
 
 // ==================== GANG TABLET & DARKNET TYPES ====================

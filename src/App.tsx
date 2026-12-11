@@ -115,6 +115,7 @@ import {
   WarrantSeverity,
   WarrantStatus,
 } from './types/mdt';
+import { isFirestoreQuotaError } from './firebase';
 import {
   EXCLUSIVE_ADMIN_PASSWORD,
   EXCLUSIVE_ADMIN_USERNAME,
@@ -340,6 +341,65 @@ import {
 const SESSION_USER_KEY = 'mdt_active_user_id';
 const PHONE_SESSION_KEY = 'mdt_phone_session_v2';
 const LAST_WALLPAPER_KEY = 'mdt_last_wallpaper_id';
+const CLOUD_CACHE_KEY = 'mdt_cloud_cache_v1';
+
+function loadCachedCloudState(): {
+  database: MDTDatabase;
+  provinceDocs: ProvinceDoc[];
+} {
+  try {
+    const raw = localStorage.getItem(CLOUD_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        database?: Partial<MDTDatabase>;
+        provinceDocs?: ProvinceDoc[];
+      };
+      if (parsed?.database && typeof parsed.database === 'object') {
+        return {
+          database: {
+            ...INITIAL_SEED_DATA,
+            ...parsed.database,
+            settings: {
+              ...INITIAL_SEED_DATA.settings,
+              ...(parsed.database.settings ?? {}),
+            },
+            cryptoSettings: {
+              ...INITIAL_SEED_DATA.cryptoSettings,
+              ...(parsed.database.cryptoSettings ?? {}),
+            },
+          },
+          provinceDocs: Array.isArray(parsed.provinceDocs) ? parsed.provinceDocs : [],
+        };
+      }
+    }
+  } catch {
+    // ignore corrupted cache
+  }
+  return { database: INITIAL_SEED_DATA, provinceDocs: [] };
+}
+
+function saveCachedCloudState(database: MDTDatabase, provinceDocs: ProvinceDoc[]): void {
+  try {
+    const compactVideos = database.tikbookVideos.slice(0, 30).map((v) =>
+      v.videoUrl && v.videoUrl.length > 16000 ? { ...v, videoUrl: '' } : v
+    );
+    const compactSettings =
+      database.settings.cityMapUrl && database.settings.cityMapUrl.length > 60000
+        ? { ...database.settings, cityMapUrl: '' }
+        : database.settings;
+    const payload = {
+      database: {
+        ...database,
+        settings: compactSettings,
+        tikbookVideos: compactVideos,
+      },
+      provinceDocs,
+    };
+    localStorage.setItem(CLOUD_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function migrateExclusiveAdmin(accounts: UserAccount[]): UserAccount[] {
   const nonAdmins = accounts.filter((a) => a.agency !== 'admin');
@@ -361,10 +421,13 @@ function migrateExclusiveAdmin(accounts: UserAccount[]): UserAccount[] {
 }
 
 export default function App() {
-  const [db, setDb] = useState<MDTDatabase>(INITIAL_SEED_DATA);
-  const [provinceDocs, setProvinceDocs] = useState<ProvinceDoc[]>([]);
+  const initialCached = useMemo(() => loadCachedCloudState(), []);
+  const [db, setDb] = useState<MDTDatabase>(initialCached.database);
+  const [provinceDocs, setProvinceDocs] = useState<ProvinceDoc[]>(initialCached.provinceDocs);
   const [isCloudReady, setIsCloudReady] = useState(false);
   const [fatalError, setFatalError] = useState<Error | null>(null);
+  const quotaNotifiedRef = useRef(false);
+  const lastCacheSaveAtRef = useRef(0);
 
   // Smartphone vs Landscape Tablet MDT Mode
   const [deviceMode, setDeviceMode] = useState<'phone' | 'tablet'>('phone');
@@ -382,6 +445,8 @@ export default function App() {
   const [phoneNotifications, setPhoneNotifications] = useState<PhoneNotificationItem[]>([]);
   const [activeBannerNotif, setActiveBannerNotif] = useState<PhoneNotificationItem | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
+  const recentPushNotifRef = useRef<{ sig: string; at: number } | null>(null);
+  const recentBannerToastRef = useRef<{ sig: string; at: number } | null>(null);
   const notificationsHydratedRef = useRef<string | null>(null);
   const prevNotifSnapshotRef = useRef<{
     msgIds: Set<string>;
@@ -440,9 +505,83 @@ export default function App() {
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const mobileSearchBoxRef = useRef<HTMLDivElement>(null);
 
-  const addToast = (type: ToastMessage['type'], text: string) => {
+  const addToast = (type: ToastMessage['type'], text: string, targetAppId?: PhoneAppId) => {
     const cleanText = text.trim();
     if (!cleanText) return;
+
+    const usePhoneTopBanner =
+      deviceMode === 'phone' &&
+      activePhoneApp !== 'admin_app' &&
+      activePhoneApp !== 'gang_tablet';
+
+    if (usePhoneTopBanner) {
+      const sig = `${type}::${cleanText}`;
+      const now = Date.now();
+      const isDuplicateRecent =
+        recentBannerToastRef.current?.sig === sig && now - recentBannerToastRef.current.at < 2500;
+      recentBannerToastRef.current = { sig, at: now };
+
+      const isEn =
+        phoneSession?.kind === 'admin'
+          ? db.settings.adminPhoneLanguage === 'en'
+          : db.citizens.find(
+              (c) => c.id === (phoneSession?.kind === 'citizen' ? phoneSession.citizenId : '')
+            )?.phoneLanguage === 'en';
+
+      const title =
+        type === 'success'
+          ? isEn
+            ? 'Done'
+            : 'تم بنجاح'
+          : type === 'error'
+            ? isEn
+              ? 'Alert'
+              : 'تنبيه'
+            : type === 'warning'
+              ? isEn
+                ? 'Warning'
+                : 'تحذير'
+              : isEn
+                ? 'Notice'
+                : 'إشعار';
+
+      const bannerId =
+        isDuplicateRecent && activeBannerNotif?.kind === 'toast'
+          ? activeBannerNotif.id
+          : generateId('tnotif');
+
+      if (!isDuplicateRecent) {
+        const nextBanner: PhoneNotificationItem = {
+          id: bannerId,
+          appId: targetAppId ?? (activePhoneApp !== 'home' ? activePhoneApp : 'settings'),
+          title,
+          body: cleanText,
+          createdAt: new Date().toISOString(),
+          read: true,
+          accent:
+            type === 'success'
+              ? 'emerald'
+              : type === 'error'
+                ? 'rose'
+                : type === 'warning'
+                  ? 'amber'
+                  : 'blue',
+          kind: 'toast',
+          toastType: type,
+          navigateOnClick: Boolean(targetAppId),
+        };
+        setActiveBannerNotif(nextBanner);
+      }
+
+      if (bannerTimerRef.current !== null) {
+        window.clearTimeout(bannerTimerRef.current);
+      }
+      bannerTimerRef.current = window.setTimeout(() => {
+        setActiveBannerNotif((prev) => (prev?.id === bannerId ? null : prev));
+      }, 4000);
+      return;
+    }
+
     const id = generateId('toast');
     setToasts((prev) => {
       if (prev.some((t) => t.type === type && t.text === cleanText)) {
@@ -458,13 +597,37 @@ export default function App() {
   const pushPhoneNotification = (
     item: Omit<PhoneNotificationItem, 'id' | 'createdAt' | 'read'>
   ) => {
+    const cleanTitle = item.title.trim();
+    const cleanBody = item.body.trim();
+    const sig = `${item.appId}::${cleanTitle}::${cleanBody}`;
+    const now = Date.now();
+    if (recentPushNotifRef.current?.sig === sig && now - recentPushNotifRef.current.at < 4000) {
+      return;
+    }
+    recentPushNotifRef.current = { sig, at: now };
+
     const fullItem: PhoneNotificationItem = {
       ...item,
+      title: cleanTitle,
+      body: cleanBody,
       id: generateId('pnotif'),
       createdAt: new Date().toISOString(),
       read: false,
+      kind: 'notif',
     };
-    setPhoneNotifications((prev) => [fullItem, ...prev].slice(0, 40));
+    setPhoneNotifications((prev) => {
+      const top = prev[0];
+      if (
+        top &&
+        top.appId === fullItem.appId &&
+        top.title === fullItem.title &&
+        top.body === fullItem.body &&
+        now - Date.parse(top.createdAt) < 5000
+      ) {
+        return prev;
+      }
+      return [fullItem, ...prev].slice(0, 40);
+    });
     setActiveBannerNotif(fullItem);
     if (soundEnabledRef.current) {
       const variant =
@@ -475,7 +638,7 @@ export default function App() {
       window.clearTimeout(bannerTimerRef.current);
     }
     bannerTimerRef.current = window.setTimeout(() => {
-      setActiveBannerNotif(null);
+      setActiveBannerNotif((prev) => (prev?.id === fullItem.id ? null : prev));
     }, 4500);
   };
 
@@ -484,6 +647,18 @@ export default function App() {
     let active = true;
     let unsubscribe: (() => void) | null = null;
 
+    const notifyQuotaMode = () => {
+      if (!active) return;
+      setIsCloudReady(true);
+      if (!quotaNotifiedRef.current) {
+        quotaNotifiedRef.current = true;
+        addToast(
+          'warning',
+          'تم بلوغ الحد اليومي المجاني لقراءات قاعدة البيانات. يتم عرض البيانات المحفوظة مؤقتاً.'
+        );
+      }
+    };
+
     (async () => {
       try {
         await ensureDatabaseSeeded();
@@ -491,22 +666,52 @@ export default function App() {
         unsubscribe = subscribeToMdtDatabase(
           (snap) => {
             if (!active) return;
-            setDb(snap.database);
-            setProvinceDocs(snap.provinceDocs);
+            setDb((prev) => {
+              if (
+                quotaNotifiedRef.current &&
+                snap.database.accounts.length === 0 &&
+                prev.accounts.length > 0
+              ) {
+                return prev;
+              }
+              return snap.database;
+            });
+            setProvinceDocs((prev) =>
+              quotaNotifiedRef.current && snap.provinceDocs.length === 0 && prev.length > 0
+                ? prev
+                : snap.provinceDocs
+            );
+            const now = Date.now();
+            if (
+              now - lastCacheSaveAtRef.current >= 5000 &&
+              (snap.database.accounts.length > 0 || snap.database.citizens.length > 0)
+            ) {
+              lastCacheSaveAtRef.current = now;
+              saveCachedCloudState(snap.database, snap.provinceDocs);
+            }
           },
           () => {
             if (active) setIsCloudReady(true);
           },
           (err) => {
-            if (active) {
-              setFatalError(err instanceof Error ? err : new Error(String(err)));
+            if (!active) return;
+            if (isFirestoreQuotaError(err)) {
+              notifyQuotaMode();
+              return;
             }
+            setFatalError(err instanceof Error ? err : new Error(String(err)));
+          },
+          () => {
+            notifyQuotaMode();
           }
         );
       } catch (err) {
-        if (active) {
-          setFatalError(err instanceof Error ? err : new Error(String(err)));
+        if (!active) return;
+        if (isFirestoreQuotaError(err)) {
+          notifyQuotaMode();
+          return;
         }
+        setFatalError(err instanceof Error ? err : new Error(String(err)));
       }
     })();
 
@@ -563,6 +768,10 @@ export default function App() {
   const runCloudOp = (promise: Promise<void>, fallbackErrMsg: string) => {
     promise.catch((err) => {
       console.error('[runCloudOp]', { fallbackErrMsg, err });
+      if (isFirestoreQuotaError(err)) {
+        addToast('error', 'تم بلوغ الحد اليومي المجاني لقاعدة البيانات، تعذر الحفظ السحابي حالياً.');
+        return;
+      }
       const msg = err instanceof Error ? err.message : String(err);
       if (
         msg.includes('Missing or insufficient permissions') ||
@@ -704,7 +913,7 @@ export default function App() {
     };
 
     publishPresence(true);
-    const heartbeat = window.setInterval(() => publishPresence(true), 60000);
+    const heartbeat = window.setInterval(() => publishPresence(true), 180_000);
     const handleUnload = () => publishPresence(false);
     window.addEventListener('beforeunload', handleUnload);
 
@@ -1972,7 +2181,7 @@ export default function App() {
   const getPkPartnerStreamId = (s: TikbookLiveStream): string | undefined => {
     if (!s.pkHostStreamId || !s.pkOpponentStreamId) return undefined;
     const candidateId = s.id === s.pkHostStreamId ? s.pkOpponentStreamId : s.pkHostStreamId;
-    if (!candidateId || candidateId === s.id) return undefined;
+    if (!candidateId || candidateId === s.id || candidateId.startsWith('pk-chat-')) return undefined;
     const partner = db.tikbookLiveStreams.find((st) => st.id === candidateId);
     return partner && partner.status === 'live' ? candidateId : undefined;
   };
@@ -2279,11 +2488,12 @@ export default function App() {
     }
 
     const cleanTargetStreamId = (payload.targetStreamId ?? '').trim();
-    const resolvedTargetStream = cleanTargetStreamId
-      ? db.tikbookLiveStreams.find((s) => s.id === cleanTargetStreamId && s.status === 'live')
-      : db.tikbookLiveStreams.find(
-          (s) => s.status === 'live' && s.broadcasterOwnerId === cleanTargetOwnerId
-        );
+    const resolvedTargetStream =
+      cleanTargetStreamId && !cleanTargetStreamId.startsWith('pk-chat-')
+        ? db.tikbookLiveStreams.find((s) => s.id === cleanTargetStreamId && s.status === 'live')
+        : db.tikbookLiveStreams.find(
+            (s) => s.status === 'live' && s.broadcasterOwnerId === cleanTargetOwnerId
+          );
 
     if (
       resolvedTargetStream &&
@@ -2294,13 +2504,23 @@ export default function App() {
       return 'هذا المذيع مشغول حالياً بجولة أو دعوة PK أخرى.';
     }
 
+    const safeTargetStreamId = (
+      resolvedTargetStream?.id?.trim() ||
+      (cleanTargetStreamId && !cleanTargetStreamId.includes('/') ? cleanTargetStreamId : '') ||
+      `pk-chat-${cleanStreamId}-${cleanTargetOwnerId}`
+    )
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 64);
+    const targetHasLiveStream = Boolean(resolvedTargetStream?.id?.trim());
+
     try {
       await fsSendTikbookPkInvite({
         fromStreamId: stream.id,
         fromOwnerId: stream.broadcasterOwnerId,
         fromName: stream.broadcasterName,
         fromCharacterId: stream.characterId,
-        targetStreamId: resolvedTargetStream?.id,
+        targetStreamId: safeTargetStreamId,
+        targetHasLiveStream,
         targetOwnerId: cleanTargetOwnerId,
         targetName: resolvedTargetStream?.broadcasterName ?? payload.targetName,
         targetCharacterId: resolvedTargetStream?.characterId ?? payload.targetCharacterId,
@@ -2315,7 +2535,9 @@ export default function App() {
       console.error('[handleSendLivePkInvite] Failed to send PK invite', {
         functionName: 'handleSendLivePkInvite',
         streamId: cleanStreamId,
-        payload,
+        targetStreamId: safeTargetStreamId,
+        targetHasLiveStream,
+        targetOwnerId: cleanTargetOwnerId,
         err,
       });
       const msg = err instanceof Error ? err.message : '';
@@ -2330,7 +2552,7 @@ export default function App() {
     runCloudOp(
       fsCancelTikbookPkInvite({
         fromStreamId: stream.id,
-        targetStreamId: stream.pkInviteTargetStreamId || undefined,
+        targetStreamId: stream.pkInviteTargetStreamId || '',
       }),
       'تعذر إلغاء دعوة التحدي.'
     );
@@ -2338,7 +2560,11 @@ export default function App() {
 
   const handleRespondLivePkInvite = async (
     streamId: string,
-    accept: boolean
+    accept: boolean,
+    setupOptions?: {
+      characterId?: TikbookLiveCharacterId;
+      backdropId?: TikbookLiveBackdropId;
+    }
   ): Promise<{ error?: string; hostStreamId?: string }> => {
     const cleanStreamId = (streamId ?? '').trim();
     if (!cleanStreamId || cleanStreamId.includes('/')) {
@@ -2389,7 +2615,7 @@ export default function App() {
       if (cleanupFromId) {
         await fsCancelTikbookPkInvite({
           fromStreamId: cleanupFromId,
-          targetStreamId: opponentStream?.id,
+          targetStreamId: opponentStream?.id ?? '',
         }).catch(() => {});
       }
       return accept ? { error: 'البث المرسل للدعوة قد انتهى ولم يعد متاحاً.' } : {};
@@ -2399,18 +2625,39 @@ export default function App() {
       return { error: 'بيانات المضيف غير صالحة لهذه الجولة.' };
     }
 
+    const liveOpponentStream =
+      opponentStream && opponentStream.status === 'live' ? opponentStream : undefined;
+    const hasLiveOpponentStream = Boolean(liveOpponentStream?.id?.trim());
+    const resolvedOpponentStreamId = (
+      liveOpponentStream?.id?.trim() ||
+      (hostStream.pkInviteTargetStreamId?.trim() &&
+      hostStream.pkInviteTargetStreamId.trim() !== hostStream.id
+        ? hostStream.pkInviteTargetStreamId.trim()
+        : `pk-chat-${hostStream.id}-${identity.ownerId}`)
+    )
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 64);
+
     const myDisplayName =
       db.tikbookProfiles.find((p) => p.ownerId === identity.ownerId)?.displayName ||
-      opponentStream?.broadcasterName ||
+      liveOpponentStream?.broadcasterName ||
       hostStream.pkInviteTargetName ||
       (identity.ownerType === 'citizen' && currentPhoneCitizen
         ? `${currentPhoneCitizen.firstName} ${currentPhoneCitizen.secondName}`.trim()
         : phoneAdminAccount?.fullName) ||
       'مشارك';
     const myCharId: TikbookLiveCharacterId =
-      opponentStream?.characterId || hostStream.pkInviteTargetCharacterId || 'suit';
+      setupOptions?.characterId ||
+      liveOpponentStream?.characterId ||
+      hostStream.pkInviteTargetCharacterId ||
+      'suit';
+    const myBackdropId: TikbookLiveBackdropId =
+      setupOptions?.backdropId ||
+      liveOpponentStream?.backdropId ||
+      hostStream.backdropId ||
+      'arena';
 
-    const rawDuration = opponentStream?.pkDurationSec ?? hostStream.pkDurationSec ?? 180;
+    const rawDuration = liveOpponentStream?.pkDurationSec ?? hostStream.pkDurationSec ?? 180;
     const safeDur = Math.max(60, Math.min(600, Math.round(rawDuration)));
     const durationMinutes = Math.max(1, Math.round(safeDur / 60));
     const nowMs = Date.now();
@@ -2441,13 +2688,13 @@ export default function App() {
         };
 
     const opponentSysMsg: TikbookLiveMessage | undefined =
-      accept && opponentStream
+      accept && liveOpponentStream
         ? {
             id: generateId('lmsg'),
-            streamId: opponentStream.id,
-            senderOwnerId: opponentStream.broadcasterOwnerId,
-            senderName: opponentStream.broadcasterName,
-            senderNationalId: opponentStream.broadcasterNationalId,
+            streamId: liveOpponentStream.id,
+            senderOwnerId: liveOpponentStream.broadcasterOwnerId,
+            senderName: liveOpponentStream.broadcasterName,
+            senderNationalId: liveOpponentStream.broadcasterNationalId,
             kind: 'system',
             text: `تم دمج البث والانتقال إلى جولة تحدي PK المباشرة مع ${hostStream.broadcasterName}!`,
             createdAt: startedAt,
@@ -2462,19 +2709,23 @@ export default function App() {
         hostOwnerId: hostStream.broadcasterOwnerId,
         hostName: hostStream.broadcasterName,
         hostCharacterId: hostStream.characterId,
-        opponentStreamId: opponentStream?.id,
+        opponentStreamId: resolvedOpponentStreamId,
+        hasLiveOpponentStream,
         opponentOwnerId: identity.ownerId,
         opponentName: myDisplayName,
         opponentCharacterId: myCharId,
+        opponentBackdropId: myBackdropId,
         durationSec: safeDur,
         startedAt,
         endsAt,
         hostSysMsg,
-        opponentSysMsg,
+        ...(opponentSysMsg ? { opponentSysMsg } : {}),
       });
-      if (accept && opponentStream) {
-        const viewersToMove = db.tikbookLiveViewers.filter((v) => v.streamId === opponentStream!.id);
-        fsMigrateTikbookLiveViewers(opponentStream.id, hostStream.id, viewersToMove).catch(
+      if (accept && liveOpponentStream) {
+        const viewersToMove = db.tikbookLiveViewers.filter(
+          (v) => v.streamId === liveOpponentStream.id
+        );
+        fsMigrateTikbookLiveViewers(liveOpponentStream.id, hostStream.id, viewersToMove).catch(
           () => {}
         );
       }
@@ -2490,7 +2741,8 @@ export default function App() {
         streamId: cleanStreamId,
         accept,
         hostStreamId: hostStream.id,
-        opponentStreamId: opponentStream?.id,
+        opponentStreamId: resolvedOpponentStreamId,
+        hasLiveOpponentStream,
         opponentOwnerId: identity.ownerId,
         err,
       });
@@ -5896,7 +6148,7 @@ export default function App() {
         const ms = Date.parse(a.updatedAt);
         return Number.isFinite(ms) ? Math.max(max, ms) : max;
       }, 0);
-      if (Date.now() - latestUpdateMs < 24_000) return;
+      if (Date.now() - latestUpdateMs < 58_000) return;
 
       const count = db.cryptoAssets.length;
       const leaderIdx = count > 0 ? Math.floor(Math.random() * count) : -1;
@@ -5912,8 +6164,8 @@ export default function App() {
       });
     };
 
-    const initialTimer = window.setTimeout(runMarketTickIfDue, 6000);
-    const interval = window.setInterval(runMarketTickIfDue, 26_000);
+    const initialTimer = window.setTimeout(runMarketTickIfDue, 8000);
+    const interval = window.setInterval(runMarketTickIfDue, 60_000);
     return () => {
       window.clearTimeout(initialTimer);
       window.clearInterval(interval);
@@ -7456,6 +7708,14 @@ export default function App() {
               : 'جهة رسمية';
 
     const handleNotificationClick = (notif: PhoneNotificationItem) => {
+      if (notif.kind === 'toast') {
+        setActiveBannerNotif(null);
+        if (notif.navigateOnClick && phoneSession && !needsPhoneSetup && !isPhoneLocked) {
+          if (notif.appId === 'gang_tablet') setGangTabletSupervisorLaunch(false);
+          setActivePhoneApp(notif.appId);
+        }
+        return;
+      }
       setPhoneNotifications((prev) =>
         prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n))
       );
@@ -8130,11 +8390,6 @@ export default function App() {
             />
           )}
         </SmartphoneFrame>
-
-        <ToastContainer
-          toasts={toasts}
-          onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))}
-        />
       </>
     );
   }

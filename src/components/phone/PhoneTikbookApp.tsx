@@ -162,7 +162,11 @@ interface PhoneTikbookAppProps {
   onCancelLivePkInvite?: (streamId: string) => Promise<void>;
   onRespondLivePkInvite?: (
     streamId: string,
-    accept: boolean
+    accept: boolean,
+    setupOptions?: {
+      characterId?: TikbookLiveCharacterId;
+      backdropId?: TikbookLiveBackdropId;
+    }
   ) => Promise<{ error?: string; hostStreamId?: string }>;
   onSetLivePkMultiplier?: (streamId: string, multiplier: 1 | 2 | 3 | 5) => Promise<void>;
   onEndLivePkBattle?: (streamId: string, winner: 'host' | 'opponent' | 'draw') => Promise<void>;
@@ -723,6 +727,10 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   const [pkDurationSecInput, setPkDurationSecInput] = useState<60 | 180 | 300 | 600>(180);
   const [startingPk, setStartingPk] = useState(false);
   const [respondingPkInvite, setRespondingPkInvite] = useState(false);
+  const [pkJoinModalStream, setPkJoinModalStream] = useState<TikbookLiveStream | null>(null);
+  const [pkJoinCharInput, setPkJoinCharInput] = useState<TikbookLiveCharacterId>('suit');
+  const [pkJoinBackdropInput, setPkJoinBackdropInput] = useState<TikbookLiveBackdropId>('arena');
+  const [pkJoinErr, setPkJoinErr] = useState<string | null>(null);
   const startingPkRef = useRef(false);
   const respondingPkInviteRef = useRef(false);
   const autoEndedPkRef = useRef<string | null>(null);
@@ -809,7 +817,9 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
         targetOwnerId: uid,
         targetName: prof?.displayName || fallbackName || 'مستخدم',
         targetCharacterId: pickCharacter(uid, idxSeed),
-        targetStreamId: ownedLive?.id,
+        targetStreamId:
+          ownedLive?.id ||
+          `pk-chat-${activeLiveStream.id}-${uid}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64),
         isCurrentlyLive: Boolean(ownedLive),
       });
     };
@@ -901,9 +911,18 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   useEffect(() => {
     if (!activeLiveStream?.pkActive) return;
     setPkTargetSide(
-      activeLiveStream.pkOpponentStreamId === activeLiveStream.id ? 'opponent' : 'host'
+      activeLiveStream.pkOpponentStreamId === activeLiveStream.id ||
+        activeLiveStream.pkOpponentOwnerId === ownerId
+        ? 'opponent'
+        : 'host'
     );
-  }, [activeLiveStream?.id, activeLiveStream?.pkActive, activeLiveStream?.pkOpponentStreamId]);
+  }, [
+    activeLiveStream?.id,
+    activeLiveStream?.pkActive,
+    activeLiveStream?.pkOpponentStreamId,
+    activeLiveStream?.pkOpponentOwnerId,
+    ownerId,
+  ]);
 
   // Auto-finish PK Battle when countdown reaches 0 (broadcaster triggers authoritative result)
   useEffect(() => {
@@ -1281,11 +1300,17 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     startingPkRef.current = true;
     setStartingPk(true);
     try {
+      const resolvedTargetStreamId = (
+        selectedPkCandidate.targetStreamId?.trim() ||
+        `pk-chat-${activeLiveStream.id.trim()}-${selectedPkCandidate.targetOwnerId.trim()}`
+      )
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 64);
       const err = await onSendLivePkInvite(activeLiveStream.id.trim(), {
         targetOwnerId: selectedPkCandidate.targetOwnerId.trim(),
         targetName: selectedPkCandidate.targetName,
         targetCharacterId: selectedPkCandidate.targetCharacterId,
-        targetStreamId: selectedPkCandidate.targetStreamId?.trim() || undefined,
+        targetStreamId: resolvedTargetStreamId,
         durationSec: pkDurationSecInput,
       });
       if (err) {
@@ -1318,6 +1343,32 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
       }
       return;
     }
+
+    const targetStream =
+      liveStreams.find((s) => s.id === targetInviteStreamId) ??
+      pendingIncomingPkStream ??
+      activeLiveStream ??
+      null;
+    const isDirectStreamInvite = Boolean(
+      targetStream &&
+        targetStream.pkInviteStatus === 'received' &&
+        targetStream.broadcasterOwnerId === ownerId
+    );
+    const myActiveOwnedLive = activeLiveStreams.find(
+      (s) =>
+        s.status === 'live' &&
+        s.broadcasterOwnerId === ownerId &&
+        s.id !== targetInviteStreamId
+    );
+
+    if (accept && targetStream && !isDirectStreamInvite && !myActiveOwnedLive) {
+      setPkJoinCharInput(targetStream.pkInviteTargetCharacterId || 'suit');
+      setPkJoinBackdropInput(targetStream.backdropId || 'arena');
+      setPkJoinErr(null);
+      setPkJoinModalStream(targetStream);
+      return;
+    }
+
     respondingPkInviteRef.current = true;
     setRespondingPkInvite(true);
     try {
@@ -1325,12 +1376,49 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
       if (res?.error) {
         onNotify('error', res.error);
       } else if (accept && res?.hostStreamId) {
+        setPkJoinModalStream(null);
         setShowPkSetupModal(false);
         setShowGiftDrawer(false);
         setConfirmEndLive(false);
         setFeedTab('live');
         setActiveLiveStreamId(res.hostStreamId);
       }
+    } finally {
+      respondingPkInviteRef.current = false;
+      setRespondingPkInvite(false);
+    }
+  };
+
+  const handleConfirmPkJoinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      !pkJoinModalStream?.id ||
+      !onRespondLivePkInvite ||
+      respondingPkInvite ||
+      respondingPkInviteRef.current
+    ) {
+      return;
+    }
+    setPkJoinErr(null);
+    respondingPkInviteRef.current = true;
+    setRespondingPkInvite(true);
+    try {
+      const res = await onRespondLivePkInvite(pkJoinModalStream.id, true, {
+        characterId: pkJoinCharInput,
+        backdropId: pkJoinBackdropInput,
+      });
+      if (res?.error) {
+        setPkJoinErr(res.error);
+        onNotify('error', res.error);
+        return;
+      }
+      const nextStreamId = res?.hostStreamId || pkJoinModalStream.id;
+      setPkJoinModalStream(null);
+      setShowPkSetupModal(false);
+      setShowGiftDrawer(false);
+      setConfirmEndLive(false);
+      setFeedTab('live');
+      setActiveLiveStreamId(nextStreamId);
     } finally {
       respondingPkInviteRef.current = false;
       setRespondingPkInvite(false);
@@ -1868,6 +1956,160 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     if (!q) return true;
     return getCitizenFullName(c).toLowerCase().includes(q) || c.nationalId.includes(q);
   });
+
+  const pkJoinModalElement = pkJoinModalStream ? (
+    <div
+      className="absolute inset-0 z-40 bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-3"
+      onClick={() => !respondingPkInvite && setPkJoinModalStream(null)}
+    >
+      <form
+        onSubmit={handleConfirmPkJoinSubmit}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-h-[94%] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border shadow-2xl overflow-hidden bg-[#111827] border-slate-700 text-white"
+      >
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Swords className="w-4 h-4 text-amber-400 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-white truncate">
+                {language === 'en' ? 'Join PK Challenge' : 'الانضمام إلى تحدي PK'}
+              </p>
+              <p className="text-[10px] text-amber-300/90 truncate">
+                {language === 'en'
+                  ? `Against ${pkJoinModalStream.broadcasterName}`
+                  : `ضد ${pkJoinModalStream.broadcasterName} (${Math.max(
+                      1,
+                      Math.round((pkJoinModalStream.pkDurationSec ?? 180) / 60)
+                    )} دقائق)`}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={respondingPkInvite}
+            onClick={() => setPkJoinModalStream(null)}
+            className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-white shrink-0"
+            aria-label="إغلاق"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+          {/* Dual PK Split Preview */}
+          <div
+            dir="ltr"
+            className="relative h-32 rounded-2xl overflow-hidden border border-slate-700 grid grid-cols-2"
+          >
+            <div className="relative h-full overflow-hidden">
+              <Backdrop2DSvg backdropId={pkJoinModalStream.backdropId} />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20 flex flex-col items-center justify-end pb-1.5">
+                <Character2DSvg characterId={pkJoinModalStream.characterId} size={68} />
+                <span className="mt-0.5 px-2 py-0.5 rounded-full bg-rose-600/90 text-white text-[9px] font-black truncate max-w-[92%]">
+                  {pkJoinModalStream.broadcasterName}
+                </span>
+              </div>
+            </div>
+            <div className="relative h-full overflow-hidden border-l border-white/25">
+              <Backdrop2DSvg backdropId={pkJoinBackdropInput} />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20 flex flex-col items-center justify-end pb-1.5">
+                <Character2DSvg characterId={pkJoinCharInput} size={68} />
+                <span className="mt-0.5 px-2 py-0.5 rounded-full bg-sky-600/90 text-white text-[9px] font-black truncate max-w-[92%]">
+                  {language === 'en' ? 'You' : 'أنت'}
+                </span>
+              </div>
+            </div>
+            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 border-2 border-white shadow-xl flex items-center justify-center text-slate-950 font-black text-[10px] pointer-events-none">
+              VS
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
+              {language === 'en' ? 'Choose Your Character' : 'اختر شخصيتك للجولة'}
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {TIKBOOK_LIVE_CHARACTERS.map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => setPkJoinCharInput(ch.id)}
+                  className={`p-1.5 min-h-[44px] rounded-xl border bg-gradient-to-b flex flex-col items-center gap-0.5 transition-all ${
+                    ch.accentClass
+                  } ${
+                    pkJoinCharInput === ch.id
+                      ? 'ring-2 ring-amber-400 scale-[1.02]'
+                      : 'opacity-80 hover:opacity-100'
+                  }`}
+                >
+                  <Character2DSvg characterId={ch.id} size={40} />
+                  <span className="text-[9px] font-bold text-white truncate w-full text-center">
+                    {ch.name}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
+              {language === 'en' ? 'Choose Your Backdrop' : 'اختر خلفيتك للجولة'}
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {TIKBOOK_LIVE_BACKDROPS.map((bg) => (
+                <button
+                  key={bg.id}
+                  type="button"
+                  onClick={() => setPkJoinBackdropInput(bg.id)}
+                  className={`min-h-[44px] rounded-xl border overflow-hidden text-center transition-all ${
+                    pkJoinBackdropInput === bg.id
+                      ? 'border-amber-400 ring-2 ring-amber-400/50'
+                      : 'border-slate-800 opacity-80 hover:opacity-100'
+                  }`}
+                >
+                  <div className="h-10 w-full overflow-hidden">
+                    <Backdrop2DSvg backdropId={bg.id} />
+                  </div>
+                  <p className="py-1 px-1 text-[9px] font-bold truncate text-white bg-[#0B0F19]">
+                    {bg.name}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {pkJoinErr && (
+            <div className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/35 text-[11px] text-red-300">
+              {pkJoinErr}
+            </div>
+          )}
+        </div>
+
+        <div className="p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] border-t border-slate-800 bg-[#111827] shrink-0">
+          <button
+            type="submit"
+            disabled={respondingPkInvite}
+            className="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-emerald-500 via-teal-500 to-sky-600 hover:from-emerald-400 hover:to-sky-500 disabled:opacity-50 text-xs font-black text-white inline-flex items-center justify-center gap-2 shadow-lg"
+          >
+            {respondingPkInvite ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Swords className="w-4 h-4" />
+            )}
+            <span>
+              {respondingPkInvite
+                ? language === 'en'
+                  ? 'Joining PK Battle...'
+                  : 'جاري الانضمام إلى الجولة...'
+                : language === 'en'
+                  ? 'Confirm & Enter PK Battle Now'
+                  : 'تأكيد والانضمام للجولة فوراً'}
+            </span>
+          </button>
+        </div>
+      </form>
+    </div>
+  ) : null;
 
   // Active Live Stream Room View
   if (activeLiveStream) {
@@ -2726,6 +2968,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             </form>
           </div>
         )}
+        {pkJoinModalElement}
       </div>
     );
   }
@@ -3675,6 +3918,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
           </form>
         </div>
       )}
+
+      {pkJoinModalElement}
 
       {/* Confirm Delete Dialog (Mobile-friendly, avoids window.confirm) */}
       {confirmDeleteVideoId && (

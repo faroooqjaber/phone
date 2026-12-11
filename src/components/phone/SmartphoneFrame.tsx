@@ -1,11 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Bell,
+  CheckCircle2,
+  Info,
   Lock,
   Trash2,
   Wifi,
   Signal,
   X,
+  XCircle,
 } from 'lucide-react';
 import {
   PhoneAppId,
@@ -152,52 +156,108 @@ export const SmartphoneFrame: React.FC<SmartphoneFrameProps> = ({
           </div>
         </header>
 
-        {/* Live Slide-Down iOS Banner Notification */}
-        {activeBanner && !notifSheetOpen && (
-          <div className="absolute top-12 inset-x-3 z-40 animate-notif-drop">
+        {/* Live Slide-Down iOS Banner Notification (Unified Notifications + Action Alerts) */}
+        {activeBanner && !notifSheetOpen && (() => {
+          const toastVisual =
+            activeBanner.kind === 'toast'
+              ? {
+                  success: {
+                    border: 'border-emerald-400/40',
+                    badgeBg: 'bg-emerald-500/20 border-emerald-400/35 text-emerald-300',
+                    icon: <CheckCircle2 className="w-4 h-4" />,
+                  },
+                  error: {
+                    border: 'border-rose-400/45',
+                    badgeBg: 'bg-rose-500/20 border-rose-400/35 text-rose-300',
+                    icon: <XCircle className="w-4 h-4" />,
+                  },
+                  warning: {
+                    border: 'border-amber-400/45',
+                    badgeBg: 'bg-amber-500/20 border-amber-400/35 text-amber-300',
+                    icon: <AlertTriangle className="w-4 h-4" />,
+                  },
+                  info: {
+                    border: 'border-sky-400/40',
+                    badgeBg: 'bg-sky-500/20 border-sky-400/35 text-sky-300',
+                    icon: <Info className="w-4 h-4" />,
+                  },
+                }[activeBanner.toastType ?? 'info']
+              : null;
+
+          const accentBorder = toastVisual
+            ? toastVisual.border
+            : activeBanner.accent === 'emerald'
+              ? 'border-emerald-400/35'
+              : activeBanner.accent === 'rose'
+                ? 'border-rose-400/40'
+                : activeBanner.accent === 'amber'
+                  ? 'border-amber-400/40'
+                  : activeBanner.accent === 'purple'
+                    ? 'border-purple-400/35'
+                    : 'border-white/15';
+
+          return (
             <div
-              onClick={() => {
-                onClickNotification?.(activeBanner);
-                onDismissBanner?.();
-              }}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+              key={activeBanner.id}
+              className="absolute top-[44px] inset-x-2.5 z-50 pointer-events-none animate-notif-drop"
+            >
+              <div
+                onClick={() => {
                   onClickNotification?.(activeBanner);
                   onDismissBanner?.();
-                }
-              }}
-              className={`w-full rounded-[22px] p-2.5 shadow-2xl border backdrop-blur-2xl flex items-start gap-2.5 cursor-pointer ${
-                isDark
-                  ? 'bg-slate-900/90 border-white/15 text-white'
-                  : 'bg-white/92 border-black/10 text-slate-900'
-              }`}
-            >
-              <IosAppIcon appId={activeBanner.appId as PhoneAppId} size="sm" />
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold truncate">{activeBanner.title}</span>
-                  <span className="text-[10px] opacity-60 shrink-0">now</span>
-                </div>
-                <p className="text-[11px] opacity-80 line-clamp-2 mt-0.5 leading-snug">
-                  {activeBanner.body}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDismissBanner?.();
                 }}
-                className="p-1 rounded-full opacity-60 hover:opacity-100"
-                aria-label="Dismiss"
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onClickNotification?.(activeBanner);
+                    onDismissBanner?.();
+                  }
+                }}
+                className={`pointer-events-auto w-full rounded-[22px] p-2.5 shadow-[0_14px_38px_rgba(0,0,0,0.68)] border backdrop-blur-2xl flex items-center gap-2.5 cursor-pointer active:scale-[0.99] transition-transform ${
+                  isDark
+                    ? `bg-[#0F172A]/94 ${accentBorder} text-white`
+                    : `bg-white/95 ${accentBorder} text-slate-900`
+                }`}
               >
-                <X className="w-3.5 h-3.5" />
-              </button>
+                {toastVisual ? (
+                  <div
+                    className={`w-9 h-9 rounded-2xl border flex items-center justify-center shrink-0 ${toastVisual.badgeBg}`}
+                  >
+                    {toastVisual.icon}
+                  </div>
+                ) : (
+                  <IosAppIcon appId={activeBanner.appId as PhoneAppId} size="sm" />
+                )}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold truncate">
+                      {activeBanner.title}
+                    </span>
+                    <span className="text-[10px] opacity-60 shrink-0">
+                      {language === 'en' ? 'now' : 'الآن'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] opacity-85 line-clamp-2 mt-0.5 leading-snug">
+                    {activeBanner.body}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDismissBanner?.();
+                  }}
+                  className="w-7 h-7 rounded-full flex items-center justify-center opacity-65 hover:opacity-100 hover:bg-white/10 shrink-0 transition-colors"
+                  aria-label={language === 'en' ? 'Dismiss' : 'إغلاق'}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* iOS Notification Center Drawer */}
         {notifSheetOpen && (

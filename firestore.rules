@@ -6,16 +6,8 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    function incoming() {
-      return request.resource.data;
-    }
-
-    function existing() {
-      return resource.data;
-    }
-
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function isNonEmptyStr(val, maxLen) {
@@ -26,1620 +18,1329 @@ service cloud.firestore {
       return val is string && val.size() <= maxLen;
     }
 
-    function isValidSystemSettings(data) {
-      return data.keys().hasAll(['cityName', 'commandPin', 'googleSheetsCsvUrl']) &&
-        data.keys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized', 'cityMapUrl', 'adminPhonePin', 'adminPhoneTheme', 'adminPhoneLanguage', 'adminSoundNotificationsEnabled']) &&
-        isNonEmptyStr(data.cityName, 120) &&
-        (!('cityLogoUrl' in data) || isBoundedStr(data.cityLogoUrl, 90000)) &&
-        isNonEmptyStr(data.commandPin, 32) &&
-        (!('healthCommandPin' in data) || isNonEmptyStr(data.healthCommandPin, 32)) &&
-        isBoundedStr(data.googleSheetsCsvUrl, 1000) &&
-        (!('citizenCreateAgencies' in data) || (data.citizenCreateAgencies is list && data.citizenCreateAgencies.size() <= 5 && data.citizenCreateAgencies.hasOnly(['police', 'justice', 'health']))) &&
-        (!('adminAvatarUrl' in data) || isBoundedStr(data.adminAvatarUrl, 65000)) &&
-        (!('adminWallpaperId' in data) || isBoundedStr(data.adminWallpaperId, 40)) &&
-        (!('jobsInitialized' in data) || data.jobsInitialized is bool) &&
-        (!('cityMapUrl' in data) || isBoundedStr(data.cityMapUrl, 450000)) &&
-        (!('adminPhonePin' in data) || isBoundedStr(data.adminPhonePin, 10)) &&
-        (!('adminPhoneTheme' in data) || data.adminPhoneTheme in ['dark', 'light']) &&
-        (!('adminPhoneLanguage' in data) || data.adminPhoneLanguage in ['ar', 'en']) &&
-        (!('adminSoundNotificationsEnabled' in data) || data.adminSoundNotificationsEnabled is bool);
-    }
 
-    function isValidProvinceItem(data) {
-      return data.keys().hasAll(['id', 'name', 'order']) &&
-        data.keys().hasOnly(['id', 'name', 'order']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.name, 80) &&
-        data.order is number && data.order >= 0 && data.order <= 1000;
-    }
 
-    function isValidPoliceRank(data) {
-      return data.keys().hasAll(['id', 'name', 'order']) &&
-        data.keys().hasOnly(['id', 'name', 'order']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.name, 120) &&
-        data.order is number && data.order >= 0 && data.order <= 1000;
-    }
 
-    function isValidHealthRank(data) {
-      return data.keys().hasAll(['id', 'name', 'order']) &&
-        data.keys().hasOnly(['id', 'name', 'order']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.name, 120) &&
-        data.order is number && data.order >= 0 && data.order <= 1000;
-    }
 
-    function isValidJudgeRank(data) {
-      return data.keys().hasAll(['id', 'name', 'order', 'permissions']) &&
-        data.keys().hasOnly(['id', 'name', 'order', 'permissions']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.name, 120) &&
-        data.order is number && data.order >= 0 && data.order <= 1000 &&
-        data.permissions is map &&
-        data.permissions.keys().hasAll(['manageCitizens', 'manageVerdicts', 'manageWarrants', 'deleteRecords', 'viewFullRecords']) &&
-        data.permissions.keys().hasOnly(['manageCitizens', 'manageVerdicts', 'manageWarrants', 'deleteRecords', 'viewFullRecords']) &&
-        data.permissions.manageCitizens is bool &&
-        data.permissions.manageVerdicts is bool &&
-        data.permissions.manageWarrants is bool &&
-        data.permissions.deleteRecords is bool &&
-        data.permissions.viewFullRecords is bool;
-    }
-
-    function isValidDepartment(data) {
-      return data.keys().hasAll(['id', 'code', 'name']) &&
-        data.keys().hasOnly(['id', 'code', 'name', 'description']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.code, 24) &&
-        isNonEmptyStr(data.name, 120) &&
-        (!('description' in data) || isBoundedStr(data.description, 500));
-    }
-
-    function isValidUserAccount(data) {
-      return data.keys().hasAll(['id', 'fullName', 'username', 'password', 'agency', 'rankId', 'active', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'fullName', 'username', 'password', 'agency', 'rankId', 'citizenId', 'active', 'canManageCitizens', 'createdAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.fullName, 120) &&
-        isNonEmptyStr(data.username, 80) &&
-        isNonEmptyStr(data.password, 120) &&
-        data.agency in ['police', 'justice', 'health', 'admin'] &&
-        isNonEmptyStr(data.rankId, 64) &&
-        (!('citizenId' in data) || isBoundedStr(data.citizenId, 64)) &&
-        data.active is bool &&
-        (!('canManageCitizens' in data) || data.canManageCitizens is bool) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidCitizen(data) {
-      return data.keys().hasAll(['id', 'firstName', 'secondName', 'age', 'province', 'nationalId', 'generalStatus', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'firstName', 'secondName', 'age', 'province', 'nationalId', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps', 'jobId', 'jobTitle', 'phonePin', 'phoneTheme', 'phoneLanguage', 'phoneSetupCompleted', 'soundNotificationsEnabled', 'createdAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.firstName, 80) &&
-        isNonEmptyStr(data.secondName, 80) &&
-        data.age is number && data.age >= 1 && data.age <= 150 &&
-        isNonEmptyStr(data.province, 80) &&
-        data.nationalId is string && data.nationalId.matches('^[0-9]{6}$') &&
-        data.generalStatus in ['سليم', 'مطلوب للشرطة', 'مطلوب للقضاء', 'محكوم'] &&
-        (!('password' in data) || isNonEmptyStr(data.password, 120)) &&
-        (!('balance' in data) || (data.balance is number && data.balance >= 0 && data.balance <= 10000000000)) &&
-        (!('mdtInstalled' in data) || data.mdtInstalled is bool) &&
-        (!('avatarUrl' in data) || isBoundedStr(data.avatarUrl, 65000)) &&
-        (!('wallpaperId' in data) || isBoundedStr(data.wallpaperId, 40)) &&
-        (!('installedApps' in data) || (data.installedApps is list && data.installedApps.size() <= 15 && data.installedApps.hasOnly(['taghreeda', 'tikbook', 'mdt', 'gang_tablet', 'investments', 'market', 'bills', 'jobs_center', 'rides', 'taxi_driver', 'notes']))) &&
-        (!('jobId' in data) || isBoundedStr(data.jobId, 64)) &&
-        (!('jobTitle' in data) || isBoundedStr(data.jobTitle, 120)) &&
-        (!('phonePin' in data) || isBoundedStr(data.phonePin, 10)) &&
-        (!('phoneTheme' in data) || data.phoneTheme in ['dark', 'light']) &&
-        (!('phoneLanguage' in data) || data.phoneLanguage in ['ar', 'en']) &&
-        (!('phoneSetupCompleted' in data) || data.phoneSetupCompleted is bool) &&
-        (!('soundNotificationsEnabled' in data) || data.soundNotificationsEnabled is bool) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidJobDefinition(data) {
-      return data.keys().hasAll(['id', 'name', 'order', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'name', 'entityType', 'sector', 'entityIcon', 'cardColor', 'description', 'requirements', 'isOpen', 'discordChannelUrl', 'discordChannelId', 'discordGuildId', 'discordWebhookUrl', 'order', 'createdAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.name, 120) &&
-        (!('entityType' in data) || data.entityType in ['job', 'sector', 'gang', 'other']) &&
-        (!('sector' in data) || isBoundedStr(data.sector, 80)) &&
-        (!('entityIcon' in data) || data.entityIcon in ['briefcase', 'shield', 'heart', 'gavel', 'wrench', 'utensils', 'building', 'skull', 'tv', 'car', 'store', 'sparkles']) &&
-        (!('cardColor' in data) || data.cardColor in ['indigo', 'emerald', 'rose', 'amber', 'sky', 'purple', 'orange', 'slate']) &&
-        (!('description' in data) || isBoundedStr(data.description, 300)) &&
-        (!('requirements' in data) || isBoundedStr(data.requirements, 500)) &&
-        (!('isOpen' in data) || data.isOpen is bool) &&
-        (!('discordChannelUrl' in data) || isBoundedStr(data.discordChannelUrl, 500)) &&
-        (!('discordChannelId' in data) || isBoundedStr(data.discordChannelId, 64)) &&
-        (!('discordGuildId' in data) || isBoundedStr(data.discordGuildId, 64)) &&
-        (!('discordWebhookUrl' in data) || isBoundedStr(data.discordWebhookUrl, 400)) &&
-        data.order is number && data.order >= 0 && data.order <= 1000 &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidCitizenAsset(data) {
-      return data.keys().hasAll(['id', 'citizenId', 'type', 'name', 'notes', 'addedBy', 'addedAt']) &&
-        data.keys().hasOnly(['id', 'citizenId', 'type', 'name', 'notes', 'addedBy', 'addedAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.citizenId) &&
-        data.type in ['سيارة / مركبة', 'بيت / عقار'] &&
-        isNonEmptyStr(data.name, 160) &&
-        isBoundedStr(data.notes, 500) &&
-        isNonEmptyStr(data.addedBy, 120) &&
-        isNonEmptyStr(data.addedAt, 64);
-    }
-
-    function isValidPoliceOfficer(data) {
-      return data.keys().hasAll(['id', 'citizenId', 'status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments', 'hiredAt']) &&
-        data.keys().hasOnly(['id', 'citizenId', 'status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments', 'hiredAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.citizenId) &&
-        data.status in ['Available', 'Busy', 'Off Duty', 'Exception'] &&
-        isValidId(data.rankId) &&
-        isBoundedStr(data.position, 120) &&
-        isValidId(data.departmentId) &&
-        isNonEmptyStr(data.unit, 32) &&
-        data.points is number && data.points >= -100000 && data.points <= 1000000 &&
-        data.specialties is list && data.specialties.size() <= 10 &&
-        data.specialties.hasOnly(['Airship', 'Motel Cycle', 'Speed Unit']) &&
-        data.warnings is map &&
-        data.warnings.keys().hasAll(['w1', 'w2', 'w3']) &&
-        data.warnings.keys().hasOnly(['w1', 'w2', 'w3']) &&
-        data.warnings.w1 is bool &&
-        data.warnings.w2 is bool &&
-        data.warnings.w3 is bool &&
-        isBoundedStr(data.comments, 500) &&
-        isNonEmptyStr(data.hiredAt, 64);
-    }
-
-    function isValidHealthOfficer(data) {
-      return data.keys().hasAll(['id', 'citizenId', 'status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments', 'hiredAt']) &&
-        data.keys().hasOnly(['id', 'citizenId', 'status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments', 'hiredAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.citizenId) &&
-        data.status in ['Available', 'Busy', 'Off Duty', 'Exception'] &&
-        isValidId(data.rankId) &&
-        isBoundedStr(data.position, 120) &&
-        isValidId(data.departmentId) &&
-        isNonEmptyStr(data.unit, 32) &&
-        data.points is number && data.points >= -100000 && data.points <= 1000000 &&
-        data.specialties is list && data.specialties.size() <= 10 &&
-        (data.specialties.size() == 0 || isNonEmptyStr(data.specialties[0], 60)) &&
-        data.warnings is map &&
-        data.warnings.keys().hasAll(['w1', 'w2', 'w3']) &&
-        data.warnings.keys().hasOnly(['w1', 'w2', 'w3']) &&
-        data.warnings.w1 is bool &&
-        data.warnings.w2 is bool &&
-        data.warnings.w3 is bool &&
-        isBoundedStr(data.comments, 500) &&
-        isNonEmptyStr(data.hiredAt, 64);
-    }
-
-    function isValidCriminalRecord(data) {
-      return data.keys().hasAll(['id', 'citizenId', 'charge', 'type', 'fineAmount', 'jailMonths', 'status', 'issuerName', 'issuerRank', 'issuerAgency', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'citizenId', 'charge', 'type', 'fineAmount', 'jailMonths', 'status', 'issuerName', 'issuerRank', 'issuerAgency', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.citizenId) &&
-        isNonEmptyStr(data.charge, 500) &&
-        data.type in ['citation', 'verdict'] &&
-        data.fineAmount is number && data.fineAmount >= 0 && data.fineAmount <= 100000000 &&
-        data.jailMonths is number && data.jailMonths >= 0 && data.jailMonths <= 10000 &&
-        data.status in ['غير مدفوعة', 'مدفوعة', 'سارية', 'منتهية'] &&
-        isNonEmptyStr(data.issuerName, 120) &&
-        isNonEmptyStr(data.issuerRank, 120) &&
-        data.issuerAgency in ['police', 'justice', 'health', 'admin'] &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidWarrant(data) {
-      return data.keys().hasAll(['id', 'citizenId', 'reason', 'severity', 'requestingAgency', 'status', 'issuerName', 'issuerRank', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'citizenId', 'reason', 'severity', 'requestingAgency', 'status', 'issuerName', 'issuerRank', 'createdAt', 'resolvedAt', 'resolvedBy']) &&
-        isValidId(data.id) &&
-        isValidId(data.citizenId) &&
-        isNonEmptyStr(data.reason, 600) &&
-        data.severity in ['منخفض', 'متوسط', 'عالي', 'خطير جداً'] &&
-        data.requestingAgency in ['مطلوب للشرطة', 'مطلوب للقضاء'] &&
-        data.status in ['نشط', 'تم القبض', 'ملغى'] &&
-        isNonEmptyStr(data.issuerName, 120) &&
-        isNonEmptyStr(data.issuerRank, 120) &&
-        isNonEmptyStr(data.createdAt, 64) &&
-        (!('resolvedAt' in data) || isBoundedStr(data.resolvedAt, 64)) &&
-        (!('resolvedBy' in data) || isBoundedStr(data.resolvedBy, 120));
-    }
-
-    function isValidOperationLog(data) {
-      return data.keys().hasAll(['id', 'action', 'details', 'actorName', 'actorAgency', 'timestamp']) &&
-        data.keys().hasOnly(['id', 'action', 'details', 'actorName', 'actorAgency', 'timestamp']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.action, 160) &&
-        isBoundedStr(data.details, 600) &&
-        isNonEmptyStr(data.actorName, 120) &&
-        data.actorAgency in ['police', 'justice', 'health', 'admin'] &&
-        isNonEmptyStr(data.timestamp, 64);
-    }
-
-    function isValidBankTransaction(data) {
-      return data.keys().hasAll(['id', 'fromCitizenId', 'fromName', 'fromNationalId', 'toCitizenId', 'toName', 'toNationalId', 'amount', 'reason', 'type', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'fromCitizenId', 'fromName', 'fromNationalId', 'toCitizenId', 'toName', 'toNationalId', 'amount', 'reason', 'type', 'createdAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.fromCitizenId, 64) &&
-        isNonEmptyStr(data.fromName, 120) &&
-        isNonEmptyStr(data.fromNationalId, 24) &&
-        isNonEmptyStr(data.toCitizenId, 64) &&
-        isNonEmptyStr(data.toName, 120) &&
-        isNonEmptyStr(data.toNationalId, 24) &&
-        data.amount is number && data.amount > 0 && data.amount <= 1000000000 &&
-        isBoundedStr(data.reason, 300) &&
-        data.type in ['transfer', 'admin_deposit', 'admin_deduct', 'salary'] &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidChatMessage(data) {
-      return data.keys().hasAll(['id', 'conversationId', 'senderId', 'senderName', 'senderNationalId', 'receiverId', 'receiverName', 'receiverNationalId', 'text', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'conversationId', 'senderId', 'senderName', 'senderNationalId', 'receiverId', 'receiverName', 'receiverNationalId', 'text', 'replyToId', 'replyToSenderName', 'replyToText', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy', 'readAt', 'readBy', 'createdAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.conversationId, 140) &&
-        isNonEmptyStr(data.senderId, 64) &&
-        isNonEmptyStr(data.senderName, 120) &&
-        isNonEmptyStr(data.senderNationalId, 24) &&
-        isNonEmptyStr(data.receiverId, 64) &&
-        isNonEmptyStr(data.receiverName, 120) &&
-        isNonEmptyStr(data.receiverNationalId, 24) &&
-        isNonEmptyStr(data.text, 1000) &&
-        (!('replyToId' in data) || isBoundedStr(data.replyToId, 64)) &&
-        (!('replyToSenderName' in data) || isBoundedStr(data.replyToSenderName, 120)) &&
-        (!('replyToText' in data) || isBoundedStr(data.replyToText, 300)) &&
-        (!('isEdited' in data) || data.isEdited is bool) &&
-        (!('editedAt' in data) || isBoundedStr(data.editedAt, 64)) &&
-        (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 50)) &&
-        (!('isDeleted' in data) || data.isDeleted is bool) &&
-        (!('deletedAt' in data) || isBoundedStr(data.deletedAt, 64)) &&
-        (!('deletedBy' in data) || isBoundedStr(data.deletedBy, 120)) &&
-        (!('readAt' in data) || isBoundedStr(data.readAt, 64)) &&
-        (!('readBy' in data) || isBoundedStr(data.readBy, 64)) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidChatGroup(data) {
-      return data.keys().hasAll(['id', 'name', 'memberIds', 'createdByCitizenId', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'name', 'memberIds', 'createdByCitizenId', 'createdAt', 'updatedAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.name, 80) &&
-        data.memberIds is list && data.memberIds.size() >= 1 && data.memberIds.size() <= 5 &&
-        isNonEmptyStr(data.createdByCitizenId, 64) &&
-        isNonEmptyStr(data.createdAt, 64) &&
-        isNonEmptyStr(data.updatedAt, 64);
-    }
-
-    function isValidTaxiDriverApplication(data) {
-      return data.keys().hasAll(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'status', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'status', 'adminNote', 'reviewedBy', 'createdAt', 'updatedAt', 'reviewedAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.citizenId) &&
-        isNonEmptyStr(data.citizenName, 120) &&
-        isNonEmptyStr(data.citizenNationalId, 24) &&
-        data.status in ['pending', 'approved', 'rejected', 'revoked'] &&
-        (!('adminNote' in data) || isBoundedStr(data.adminNote, 300)) &&
-        (!('reviewedBy' in data) || isBoundedStr(data.reviewedBy, 120)) &&
-        isNonEmptyStr(data.createdAt, 64) &&
-        isNonEmptyStr(data.updatedAt, 64) &&
-        (!('reviewedAt' in data) || isBoundedStr(data.reviewedAt, 64));
-    }
-
-    function isValidChatGroupMessage(data) {
-      return data.keys().hasAll(['id', 'groupId', 'senderId', 'senderName', 'senderNationalId', 'text', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'groupId', 'senderId', 'senderName', 'senderNationalId', 'text', 'replyToId', 'replyToSenderName', 'replyToText', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.groupId) &&
-        isNonEmptyStr(data.senderId, 64) &&
-        isNonEmptyStr(data.senderName, 120) &&
-        isNonEmptyStr(data.senderNationalId, 24) &&
-        isNonEmptyStr(data.text, 1000) &&
-        (!('replyToId' in data) || isBoundedStr(data.replyToId, 64)) &&
-        (!('replyToSenderName' in data) || isBoundedStr(data.replyToSenderName, 120)) &&
-        (!('replyToText' in data) || isBoundedStr(data.replyToText, 300)) &&
-        (!('isEdited' in data) || data.isEdited is bool) &&
-        (!('editedAt' in data) || isBoundedStr(data.editedAt, 64)) &&
-        (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 50)) &&
-        (!('isDeleted' in data) || data.isDeleted is bool) &&
-        (!('deletedAt' in data) || isBoundedStr(data.deletedAt, 64)) &&
-        (!('deletedBy' in data) || isBoundedStr(data.deletedBy, 120)) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidCitizenPresence(data) {
-      return data.keys().hasAll(['id', 'citizenId', 'isOnline', 'lastSeenAt', 'typingTargetId', 'typingTargetType', 'typingUpdatedAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'citizenId', 'isOnline', 'lastSeenAt', 'typingTargetId', 'typingTargetType', 'typingUpdatedAt', 'updatedAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.citizenId) &&
-        data.isOnline is bool &&
-        isNonEmptyStr(data.lastSeenAt, 64) &&
-        isBoundedStr(data.typingTargetId, 64) &&
-        data.typingTargetType in ['direct', 'group', ''] &&
-        isBoundedStr(data.typingUpdatedAt, 64) &&
-        isNonEmptyStr(data.updatedAt, 64);
-    }
-
-    function isValidTikbookLiveStream(data) {
-      return data.keys().hasAll(['id', 'broadcasterProfileId', 'broadcasterOwnerId', 'broadcasterOwnerType', 'broadcasterName', 'broadcasterUsername', 'broadcasterNationalId', 'title', 'characterId', 'backdropId', 'status', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'startedAt']) &&
-        data.keys().hasOnly(['id', 'broadcasterProfileId', 'broadcasterOwnerId', 'broadcasterOwnerType', 'broadcasterName', 'broadcasterUsername', 'broadcasterNationalId', 'title', 'characterId', 'backdropId', 'status', 'endedReason', 'pkRedirectStreamId', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'startedAt', 'endedAt', 'pkActive', 'pkMatchId', 'pkHostStreamId', 'pkHostOwnerId', 'pkHostName', 'pkHostCharacterId', 'pkOpponentStreamId', 'pkOpponentOwnerId', 'pkOpponentName', 'pkOpponentCharacterId', 'pkHostScore', 'pkOpponentScore', 'pkMultiplier', 'pkDurationSec', 'pkStartedAt', 'pkEndsAt', 'pkWinner', 'pkInviteStatus', 'pkInviteFromStreamId', 'pkInviteFromOwnerId', 'pkInviteFromName', 'pkInviteFromCharacterId', 'pkInviteTargetStreamId', 'pkInviteTargetOwnerId', 'pkInviteTargetName', 'pkInviteTargetCharacterId']) &&
-        isValidId(data.id) &&
-        isValidId(data.broadcasterProfileId) &&
-        isNonEmptyStr(data.broadcasterOwnerId, 64) &&
-        data.broadcasterOwnerType in ['citizen', 'admin'] &&
-        isNonEmptyStr(data.broadcasterName, 120) &&
-        isNonEmptyStr(data.broadcasterUsername, 32) &&
-        isNonEmptyStr(data.broadcasterNationalId, 24) &&
-        isNonEmptyStr(data.title, 120) &&
-        data.characterId in ['classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter', 'medic', 'judge', 'gang_boss', 'pilot'] &&
-        data.backdropId in ['studio', 'courtroom', 'city_night', 'emergency', 'facility', 'vip_lounge', 'rooftop', 'police_hq', 'arena'] &&
-        data.status in ['live', 'ended'] &&
-        (!('endedReason' in data) || data.endedReason in ['owner_ended', 'admin_stopped', 'pk_merged']) &&
-        (!('pkRedirectStreamId' in data) || isBoundedStr(data.pkRedirectStreamId, 64)) &&
-        isBoundedStr(data.currentSpeech, 200) &&
-        isBoundedStr(data.currentSpeechAt, 64) &&
-        data.likesCount is number && data.likesCount >= 0 && data.likesCount <= 100000000 &&
-        data.giftsCount is number && data.giftsCount >= 0 && data.giftsCount <= 1000000 &&
-        data.totalGiftsValue is number && data.totalGiftsValue >= 0 && data.totalGiftsValue <= 10000000000 &&
-        isNonEmptyStr(data.startedAt, 64) &&
-        (!('endedAt' in data) || isBoundedStr(data.endedAt, 64)) &&
-        (!('pkActive' in data) || data.pkActive is bool) &&
-        (!('pkMatchId' in data) || isBoundedStr(data.pkMatchId, 64)) &&
-        (!('pkHostStreamId' in data) || isBoundedStr(data.pkHostStreamId, 64)) &&
-        (!('pkHostOwnerId' in data) || isBoundedStr(data.pkHostOwnerId, 64)) &&
-        (!('pkHostName' in data) || isBoundedStr(data.pkHostName, 80)) &&
-        (!('pkHostCharacterId' in data) || data.pkHostCharacterId in ['classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter', 'medic', 'judge', 'gang_boss', 'pilot']) &&
-        (!('pkOpponentStreamId' in data) || isBoundedStr(data.pkOpponentStreamId, 64)) &&
-        (!('pkOpponentOwnerId' in data) || isBoundedStr(data.pkOpponentOwnerId, 64)) &&
-        (!('pkOpponentName' in data) || isBoundedStr(data.pkOpponentName, 80)) &&
-        (!('pkOpponentCharacterId' in data) || data.pkOpponentCharacterId in ['classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter', 'medic', 'judge', 'gang_boss', 'pilot']) &&
-        (!('pkHostScore' in data) || (data.pkHostScore is number && data.pkHostScore >= 0 && data.pkHostScore <= 1000000000)) &&
-        (!('pkOpponentScore' in data) || (data.pkOpponentScore is number && data.pkOpponentScore >= 0 && data.pkOpponentScore <= 1000000000)) &&
-        (!('pkMultiplier' in data) || data.pkMultiplier in [1, 2, 3, 5]) &&
-        (!('pkDurationSec' in data) || (data.pkDurationSec is number && data.pkDurationSec >= 10 && data.pkDurationSec <= 3600)) &&
-        (!('pkStartedAt' in data) || isBoundedStr(data.pkStartedAt, 64)) &&
-        (!('pkEndsAt' in data) || isBoundedStr(data.pkEndsAt, 64)) &&
-        (!('pkWinner' in data) || data.pkWinner in ['host', 'opponent', 'draw', '']) &&
-        (!('pkInviteStatus' in data) || data.pkInviteStatus in ['none', 'sent', 'received', 'accepted', '']) &&
-        (!('pkInviteFromStreamId' in data) || isBoundedStr(data.pkInviteFromStreamId, 64)) &&
-        (!('pkInviteFromOwnerId' in data) || isBoundedStr(data.pkInviteFromOwnerId, 64)) &&
-        (!('pkInviteFromName' in data) || isBoundedStr(data.pkInviteFromName, 80)) &&
-        (!('pkInviteFromCharacterId' in data) || data.pkInviteFromCharacterId in ['classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter', 'medic', 'judge', 'gang_boss', 'pilot']) &&
-        (!('pkInviteTargetStreamId' in data) || isBoundedStr(data.pkInviteTargetStreamId, 64)) &&
-        (!('pkInviteTargetOwnerId' in data) || isBoundedStr(data.pkInviteTargetOwnerId, 64)) &&
-        (!('pkInviteTargetName' in data) || isBoundedStr(data.pkInviteTargetName, 80)) &&
-        (!('pkInviteTargetCharacterId' in data) || data.pkInviteTargetCharacterId in ['classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter', 'medic', 'judge', 'gang_boss', 'pilot']);
-    }
-
-    function isValidTikbookLiveViewer(data) {
-      return data.keys().hasAll(['id', 'streamId', 'viewerOwnerId', 'viewerName', 'lastSeenAt']) &&
-        data.keys().hasOnly(['id', 'streamId', 'viewerOwnerId', 'viewerName', 'lastSeenAt']) &&
-        isNonEmptyStr(data.id, 140) &&
-        data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
-        isValidId(data.streamId) &&
-        isNonEmptyStr(data.viewerOwnerId, 64) &&
-        isNonEmptyStr(data.viewerName, 120) &&
-        isNonEmptyStr(data.lastSeenAt, 64);
-    }
-
-    function isValidMapPin(data) {
-      return data.keys().hasAll(['id', 'name', 'description', 'category', 'x', 'y', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'name', 'description', 'category', 'x', 'y', 'createdBy', 'createdAt', 'updatedAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.name, 120) &&
-        isBoundedStr(data.description, 500) &&
-        data.category in ['bank', 'casino', 'jewelry', 'betting', 'hospital', 'stadium', 'airport', 'beach', 'mansion', 'military', 'gas_station', 'residential', 'parking', 'police_station', 'ev_charging', 'courthouse'] &&
-        data.x is number && data.x >= 0 && data.x <= 100 &&
-        data.y is number && data.y >= 0 && data.y <= 100 &&
-        isNonEmptyStr(data.createdBy, 120) &&
-        isNonEmptyStr(data.createdAt, 64) &&
-        isNonEmptyStr(data.updatedAt, 64);
-    }
-
-    function isValidMinistryAnnouncement(data) {
-      return data.keys().hasAll(['id', 'agency', 'audience', 'title', 'content', 'isUrgent', 'senderName', 'senderRank', 'senderAgency', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'agency', 'audience', 'title', 'content', 'isUrgent', 'senderName', 'senderRank', 'senderAgency', 'createdAt']) &&
-        isValidId(data.id) &&
-        data.agency in ['police', 'health', 'justice'] &&
-        data.audience in ['internal', 'public'] &&
-        isNonEmptyStr(data.title, 160) &&
-        isNonEmptyStr(data.content, 2000) &&
-        data.isUrgent is bool &&
-        isNonEmptyStr(data.senderName, 120) &&
-        isNonEmptyStr(data.senderRank, 120) &&
-        data.senderAgency in ['police', 'health', 'justice', 'admin'] &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidTikbookLiveMessage(data) {
-      return data.keys().hasAll(['id', 'streamId', 'senderOwnerId', 'senderName', 'senderNationalId', 'kind', 'text', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'streamId', 'senderOwnerId', 'senderName', 'senderNationalId', 'kind', 'text', 'giftId', 'giftName', 'giftAmount', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.streamId) &&
-        isNonEmptyStr(data.senderOwnerId, 64) &&
-        isNonEmptyStr(data.senderName, 120) &&
-        isNonEmptyStr(data.senderNationalId, 24) &&
-        data.kind in ['chat', 'gift', 'system'] &&
-        isNonEmptyStr(data.text, 300) &&
-        (!('giftId' in data) || data.giftId in ['rose', 'diamond', 'crown', 'lion', 'whale', 'castle']) &&
-        (!('giftName' in data) || isBoundedStr(data.giftName, 64)) &&
-        (!('giftAmount' in data) || (data.giftAmount is number && data.giftAmount >= 0 && data.giftAmount <= 1000000)) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidTikbookLiveSpeechLog(data) {
-      return data.keys().hasAll(['id', 'streamId', 'streamTitle', 'broadcasterOwnerId', 'broadcasterName', 'broadcasterNationalId', 'text', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'streamId', 'streamTitle', 'broadcasterOwnerId', 'broadcasterName', 'broadcasterNationalId', 'text', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.streamId) &&
-        isNonEmptyStr(data.streamTitle, 120) &&
-        isNonEmptyStr(data.broadcasterOwnerId, 64) &&
-        isNonEmptyStr(data.broadcasterName, 120) &&
-        isNonEmptyStr(data.broadcasterNationalId, 24) &&
-        isNonEmptyStr(data.text, 200) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidTikbookLiveGiftRecord(data) {
-      return data.keys().hasAll(['id', 'streamId', 'streamTitle', 'supporterCitizenId', 'supporterName', 'supporterNationalId', 'broadcasterOwnerId', 'broadcasterName', 'broadcasterNationalId', 'giftId', 'giftName', 'amount', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'streamId', 'streamTitle', 'supporterCitizenId', 'supporterName', 'supporterNationalId', 'broadcasterOwnerId', 'broadcasterName', 'broadcasterNationalId', 'giftId', 'giftName', 'amount', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.streamId) &&
-        isNonEmptyStr(data.streamTitle, 120) &&
-        isNonEmptyStr(data.supporterCitizenId, 64) &&
-        isNonEmptyStr(data.supporterName, 120) &&
-        isNonEmptyStr(data.supporterNationalId, 24) &&
-        isNonEmptyStr(data.broadcasterOwnerId, 64) &&
-        isNonEmptyStr(data.broadcasterName, 120) &&
-        isNonEmptyStr(data.broadcasterNationalId, 24) &&
-        data.giftId in ['rose', 'diamond', 'crown', 'lion', 'whale', 'castle'] &&
-        isNonEmptyStr(data.giftName, 64) &&
-        data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidTikbookLiveBan(data) {
-      return data.keys().hasAll(['id', 'ownerId', 'nationalId', 'displayName', 'reason', 'bannedBy', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'ownerId', 'nationalId', 'displayName', 'reason', 'bannedBy', 'createdAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.ownerId, 64) &&
-        isNonEmptyStr(data.nationalId, 24) &&
-        isNonEmptyStr(data.displayName, 120) &&
-        isBoundedStr(data.reason, 300) &&
-        isNonEmptyStr(data.bannedBy, 120) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidEmergencyReport(data) {
-      return data.keys().hasAll(['id', 'agency', 'title', 'details', 'location', 'reporterCitizenId', 'reporterName', 'reporterNationalId', 'status', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'agency', 'title', 'details', 'location', 'reporterCitizenId', 'reporterName', 'reporterNationalId', 'status', 'acceptedBy', 'acceptedAt', 'closedBy', 'closedAt', 'createdAt']) &&
-        isValidId(data.id) &&
-        data.agency in ['police', 'health'] &&
-        isNonEmptyStr(data.title, 160) &&
-        isNonEmptyStr(data.details, 1000) &&
-        isNonEmptyStr(data.location, 200) &&
-        isNonEmptyStr(data.reporterCitizenId, 64) &&
-        isNonEmptyStr(data.reporterName, 120) &&
-        isNonEmptyStr(data.reporterNationalId, 24) &&
-        data.status in ['قيد الانتظار', 'تم الاستلام', 'مغلق'] &&
-        (!('acceptedBy' in data) || isBoundedStr(data.acceptedBy, 120)) &&
-        (!('acceptedAt' in data) || isBoundedStr(data.acceptedAt, 64)) &&
-        (!('closedBy' in data) || isBoundedStr(data.closedBy, 120)) &&
-        (!('closedAt' in data) || isBoundedStr(data.closedAt, 64)) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidHealthReport(data) {
-      return data.keys().hasAll(['id', 'citizenId', 'citizenNationalId', 'reportType', 'diagnosis', 'treatment', 'doctorName', 'doctorRank', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'citizenId', 'citizenNationalId', 'reportType', 'diagnosis', 'treatment', 'doctorName', 'doctorRank', 'notes', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.citizenId) &&
-        data.citizenNationalId is string && data.citizenNationalId.matches('^[0-9]{6}$') &&
-        isNonEmptyStr(data.reportType, 160) &&
-        isNonEmptyStr(data.diagnosis, 800) &&
-        isNonEmptyStr(data.treatment, 800) &&
-        isNonEmptyStr(data.doctorName, 120) &&
-        isNonEmptyStr(data.doctorRank, 120) &&
-        (!('notes' in data) || isBoundedStr(data.notes, 500)) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidSocialProfile(data) {
-      return data.keys().hasAll(['id', 'ownerId', 'ownerType', 'nationalId', 'displayName', 'username', 'bio', 'avatarUrl', 'verified', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'ownerId', 'ownerType', 'nationalId', 'displayName', 'username', 'bio', 'avatarUrl', 'verified', 'createdAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.ownerId, 64) &&
-        data.ownerType in ['citizen', 'admin'] &&
-        isNonEmptyStr(data.nationalId, 24) &&
-        isNonEmptyStr(data.displayName, 80) &&
-        data.username is string && data.username.size() >= 2 && data.username.size() <= 32 &&
-        isBoundedStr(data.bio, 300) &&
-        isBoundedStr(data.avatarUrl, 65000) &&
-        data.verified is bool &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidTweet(data) {
-      return data.keys().hasAll(['id', 'authorId', 'content', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'authorId', 'content', 'imageUrl', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.authorId) &&
-        isNonEmptyStr(data.content, 500) &&
-        (!('imageUrl' in data) || isBoundedStr(data.imageUrl, 120000)) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidSocialLike(data) {
-      return data.keys().hasAll(['id', 'targetId', 'userId', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'targetId', 'userId', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.targetId) &&
-        isValidId(data.userId) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidSocialFollow(data) {
-      return data.keys().hasAll(['id', 'followerId', 'targetId', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'followerId', 'targetId', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.followerId) &&
-        isValidId(data.targetId) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidTikbookVideo(data) {
-      return data.keys().hasAll(['id', 'authorId', 'caption', 'videoUrl', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'authorId', 'caption', 'videoUrl', 'audioLabel', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.authorId) &&
-        isNonEmptyStr(data.caption, 400) &&
-        isNonEmptyStr(data.videoUrl, 940000) &&
-        (!('audioLabel' in data) || isBoundedStr(data.audioLabel, 120)) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidTikbookVideoChunk(data) {
-      return data.keys().hasAll(['id', 'videoId', 'chunkIndex', 'data', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'videoId', 'chunkIndex', 'data', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.videoId) &&
-        data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex <= 30 &&
-        isNonEmptyStr(data.data, 700000) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidSocialComment(data) {
-      return data.keys().hasAll(['id', 'targetId', 'authorProfileId', 'content', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'targetId', 'authorProfileId', 'content', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.targetId) &&
-        isValidId(data.authorProfileId) &&
-        isNonEmptyStr(data.content, 400) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidGang(data) {
-      return data.keys().hasAll(['id', 'name', 'color', 'logoUrl', 'secretCode', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'name', 'color', 'logoUrl', 'secretCode', 'createdAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.name, 120) &&
-        data.color is string && data.color.matches('^#[0-9a-fA-F]{6}$') &&
-        isBoundedStr(data.logoUrl, 65000) &&
-        isNonEmptyStr(data.secretCode, 64) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidGangRank(data) {
-      return data.keys().hasAll(['id', 'gangId', 'name', 'order', 'permissions', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'gangId', 'name', 'order', 'permissions', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.gangId) &&
-        isNonEmptyStr(data.name, 80) &&
-        data.order is number && data.order >= 0 && data.order <= 1000 &&
-        data.permissions is map &&
-        data.permissions.keys().hasAll(['manageMembersAndRanks', 'publishAnnouncements', 'sendEmergencyAlerts', 'postDarkWeb', 'viewFinance']) &&
-        data.permissions.keys().hasOnly(['manageMembersAndRanks', 'publishAnnouncements', 'sendEmergencyAlerts', 'postDarkWeb', 'viewFinance']) &&
-        data.permissions.manageMembersAndRanks is bool &&
-        data.permissions.publishAnnouncements is bool &&
-        data.permissions.sendEmergencyAlerts is bool &&
-        data.permissions.postDarkWeb is bool &&
-        data.permissions.viewFinance is bool &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidGangMember(data) {
-      return data.keys().hasAll(['id', 'gangId', 'citizenId', 'nationalId', 'rankId', 'joinedAt']) &&
-        data.keys().hasOnly(['id', 'gangId', 'citizenId', 'nationalId', 'rankId', 'joinedAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.gangId) &&
-        isValidId(data.citizenId) &&
-        data.nationalId is string && data.nationalId.matches('^[0-9]{6}$') &&
-        isValidId(data.rankId) &&
-        isNonEmptyStr(data.joinedAt, 64);
-    }
-
-    function isValidGangMessage(data) {
-      return data.keys().hasAll(['id', 'gangId', 'senderCitizenId', 'senderName', 'senderNationalId', 'rankName', 'text', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'gangId', 'senderCitizenId', 'senderName', 'senderNationalId', 'senderAvatarUrl', 'rankName', 'text', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.gangId) &&
-        isNonEmptyStr(data.senderCitizenId, 64) &&
-        isNonEmptyStr(data.senderName, 120) &&
-        isNonEmptyStr(data.senderNationalId, 24) &&
-        (!('senderAvatarUrl' in data) || isBoundedStr(data.senderAvatarUrl, 65000)) &&
-        isNonEmptyStr(data.rankName, 80) &&
-        isNonEmptyStr(data.text, 1000) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidGangAnnouncement(data) {
-      return data.keys().hasAll(['id', 'gangId', 'authorCitizenId', 'authorName', 'rankName', 'title', 'content', 'isUrgent', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'gangId', 'authorCitizenId', 'authorName', 'rankName', 'title', 'content', 'isUrgent', 'priority', 'isSupervisorBroadcast', 'authorNationalId', 'broadcastBatchId', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.gangId) &&
-        isNonEmptyStr(data.authorCitizenId, 64) &&
-        isNonEmptyStr(data.authorName, 120) &&
-        isNonEmptyStr(data.rankName, 80) &&
-        isNonEmptyStr(data.title, 160) &&
-        isNonEmptyStr(data.content, 1200) &&
-        data.isUrgent is bool &&
-        (!('priority' in data) || data.priority in ['normal', 'important', 'urgent']) &&
-        (!('isSupervisorBroadcast' in data) || data.isSupervisorBroadcast is bool) &&
-        (!('authorNationalId' in data) || isBoundedStr(data.authorNationalId, 24)) &&
-        (!('broadcastBatchId' in data) || isBoundedStr(data.broadcastBatchId, 64)) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidGangSupervisor(data) {
-      return data.keys().hasAll(['id', 'citizenId', 'nationalId', 'citizenName', 'assignedGangIds', 'active', 'assignedBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'citizenId', 'nationalId', 'citizenName', 'assignedGangIds', 'active', 'notes', 'assignedBy', 'createdAt', 'updatedAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.citizenId) &&
-        data.nationalId is string && data.nationalId.matches('^[0-9]{6}$') &&
-        isNonEmptyStr(data.citizenName, 120) &&
-        data.assignedGangIds is list && data.assignedGangIds.size() <= 100 &&
-        data.active is bool &&
-        (!('notes' in data) || isBoundedStr(data.notes, 400)) &&
-        isNonEmptyStr(data.assignedBy, 120) &&
-        isNonEmptyStr(data.createdAt, 64) &&
-        isNonEmptyStr(data.updatedAt, 64);
-    }
-
-    function isValidGangBroadcastLog(data) {
-      return data.keys().hasAll(['id', 'supervisorId', 'supervisorCitizenId', 'supervisorNationalId', 'supervisorName', 'content', 'priority', 'targetMode', 'targetGangIds', 'targetGangNames', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'supervisorId', 'supervisorCitizenId', 'supervisorNationalId', 'supervisorName', 'title', 'content', 'priority', 'targetMode', 'targetGangIds', 'targetGangNames', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.supervisorId) &&
-        isValidId(data.supervisorCitizenId) &&
-        data.supervisorNationalId is string && data.supervisorNationalId.matches('^[0-9]{6}$') &&
-        isNonEmptyStr(data.supervisorName, 120) &&
-        (!('title' in data) || isBoundedStr(data.title, 160)) &&
-        isNonEmptyStr(data.content, 1200) &&
-        data.priority in ['normal', 'important', 'urgent'] &&
-        data.targetMode in ['all_assigned', 'selected'] &&
-        data.targetGangIds is list && data.targetGangIds.size() >= 1 && data.targetGangIds.size() <= 100 &&
-        data.targetGangNames is list && data.targetGangNames.size() >= 1 && data.targetGangNames.size() <= 100 &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidTurfZone(data) {
-      return data.keys().hasAll(['id', 'gangId', 'name', 'notes', 'shapeType', 'points', 'createdBy', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'gangId', 'name', 'notes', 'shapeType', 'points', 'radius', 'createdBy', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.gangId) &&
-        isNonEmptyStr(data.name, 120) &&
-        isBoundedStr(data.notes, 500) &&
-        data.shapeType in ['circle', 'rect', 'polygon'] &&
-        data.points is list && data.points.size() >= 1 && data.points.size() <= 60 &&
-        (!('radius' in data) || (data.radius is number && data.radius >= 0.2 && data.radius <= 100)) &&
-        isNonEmptyStr(data.createdBy, 120) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidDarkWebPost(data) {
-      return data.keys().hasAll(['id', 'gangId', 'authorCitizenId', 'authorGangName', 'authorGangColor', 'identityMode', 'category', 'content', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'gangId', 'authorCitizenId', 'authorGangName', 'authorGangColor', 'authorGangLogoUrl', 'identityMode', 'category', 'content', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.gangId) &&
-        isNonEmptyStr(data.authorCitizenId, 64) &&
-        isNonEmptyStr(data.authorGangName, 120) &&
-        isNonEmptyStr(data.authorGangColor, 16) &&
-        (!('authorGangLogoUrl' in data) || isBoundedStr(data.authorGangLogoUrl, 65000)) &&
-        data.identityMode in ['gang', 'anonymous'] &&
-        data.category in ['تهديد', 'صفقة', 'رسالة'] &&
-        isNonEmptyStr(data.content, 1000) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidDarkWebComment(data) {
-      return data.keys().hasAll(['id', 'postId', 'gangId', 'authorCitizenId', 'authorGangName', 'authorGangColor', 'identityMode', 'content', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'postId', 'gangId', 'authorCitizenId', 'authorGangName', 'authorGangColor', 'identityMode', 'content', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.postId) &&
-        isValidId(data.gangId) &&
-        isNonEmptyStr(data.authorCitizenId, 64) &&
-        isNonEmptyStr(data.authorGangName, 120) &&
-        isNonEmptyStr(data.authorGangColor, 16) &&
-        data.identityMode in ['gang', 'anonymous'] &&
-        isNonEmptyStr(data.content, 600) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidDarkWebReaction(data) {
-      return data.keys().hasAll(['id', 'postId', 'userId', 'emoji', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'postId', 'userId', 'emoji', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.postId) &&
-        isNonEmptyStr(data.userId, 64) &&
-        data.emoji in ['🔥', '💀', '👍', '👁️', '💰'] &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidEntityAccount(data) {
-      return data.keys().hasAll(['id', 'name', 'accountNumber', 'type', 'balance', 'managers', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'name', 'accountNumber', 'type', 'linkedAgency', 'linkedGangId', 'balance', 'managers', 'createdAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.name, 120) &&
-        isNonEmptyStr(data.accountNumber, 32) &&
-        data.type in ['ministry', 'gang'] &&
-        (!('linkedAgency' in data) || data.linkedAgency in ['police', 'justice', 'health', 'custom']) &&
-        (!('linkedGangId' in data) || isBoundedStr(data.linkedGangId, 64)) &&
-        data.balance is number && data.balance >= 0 && data.balance <= 100000000000 &&
-        data.managers is list && data.managers.size() <= 40 &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidEntityTransaction(data) {
-      return data.keys().hasAll(['id', 'accountId', 'accountName', 'direction', 'amount', 'actorCitizenId', 'actorName', 'actorNationalId', 'reason', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'accountId', 'accountName', 'direction', 'amount', 'actorCitizenId', 'actorName', 'actorNationalId', 'reason', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.accountId) &&
-        isNonEmptyStr(data.accountName, 120) &&
-        data.direction in ['deposit', 'withdraw', 'admin_adjust'] &&
-        data.amount is number && data.amount >= 0 && data.amount <= 10000000000 &&
-        isNonEmptyStr(data.actorCitizenId, 64) &&
-        isNonEmptyStr(data.actorName, 120) &&
-        isNonEmptyStr(data.actorNationalId, 24) &&
-        isBoundedStr(data.reason, 300) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidCryptoAsset(data) {
-      return data.keys().hasAll(['id', 'symbol', 'nameAr', 'nameEn', 'accentColor', 'currentPrice', 'previousPrice', 'changePercent', 'marketStatus', 'rallyStreak', 'priceHistory', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'symbol', 'nameAr', 'nameEn', 'accentColor', 'currentPrice', 'previousPrice', 'changePercent', 'marketStatus', 'rallyStreak', 'priceHistory', 'updatedAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.symbol, 16) &&
-        isNonEmptyStr(data.nameAr, 60) &&
-        isNonEmptyStr(data.nameEn, 60) &&
-        data.accentColor is string && data.accentColor.matches('^#[0-9a-fA-F]{6}$') &&
-        data.currentPrice is number && data.currentPrice >= 0.01 && data.currentPrice <= 10000000 &&
-        data.previousPrice is number && data.previousPrice >= 0.01 && data.previousPrice <= 10000000 &&
-        data.changePercent is number && data.changePercent >= -99.9 && data.changePercent <= 10000 &&
-        data.marketStatus in ['bullish', 'volatile', 'crash_risk'] &&
-        data.rallyStreak is number && data.rallyStreak >= 0 && data.rallyStreak <= 1000 &&
-        data.priceHistory is list && data.priceHistory.size() >= 1 && data.priceHistory.size() <= 40 &&
-        data.priceHistory[0] is number &&
-        isNonEmptyStr(data.updatedAt, 64);
-    }
-
-    function isValidCryptoMarketSettings(data) {
-      return data.keys().hasAll(['id', 'buySpreadPercent', 'sellSpreadPercent', 'buyFeePercent', 'sellTaxPercent', 'cooldownMinutes', 'maxInvestmentPerCoin', 'tradingEnabled', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'buySpreadPercent', 'sellSpreadPercent', 'buyFeePercent', 'sellTaxPercent', 'cooldownMinutes', 'maxInvestmentPerCoin', 'tradingEnabled', 'updatedAt']) &&
-        isValidId(data.id) &&
-        data.buySpreadPercent is number && data.buySpreadPercent >= 0 && data.buySpreadPercent <= 50 &&
-        data.sellSpreadPercent is number && data.sellSpreadPercent >= 0 && data.sellSpreadPercent <= 50 &&
-        data.buyFeePercent is number && data.buyFeePercent >= 0 && data.buyFeePercent <= 50 &&
-        data.sellTaxPercent is number && data.sellTaxPercent >= 0 && data.sellTaxPercent <= 50 &&
-        data.cooldownMinutes is number && data.cooldownMinutes >= 0 && data.cooldownMinutes <= 1440 &&
-        data.maxInvestmentPerCoin is number && data.maxInvestmentPerCoin >= 100 && data.maxInvestmentPerCoin <= 100000000 &&
-        data.tradingEnabled is bool &&
-        isNonEmptyStr(data.updatedAt, 64);
-    }
-
-    function isValidCryptoHolding(data) {
-      return data.keys().hasAll(['id', 'citizenId', 'assetId', 'quantity', 'avgBuyPrice', 'totalInvestedAmount', 'totalCostWithFees', 'lastBuyAt', 'cooldownUntil', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'citizenId', 'assetId', 'quantity', 'avgBuyPrice', 'totalInvestedAmount', 'totalCostWithFees', 'lastBuyAt', 'cooldownUntil', 'updatedAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.citizenId) &&
-        isValidId(data.assetId) &&
-        data.quantity is number && data.quantity >= 0 && data.quantity <= 100000000 &&
-        data.avgBuyPrice is number && data.avgBuyPrice >= 0 && data.avgBuyPrice <= 100000000 &&
-        data.totalInvestedAmount is number && data.totalInvestedAmount >= 0 && data.totalInvestedAmount <= 1000000000 &&
-        data.totalCostWithFees is number && data.totalCostWithFees >= 0 && data.totalCostWithFees <= 1000000000 &&
-        isBoundedStr(data.lastBuyAt, 64) &&
-        isBoundedStr(data.cooldownUntil, 64) &&
-        isNonEmptyStr(data.updatedAt, 64);
-    }
-
-    function isValidCryptoNewsItem(data) {
-      return data.keys().hasAll(['id', 'title', 'body', 'impact', 'targetAssetId', 'authorName', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'title', 'body', 'impact', 'targetAssetId', 'authorName', 'createdAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.title, 160) &&
-        isNonEmptyStr(data.body, 500) &&
-        data.impact in ['bullish', 'bearish', 'crash', 'neutral'] &&
-        isBoundedStr(data.targetAssetId, 64) &&
-        isNonEmptyStr(data.authorName, 120) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidCryptoTransaction(data) {
-      return data.keys().hasAll(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'assetId', 'assetSymbol', 'side', 'quantity', 'marketPrice', 'executedUnitPrice', 'grossAmount', 'feeOrTaxAmount', 'netBankAmount', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'assetId', 'assetSymbol', 'side', 'quantity', 'marketPrice', 'executedUnitPrice', 'grossAmount', 'feeOrTaxAmount', 'netBankAmount', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.citizenId) &&
-        isNonEmptyStr(data.citizenName, 120) &&
-        isNonEmptyStr(data.citizenNationalId, 24) &&
-        isValidId(data.assetId) &&
-        isNonEmptyStr(data.assetSymbol, 16) &&
-        data.side in ['buy', 'sell'] &&
-        data.quantity is number && data.quantity > 0 && data.quantity <= 100000000 &&
-        data.marketPrice is number && data.marketPrice > 0 && data.marketPrice <= 10000000 &&
-        data.executedUnitPrice is number && data.executedUnitPrice > 0 && data.executedUnitPrice <= 20000000 &&
-        data.grossAmount is number && data.grossAmount > 0 && data.grossAmount <= 1000000000 &&
-        data.feeOrTaxAmount is number && data.feeOrTaxAmount >= 0 && data.feeOrTaxAmount <= 1000000000 &&
-        data.netBankAmount is number && data.netBankAmount > 0 && data.netBankAmount <= 1000000000 &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidMarketListing(data) {
-      return data.keys().hasAll(['id', 'sellerId', 'sellerName', 'sellerNationalId', 'category', 'saleType', 'title', 'description', 'price', 'minBidIncrement', 'currentBid', 'bids', 'status', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'sellerId', 'sellerName', 'sellerNationalId', 'category', 'saleType', 'title', 'description', 'imageUrl', 'price', 'minBidIncrement', 'currentBid', 'highestBidderId', 'highestBidderName', 'highestBidderNationalId', 'bids', 'endsAt', 'status', 'buyerId', 'buyerName', 'buyerNationalId', 'createdAt', 'updatedAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.sellerId) &&
-        isNonEmptyStr(data.sellerName, 120) &&
-        isNonEmptyStr(data.sellerNationalId, 24) &&
-        data.category in ['vehicle', 'property', 'rare'] &&
-        data.saleType in ['fixed', 'auction'] &&
-        isNonEmptyStr(data.title, 160) &&
-        isBoundedStr(data.description, 600) &&
-        (!('imageUrl' in data) || isBoundedStr(data.imageUrl, 120000)) &&
-        data.price is number && data.price >= 1 && data.price <= 100000000 &&
-        data.minBidIncrement is number && data.minBidIncrement >= 0 && data.minBidIncrement <= 10000000 &&
-        data.currentBid is number && data.currentBid >= 0 && data.currentBid <= 100000000 &&
-        (!('highestBidderId' in data) || isBoundedStr(data.highestBidderId, 64)) &&
-        (!('highestBidderName' in data) || isBoundedStr(data.highestBidderName, 120)) &&
-        (!('highestBidderNationalId' in data) || isBoundedStr(data.highestBidderNationalId, 24)) &&
-        data.bids is list && data.bids.size() <= 100 &&
-        (!('endsAt' in data) || isBoundedStr(data.endsAt, 64)) &&
-        data.status in ['active', 'sold', 'ended', 'cancelled'] &&
-        (!('buyerId' in data) || isBoundedStr(data.buyerId, 64)) &&
-        (!('buyerName' in data) || isBoundedStr(data.buyerName, 120)) &&
-        (!('buyerNationalId' in data) || isBoundedStr(data.buyerNationalId, 24)) &&
-        isNonEmptyStr(data.createdAt, 64) &&
-        isNonEmptyStr(data.updatedAt, 64);
-    }
-
-    function isValidCityBill(data) {
-      return data.keys().hasAll(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'issuerName', 'issuerAgency', 'category', 'reason', 'amount', 'status', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'issuerCitizenId', 'issuerName', 'issuerAgency', 'category', 'reason', 'amount', 'status', 'paidAt', 'createdAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.citizenId) &&
-        isNonEmptyStr(data.citizenName, 120) &&
-        isNonEmptyStr(data.citizenNationalId, 24) &&
-        (!('issuerCitizenId' in data) || isBoundedStr(data.issuerCitizenId, 64)) &&
-        isNonEmptyStr(data.issuerName, 120) &&
-        data.issuerAgency in ['police', 'justice', 'health', 'admin', 'workshop', 'city'] &&
-        data.category in ['traffic', 'workshop', 'hospital', 'gov', 'other'] &&
-        isNonEmptyStr(data.reason, 400) &&
-        data.amount is number && data.amount >= 1 && data.amount <= 10000000 &&
-        data.status in ['unpaid', 'paid'] &&
-        (!('paidAt' in data) || isBoundedStr(data.paidAt, 64)) &&
-        isNonEmptyStr(data.createdAt, 64);
-    }
-
-    function isValidJobApplication(data) {
-      return data.keys().hasAll(['id', 'jobId', 'jobName', 'citizenId', 'citizenName', 'citizenNationalId', 'experience', 'status', 'sentViaWebhook', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'jobId', 'jobName', 'citizenId', 'citizenName', 'citizenNationalId', 'experience', 'discordTag', 'status', 'sentViaWebhook', 'adminNote', 'createdAt', 'reviewedAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.jobId) &&
-        isNonEmptyStr(data.jobName, 120) &&
-        isValidId(data.citizenId) &&
-        isNonEmptyStr(data.citizenName, 120) &&
-        isNonEmptyStr(data.citizenNationalId, 24) &&
-        isNonEmptyStr(data.experience, 800) &&
-        (!('discordTag' in data) || isBoundedStr(data.discordTag, 80)) &&
-        data.status in ['pending', 'reviewed', 'accepted', 'rejected'] &&
-        data.sentViaWebhook is bool &&
-        (!('adminNote' in data) || isBoundedStr(data.adminNote, 300)) &&
-        isNonEmptyStr(data.createdAt, 64) &&
-        (!('reviewedAt' in data) || isBoundedStr(data.reviewedAt, 64));
-    }
-
-    function isValidRideRequest(data) {
-      return data.keys().hasAll(['id', 'passengerId', 'passengerName', 'passengerNationalId', 'pickupLocation', 'destination', 'suggestedPrice', 'status', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'passengerId', 'passengerName', 'passengerNationalId', 'pickupLocation', 'destination', 'notes', 'suggestedPrice', 'status', 'driverId', 'driverName', 'driverNationalId', 'paidAmount', 'createdAt', 'updatedAt']) &&
-        isValidId(data.id) &&
-        isValidId(data.passengerId) &&
-        isNonEmptyStr(data.passengerName, 120) &&
-        isNonEmptyStr(data.passengerNationalId, 24) &&
-        isNonEmptyStr(data.pickupLocation, 160) &&
-        isNonEmptyStr(data.destination, 160) &&
-        (!('notes' in data) || isBoundedStr(data.notes, 400)) &&
-        data.suggestedPrice is number && data.suggestedPrice >= 0 && data.suggestedPrice <= 10000000 &&
-        data.status in ['pending', 'accepted', 'en_route', 'in_progress', 'completed', 'cancelled'] &&
-        (!('driverId' in data) || isBoundedStr(data.driverId, 64)) &&
-        (!('driverName' in data) || isBoundedStr(data.driverName, 120)) &&
-        (!('driverNationalId' in data) || isBoundedStr(data.driverNationalId, 24)) &&
-        (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 10000000)) &&
-        isNonEmptyStr(data.createdAt, 64) &&
-        isNonEmptyStr(data.updatedAt, 64);
-    }
-
-    function isValidCitizenNote(data) {
-      return data.keys().hasAll(['id', 'ownerId', 'ownerType', 'title', 'content', 'checklist', 'isPinned', 'colorTag', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'ownerId', 'ownerType', 'title', 'content', 'checklist', 'isPinned', 'colorTag', 'createdAt', 'updatedAt']) &&
-        isValidId(data.id) &&
-        isNonEmptyStr(data.ownerId, 64) &&
-        data.ownerType in ['citizen', 'admin'] &&
-        isBoundedStr(data.title, 160) &&
-        isBoundedStr(data.content, 5000) &&
-        data.checklist is list && data.checklist.size() <= 50 &&
-        data.isPinned is bool &&
-        data.colorTag in ['amber', 'sky', 'emerald', 'rose', 'violet', 'slate'] &&
-        isNonEmptyStr(data.createdAt, 64) &&
-        isNonEmptyStr(data.updatedAt, 64);
-    }
 
     match /test/{docId} {
       allow get: if docId == 'connection';
     }
 
     match /settings/{settingId} {
+      function isValidSystemSettings(data) {
+        return data.keys().hasAll(['cityName', 'commandPin', 'googleSheetsCsvUrl']) &&
+          data.keys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized', 'cityMapUrl', 'adminPhonePin', 'adminPhoneTheme', 'adminPhoneLanguage', 'adminSoundNotificationsEnabled']) &&
+          isNonEmptyStr(data.commandPin, 32) &&
+          (!('healthCommandPin' in data) || isNonEmptyStr(data.healthCommandPin, 32)) &&
+          isBoundedStr(data.googleSheetsCsvUrl, 1000) &&
+          (!('citizenCreateAgencies' in data) || (data.citizenCreateAgencies is list && data.citizenCreateAgencies.size() <= 5 && data.citizenCreateAgencies.hasOnly(['police', 'justice', 'health']))) &&
+          (!('jobsInitialized' in data) || data.jobsInitialized is bool) &&
+          (!('cityMapUrl' in data) || isBoundedStr(data.cityMapUrl, 450000)) &&
+          (!('adminPhoneTheme' in data) || data.adminPhoneTheme in ['dark', 'light']) &&
+          (!('adminPhoneLanguage' in data) || data.adminPhoneLanguage in ['ar', 'en']) &&
+          (!('adminSoundNotificationsEnabled' in data) || data.adminSoundNotificationsEnabled is bool);
+      }
       allow get: if settingId == 'main';
-      allow create: if settingId == 'main' && isValidSystemSettings(incoming());
-      allow update: if settingId == 'main' && isValidSystemSettings(incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized', 'cityMapUrl', 'adminPhonePin', 'adminPhoneTheme', 'adminPhoneLanguage', 'adminSoundNotificationsEnabled']);
+      allow create: if settingId == 'main' && isValidSystemSettings(request.resource.data);
+      allow update: if settingId == 'main' && isValidSystemSettings(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized', 'cityMapUrl', 'adminPhonePin', 'adminPhoneTheme', 'adminPhoneLanguage', 'adminSoundNotificationsEnabled']);
     }
 
     match /provinces/{provinceId} {
-      allow get: if isValidId(provinceId);
+      function isValidProvinceItem(data) {
+        return data.keys().hasAll(['id', 'name', 'order']) &&
+          data.keys().hasOnly(['id', 'name', 'order']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.name, 80) &&
+          data.order is number && data.order >= 0 && data.order <= 1000;
+      }
+      allow get, delete: if isValidId(provinceId);
       allow list: if request.time != null;
-      allow create: if isValidId(provinceId) && isValidProvinceItem(incoming()) && incoming().id == provinceId;
-      allow update: if isValidId(provinceId) && isValidProvinceItem(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order']);
-      allow delete: if isValidId(provinceId);
+      allow create: if isValidId(provinceId) && isValidProvinceItem(request.resource.data) && request.resource.data.id == provinceId;
+      allow update: if isValidId(provinceId) && isValidProvinceItem(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'order']);
     }
 
     match /policeRanks/{rankId} {
-      allow get: if isValidId(rankId);
+      function isValidPoliceRank(data) {
+        return data.keys().hasAll(['id', 'name', 'order']) &&
+          data.keys().hasOnly(['id', 'name', 'order']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.name, 120) &&
+          data.order is number && data.order >= 0 && data.order <= 1000;
+      }
+      allow get, delete: if isValidId(rankId);
       allow list: if request.time != null;
-      allow create: if isValidId(rankId) && isValidPoliceRank(incoming()) && incoming().id == rankId;
-      allow update: if isValidId(rankId) && isValidPoliceRank(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order']);
-      allow delete: if isValidId(rankId);
+      allow create: if isValidId(rankId) && isValidPoliceRank(request.resource.data) && request.resource.data.id == rankId;
+      allow update: if isValidId(rankId) && isValidPoliceRank(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'order']);
     }
 
     match /healthRanks/{rankId} {
-      allow get: if isValidId(rankId);
+      function isValidHealthRank(data) {
+        return data.keys().hasAll(['id', 'name', 'order']) &&
+          data.keys().hasOnly(['id', 'name', 'order']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.name, 120) &&
+          data.order is number && data.order >= 0 && data.order <= 1000;
+      }
+      allow get, delete: if isValidId(rankId);
       allow list: if request.time != null;
-      allow create: if isValidId(rankId) && isValidHealthRank(incoming()) && incoming().id == rankId;
-      allow update: if isValidId(rankId) && isValidHealthRank(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order']);
-      allow delete: if isValidId(rankId);
+      allow create: if isValidId(rankId) && isValidHealthRank(request.resource.data) && request.resource.data.id == rankId;
+      allow update: if isValidId(rankId) && isValidHealthRank(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'order']);
     }
 
     match /judgeRanks/{rankId} {
-      allow get: if isValidId(rankId);
+      function isValidJudgeRank(data) {
+        return data.keys().hasAll(['id', 'name', 'order', 'permissions']) &&
+          data.keys().hasOnly(['id', 'name', 'order', 'permissions']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.name, 120) &&
+          data.order is number && data.order >= 0 && data.order <= 1000 &&
+          data.permissions is map &&
+          data.permissions.keys().hasAll(['manageCitizens', 'manageVerdicts', 'manageWarrants', 'deleteRecords', 'viewFullRecords']) &&
+          data.permissions.keys().hasOnly(['manageCitizens', 'manageVerdicts', 'manageWarrants', 'deleteRecords', 'viewFullRecords']) &&
+          data.permissions.manageCitizens is bool &&
+          data.permissions.manageVerdicts is bool &&
+          data.permissions.manageWarrants is bool &&
+          data.permissions.deleteRecords is bool &&
+          data.permissions.viewFullRecords is bool;
+      }
+      allow get, delete: if isValidId(rankId);
       allow list: if request.time != null;
-      allow create: if isValidId(rankId) && isValidJudgeRank(incoming()) && incoming().id == rankId;
-      allow update: if isValidId(rankId) && isValidJudgeRank(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order', 'permissions']);
-      allow delete: if isValidId(rankId);
+      allow create: if isValidId(rankId) && isValidJudgeRank(request.resource.data) && request.resource.data.id == rankId;
+      allow update: if isValidId(rankId) && isValidJudgeRank(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'order', 'permissions']);
     }
 
     match /departments/{deptId} {
-      allow get: if isValidId(deptId);
+      function isValidDepartment(data) {
+        return data.keys().hasAll(['id', 'code', 'name']) &&
+          data.keys().hasOnly(['id', 'code', 'name', 'description']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.code, 24) &&
+          isNonEmptyStr(data.name, 120) &&
+          (!('description' in data) || isBoundedStr(data.description, 500));
+      }
+      allow get, delete: if isValidId(deptId);
       allow list: if request.time != null;
-      allow create: if isValidId(deptId) && isValidDepartment(incoming()) && incoming().id == deptId;
-      allow update: if isValidId(deptId) && isValidDepartment(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'description']);
-      allow delete: if isValidId(deptId);
+      allow create: if isValidId(deptId) && isValidDepartment(request.resource.data) && request.resource.data.id == deptId;
+      allow update: if isValidId(deptId) && isValidDepartment(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['code', 'name', 'description']);
     }
 
     match /healthDepartments/{deptId} {
-      allow get: if isValidId(deptId);
+      function isValidDepartment(data) {
+        return data.keys().hasAll(['id', 'code', 'name']) &&
+          data.keys().hasOnly(['id', 'code', 'name', 'description']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.code, 24) &&
+          isNonEmptyStr(data.name, 120) &&
+          (!('description' in data) || isBoundedStr(data.description, 500));
+      }
+      allow get, delete: if isValidId(deptId);
       allow list: if request.time != null;
-      allow create: if isValidId(deptId) && isValidDepartment(incoming()) && incoming().id == deptId;
-      allow update: if isValidId(deptId) && isValidDepartment(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'description']);
-      allow delete: if isValidId(deptId);
+      allow create: if isValidId(deptId) && isValidDepartment(request.resource.data) && request.resource.data.id == deptId;
+      allow update: if isValidId(deptId) && isValidDepartment(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['code', 'name', 'description']);
     }
 
     match /accounts/{accountId} {
-      allow get: if isValidId(accountId);
+      function isValidUserAccount(data) {
+        return data.keys().hasAll(['id', 'fullName', 'username', 'password', 'agency', 'rankId', 'active', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'fullName', 'username', 'password', 'agency', 'rankId', 'citizenId', 'active', 'canManageCitizens', 'createdAt']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.username, 80) &&
+          isNonEmptyStr(data.password, 120) &&
+          data.agency in ['police', 'justice', 'health', 'admin'] &&
+          isNonEmptyStr(data.rankId, 64) &&
+          data.active is bool &&
+          (!('canManageCitizens' in data) || data.canManageCitizens is bool) &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
+      allow get, delete: if isValidId(accountId);
       allow list: if request.time != null;
-      allow create: if isValidId(accountId) && isValidUserAccount(incoming()) && incoming().id == accountId;
-      allow update: if isValidId(accountId) && isValidUserAccount(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'username', 'password', 'agency', 'rankId', 'citizenId', 'active', 'canManageCitizens']);
-      allow delete: if isValidId(accountId) && existing().agency != 'admin';
+      allow create: if isValidId(accountId) && isValidUserAccount(request.resource.data) && request.resource.data.id == accountId;
+      allow update: if isValidId(accountId) && isValidUserAccount(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName', 'username', 'password', 'agency', 'rankId', 'citizenId', 'active', 'canManageCitizens']);
+      allow delete: if isValidId(accountId) && resource.data.agency != 'admin';
     }
 
     match /citizens/{citizenId} {
+      function isValidCitizen(data) {
+        return data.keys().hasAll(['id', 'firstName', 'secondName', 'age', 'province', 'nationalId', 'generalStatus', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'firstName', 'secondName', 'age', 'province', 'nationalId', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps', 'jobId', 'jobTitle', 'phonePin', 'phoneTheme', 'phoneLanguage', 'phoneSetupCompleted', 'soundNotificationsEnabled', 'createdAt']) &&
+          isValidId(data.id) &&
+          data.age is number && data.age >= 1 && data.age <= 150 &&
+          isNonEmptyStr(data.province, 80) &&
+          data.nationalId is string && data.nationalId.matches('^[0-9]{6}$') &&
+          data.generalStatus in ['سليم', 'مطلوب للشرطة', 'مطلوب للقضاء', 'محكوم'] &&
+          (!('password' in data) || isNonEmptyStr(data.password, 120)) &&
+          (!('balance' in data) || (data.balance is number && data.balance >= 0 && data.balance <= 10000000000)) &&
+          (!('mdtInstalled' in data) || data.mdtInstalled is bool) &&
+          (!('avatarUrl' in data) || isBoundedStr(data.avatarUrl, 65000)) &&
+          (!('wallpaperId' in data) || isBoundedStr(data.wallpaperId, 40)) &&
+          (!('installedApps' in data) || (data.installedApps is list && data.installedApps.size() <= 15 && data.installedApps.hasOnly(['taghreeda', 'tikbook', 'mdt', 'gang_tablet', 'investments', 'market', 'bills', 'jobs_center', 'rides', 'taxi_driver', 'notes']))) &&
+          (!('jobId' in data) || isBoundedStr(data.jobId, 64)) &&
+          (!('jobTitle' in data) || isBoundedStr(data.jobTitle, 120)) &&
+          (!('phonePin' in data) || isBoundedStr(data.phonePin, 10)) &&
+          (!('phoneTheme' in data) || data.phoneTheme in ['dark', 'light']) &&
+          (!('phoneLanguage' in data) || data.phoneLanguage in ['ar', 'en']) &&
+          (!('phoneSetupCompleted' in data) || data.phoneSetupCompleted is bool) &&
+          (!('soundNotificationsEnabled' in data) || data.soundNotificationsEnabled is bool) &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
       allow get: if isValidId(citizenId);
       allow list: if request.time != null;
-      allow create: if isValidId(citizenId) && isValidCitizen(incoming()) && incoming().id == citizenId;
-      allow update: if isValidId(citizenId) && isValidCitizen(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().nationalId == existing().nationalId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['firstName', 'secondName', 'age', 'province', 'jobId', 'jobTitle', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps', 'phonePin', 'phoneTheme', 'phoneLanguage', 'phoneSetupCompleted', 'soundNotificationsEnabled']);
+      allow create: if isValidId(citizenId) && isValidCitizen(request.resource.data) && request.resource.data.id == citizenId;
+      allow update: if isValidId(citizenId) && isValidCitizen(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.nationalId == resource.data.nationalId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['firstName', 'secondName', 'age', 'province', 'jobId', 'jobTitle', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps', 'phonePin', 'phoneTheme', 'phoneLanguage', 'phoneSetupCompleted', 'soundNotificationsEnabled']);
       allow delete: if isValidId(citizenId);
     }
 
     match /jobs/{jobId} {
+      function isValidJobDefinition(data) {
+        return data.keys().hasAll(['id', 'name', 'order', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'name', 'entityType', 'sector', 'entityIcon', 'cardColor', 'description', 'requirements', 'isOpen', 'discordChannelUrl', 'discordChannelId', 'discordGuildId', 'discordWebhookUrl', 'order', 'createdAt']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.name, 120) &&
+          (!('entityType' in data) || data.entityType in ['job', 'sector', 'gang', 'other']) &&
+          (!('entityIcon' in data) || data.entityIcon in ['briefcase', 'shield', 'heart', 'gavel', 'wrench', 'utensils', 'building', 'skull', 'tv', 'car', 'store', 'sparkles']) &&
+          (!('cardColor' in data) || data.cardColor in ['indigo', 'emerald', 'rose', 'amber', 'sky', 'purple', 'orange', 'slate']) &&
+          (!('isOpen' in data) || data.isOpen is bool) &&
+          data.order is number && data.order >= 0 && data.order <= 1000 &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
       allow get: if isValidId(jobId);
       allow list: if request.time != null;
-      allow create: if isValidId(jobId) && isValidJobDefinition(incoming()) && incoming().id == jobId;
-      allow update: if isValidId(jobId) && isValidJobDefinition(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'entityType', 'sector', 'entityIcon', 'cardColor', 'description', 'requirements', 'isOpen', 'discordChannelUrl', 'discordChannelId', 'discordGuildId', 'discordWebhookUrl', 'order']);
+      allow create: if isValidId(jobId) && isValidJobDefinition(request.resource.data) && request.resource.data.id == jobId;
+      allow update: if isValidId(jobId) && isValidJobDefinition(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'entityType', 'sector', 'entityIcon', 'cardColor', 'description', 'requirements', 'isOpen', 'discordChannelUrl', 'discordChannelId', 'discordGuildId', 'discordWebhookUrl', 'order']);
       allow delete: if isValidId(jobId);
     }
 
     match /assets/{assetId} {
+      function isValidCitizenAsset(data) {
+        return data.keys().hasAll(['id', 'citizenId', 'type', 'name', 'notes', 'addedBy', 'addedAt']) &&
+          data.keys().hasOnly(['id', 'citizenId', 'type', 'name', 'notes', 'addedBy', 'addedAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.citizenId) &&
+          data.type in ['سيارة / مركبة', 'بيت / عقار'] &&
+          isNonEmptyStr(data.name, 160) &&
+          isNonEmptyStr(data.addedAt, 64);
+      }
       allow get: if isValidId(assetId);
       allow list: if request.time != null;
-      allow create: if isValidId(assetId) && isValidCitizenAsset(incoming()) && incoming().id == assetId;
-      allow update: if isValidId(assetId) && isValidCitizenAsset(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().citizenId == existing().citizenId &&
-        incoming().addedBy == existing().addedBy &&
-        incoming().addedAt == existing().addedAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['type', 'name', 'notes']);
+      allow create: if isValidId(assetId) && isValidCitizenAsset(request.resource.data) && request.resource.data.id == assetId;
+      allow update: if isValidId(assetId) && isValidCitizenAsset(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.citizenId == resource.data.citizenId &&
+        request.resource.data.addedBy == resource.data.addedBy &&
+        request.resource.data.addedAt == resource.data.addedAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['type', 'name', 'notes']);
       allow delete: if isValidId(assetId);
     }
 
     match /policeRoster/{officerId} {
+      function isValidPoliceOfficer(data) {
+        return data.keys().hasAll(['id', 'citizenId', 'status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments', 'hiredAt']) &&
+          data.keys().hasOnly(['id', 'citizenId', 'status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments', 'hiredAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.citizenId) &&
+          data.status in ['Available', 'Busy', 'Off Duty', 'Exception'] &&
+          isValidId(data.rankId) &&
+          isBoundedStr(data.position, 120) &&
+          isValidId(data.departmentId) &&
+          isNonEmptyStr(data.unit, 32) &&
+          data.points is number && data.points >= -100000 && data.points <= 1000000 &&
+          data.specialties is list && data.specialties.size() <= 10 &&
+          data.specialties.hasOnly(['Airship', 'Motel Cycle', 'Speed Unit']) &&
+          data.warnings is map &&
+          data.warnings.keys().hasAll(['w1', 'w2', 'w3']) &&
+          data.warnings.keys().hasOnly(['w1', 'w2', 'w3']) &&
+          data.warnings.w1 is bool &&
+          data.warnings.w2 is bool &&
+          data.warnings.w3 is bool &&
+          isNonEmptyStr(data.hiredAt, 64);
+      }
       allow get: if isValidId(officerId);
       allow list: if request.time != null;
-      allow create: if isValidId(officerId) && isValidPoliceOfficer(incoming()) && incoming().id == officerId;
-      allow update: if isValidId(officerId) && isValidPoliceOfficer(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().citizenId == existing().citizenId &&
-        incoming().hiredAt == existing().hiredAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments']);
+      allow create: if isValidId(officerId) && isValidPoliceOfficer(request.resource.data) && request.resource.data.id == officerId;
+      allow update: if isValidId(officerId) && isValidPoliceOfficer(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.citizenId == resource.data.citizenId &&
+        request.resource.data.hiredAt == resource.data.hiredAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments']);
       allow delete: if isValidId(officerId);
     }
 
     match /healthRoster/{officerId} {
+      function isValidHealthOfficer(data) {
+        return data.keys().hasAll(['id', 'citizenId', 'status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments', 'hiredAt']) &&
+          data.keys().hasOnly(['id', 'citizenId', 'status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments', 'hiredAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.citizenId) &&
+          data.status in ['Available', 'Busy', 'Off Duty', 'Exception'] &&
+          isValidId(data.rankId) &&
+          isBoundedStr(data.position, 120) &&
+          isValidId(data.departmentId) &&
+          isNonEmptyStr(data.unit, 32) &&
+          data.points is number && data.points >= -100000 && data.points <= 1000000 &&
+          data.specialties is list && data.specialties.size() <= 10 &&
+          (data.specialties.size() == 0 || isNonEmptyStr(data.specialties[0], 60)) &&
+          data.warnings is map &&
+          data.warnings.keys().hasAll(['w1', 'w2', 'w3']) &&
+          data.warnings.keys().hasOnly(['w1', 'w2', 'w3']) &&
+          data.warnings.w1 is bool &&
+          data.warnings.w2 is bool &&
+          data.warnings.w3 is bool &&
+          isNonEmptyStr(data.hiredAt, 64);
+      }
       allow get: if isValidId(officerId);
       allow list: if request.time != null;
-      allow create: if isValidId(officerId) && isValidHealthOfficer(incoming()) && incoming().id == officerId;
-      allow update: if isValidId(officerId) && isValidHealthOfficer(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().citizenId == existing().citizenId &&
-        incoming().hiredAt == existing().hiredAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments']);
+      allow create: if isValidId(officerId) && isValidHealthOfficer(request.resource.data) && request.resource.data.id == officerId;
+      allow update: if isValidId(officerId) && isValidHealthOfficer(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.citizenId == resource.data.citizenId &&
+        request.resource.data.hiredAt == resource.data.hiredAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'rankId', 'position', 'departmentId', 'unit', 'points', 'specialties', 'warnings', 'comments']);
       allow delete: if isValidId(officerId);
     }
 
     match /records/{recordId} {
+      function isValidCriminalRecord(data) {
+        return data.keys().hasAll(['id', 'citizenId', 'charge', 'type', 'fineAmount', 'jailMonths', 'status', 'issuerName', 'issuerRank', 'issuerAgency', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'citizenId', 'charge', 'type', 'fineAmount', 'jailMonths', 'status', 'issuerName', 'issuerRank', 'issuerAgency', 'createdAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.citizenId) &&
+          isNonEmptyStr(data.charge, 500) &&
+          data.type in ['citation', 'verdict'] &&
+          data.fineAmount is number && data.fineAmount >= 0 && data.fineAmount <= 100000000 &&
+          data.jailMonths is number && data.jailMonths >= 0 && data.jailMonths <= 10000 &&
+          data.status in ['غير مدفوعة', 'مدفوعة', 'سارية', 'منتهية'] &&
+          data.issuerAgency in ['police', 'justice', 'health', 'admin'] &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
       allow get: if isValidId(recordId);
       allow list: if request.time != null;
-      allow create: if isValidId(recordId) && isValidCriminalRecord(incoming()) && incoming().id == recordId;
-      allow update: if isValidId(recordId) && isValidCriminalRecord(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().citizenId == existing().citizenId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow create: if isValidId(recordId) && isValidCriminalRecord(request.resource.data) && request.resource.data.id == recordId;
+      allow update: if isValidId(recordId) && isValidCriminalRecord(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.citizenId == resource.data.citizenId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
       allow delete: if isValidId(recordId);
     }
 
     match /warrants/{warrantId} {
+      function isValidWarrant(data) {
+        return data.keys().hasAll(['id', 'citizenId', 'reason', 'severity', 'requestingAgency', 'status', 'issuerName', 'issuerRank', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'citizenId', 'reason', 'severity', 'requestingAgency', 'status', 'issuerName', 'issuerRank', 'createdAt', 'resolvedAt', 'resolvedBy']) &&
+          isValidId(data.id) &&
+          isValidId(data.citizenId) &&
+          isNonEmptyStr(data.reason, 600) &&
+          data.severity in ['منخفض', 'متوسط', 'عالي', 'خطير جداً'] &&
+          data.requestingAgency in ['مطلوب للشرطة', 'مطلوب للقضاء'] &&
+          data.status in ['نشط', 'تم القبض', 'ملغى'] &&
+          (!('resolvedBy' in data) || isBoundedStr(data.resolvedBy, 120));
+      }
       allow get: if isValidId(warrantId);
       allow list: if request.time != null;
-      allow create: if isValidId(warrantId) && isValidWarrant(incoming()) && incoming().id == warrantId;
-      allow update: if isValidId(warrantId) && isValidWarrant(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().citizenId == existing().citizenId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedAt', 'resolvedBy']);
+      allow create: if isValidId(warrantId) && isValidWarrant(request.resource.data) && request.resource.data.id == warrantId;
+      allow update: if isValidId(warrantId) && isValidWarrant(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.citizenId == resource.data.citizenId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolvedAt', 'resolvedBy']);
       allow delete: if isValidId(warrantId);
     }
 
     match /logs/{logId} {
       allow get: if isValidId(logId);
       allow list: if request.time != null && request.query.limit <= 250;
-      allow create: if isValidId(logId) && isValidOperationLog(incoming()) && incoming().id == logId;
+      allow create: if isValidId(logId) && (request.resource.data.keys().hasAll(['id', 'action', 'details', 'actorName', 'actorAgency', 'timestamp']) &&
+          request.resource.data.keys().hasOnly(['id', 'action', 'details', 'actorName', 'actorAgency', 'timestamp']) &&
+          isValidId(request.resource.data.id) &&
+          isNonEmptyStr(request.resource.data.action, 160) &&
+          isBoundedStr(request.resource.data.details, 600) &&
+          request.resource.data.actorAgency in ['police', 'justice', 'health', 'admin'] &&
+          isNonEmptyStr(request.resource.data.timestamp, 64)) && request.resource.data.id == logId;
       allow delete: if isValidId(logId);
     }
 
     match /bankTransactions/{txId} {
       allow get: if isValidId(txId);
       allow list: if request.time != null;
-      allow create: if isValidId(txId) && isValidBankTransaction(incoming()) && incoming().id == txId;
+      allow create: if isValidId(txId) && (request.resource.data.keys().hasAll(['id', 'fromCitizenId', 'fromName', 'fromNationalId', 'toCitizenId', 'toName', 'toNationalId', 'amount', 'reason', 'type', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'fromCitizenId', 'fromName', 'fromNationalId', 'toCitizenId', 'toName', 'toNationalId', 'amount', 'reason', 'type', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isNonEmptyStr(request.resource.data.fromCitizenId, 64) &&
+          isNonEmptyStr(request.resource.data.toCitizenId, 64) &&
+          request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount <= 1000000000 &&
+          isBoundedStr(request.resource.data.reason, 300) &&
+          request.resource.data.type in ['transfer', 'admin_deposit', 'admin_deduct', 'salary'] &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == txId;
       allow delete: if isValidId(txId);
     }
 
     match /messages/{msgId} {
+      function isValidChatMessage(data) {
+        return data.keys().hasAll(['id', 'conversationId', 'senderId', 'senderName', 'senderNationalId', 'receiverId', 'receiverName', 'receiverNationalId', 'text', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'conversationId', 'senderId', 'senderName', 'senderNationalId', 'receiverId', 'receiverName', 'receiverNationalId', 'text', 'replyToId', 'replyToSenderName', 'replyToText', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy', 'readAt', 'readBy', 'createdAt']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.conversationId, 140) &&
+          isNonEmptyStr(data.senderId, 64) &&
+          isNonEmptyStr(data.receiverId, 64) &&
+          isNonEmptyStr(data.text, 1000) &&
+          (!('isEdited' in data) || data.isEdited is bool) &&
+          (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 50)) &&
+          (!('isDeleted' in data) || data.isDeleted is bool) &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
       allow get: if isValidId(msgId);
       allow list: if request.time != null;
-      allow create: if isValidId(msgId) && isValidChatMessage(incoming()) && incoming().id == msgId;
-      allow update: if isValidId(msgId) && isValidChatMessage(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().conversationId == existing().conversationId &&
-        incoming().senderId == existing().senderId &&
-        incoming().receiverId == existing().receiverId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['text', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy', 'readAt', 'readBy']);
+      allow create: if isValidId(msgId) && isValidChatMessage(request.resource.data) && request.resource.data.id == msgId;
+      allow update: if isValidId(msgId) && isValidChatMessage(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.conversationId == resource.data.conversationId &&
+        request.resource.data.senderId == resource.data.senderId &&
+        request.resource.data.receiverId == resource.data.receiverId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy', 'readAt', 'readBy']);
       allow delete: if isValidId(msgId);
     }
 
     match /emergencyReports/{reportId} {
+      function isValidEmergencyReport(data) {
+        return data.keys().hasAll(['id', 'agency', 'title', 'details', 'location', 'reporterCitizenId', 'reporterName', 'reporterNationalId', 'status', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'agency', 'title', 'details', 'location', 'reporterCitizenId', 'reporterName', 'reporterNationalId', 'status', 'acceptedBy', 'acceptedAt', 'closedBy', 'closedAt', 'createdAt']) &&
+          isValidId(data.id) &&
+          data.agency in ['police', 'health'] &&
+          isNonEmptyStr(data.title, 160) &&
+          isNonEmptyStr(data.details, 1000) &&
+          isNonEmptyStr(data.location, 200) &&
+          isNonEmptyStr(data.reporterCitizenId, 64) &&
+          data.status in ['قيد الانتظار', 'تم الاستلام', 'مغلق'] &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
       allow get: if isValidId(reportId);
       allow list: if request.time != null;
-      allow create: if isValidId(reportId) && isValidEmergencyReport(incoming()) && incoming().id == reportId;
-      allow update: if isValidId(reportId) && isValidEmergencyReport(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().agency == existing().agency &&
-        incoming().reporterCitizenId == existing().reporterCitizenId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedAt', 'closedBy', 'closedAt']);
+      allow create: if isValidId(reportId) && isValidEmergencyReport(request.resource.data) && request.resource.data.id == reportId;
+      allow update: if isValidId(reportId) && isValidEmergencyReport(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.agency == resource.data.agency &&
+        request.resource.data.reporterCitizenId == resource.data.reporterCitizenId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedAt', 'closedBy', 'closedAt']);
       allow delete: if isValidId(reportId);
     }
 
     match /healthReports/{reportId} {
-      allow get: if isValidId(reportId);
+      allow get, delete: if isValidId(reportId);
       allow list: if request.time != null;
-      allow create: if isValidId(reportId) && isValidHealthReport(incoming()) && incoming().id == reportId;
-      allow delete: if isValidId(reportId);
+      allow create: if isValidId(reportId) &&
+        request.resource.data.keys().hasAll(['id', 'citizenId', 'citizenNationalId', 'reportType', 'diagnosis', 'treatment', 'doctorName', 'doctorRank', 'createdAt']) &&
+        request.resource.data.keys().hasOnly(['id', 'citizenId', 'citizenNationalId', 'reportType', 'diagnosis', 'treatment', 'doctorName', 'doctorRank', 'notes', 'createdAt']) &&
+        isValidId(request.resource.data.id) &&
+        isValidId(request.resource.data.citizenId) &&
+        request.resource.data.citizenNationalId is string && request.resource.data.citizenNationalId.matches('^[0-9]{6}$') &&
+        isNonEmptyStr(request.resource.data.reportType, 160) &&
+        isNonEmptyStr(request.resource.data.diagnosis, 800) &&
+        isNonEmptyStr(request.resource.data.treatment, 800) &&
+        request.resource.data.id == reportId;
     }
 
     match /taghreedaProfiles/{profileId} {
-      allow get: if isValidId(profileId);
+      function isValidSocialProfile(data) {
+        return data.keys().hasAll(['id', 'ownerId', 'ownerType', 'nationalId', 'displayName', 'username', 'bio', 'avatarUrl', 'verified', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'ownerId', 'ownerType', 'nationalId', 'displayName', 'username', 'bio', 'avatarUrl', 'verified', 'createdAt']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.ownerId, 64) &&
+          data.ownerType in ['citizen', 'admin'] &&
+          isNonEmptyStr(data.nationalId, 24) &&
+          data.username is string && data.username.size() >= 2 && data.username.size() <= 32 &&
+          isBoundedStr(data.bio, 300) &&
+          isBoundedStr(data.avatarUrl, 65000) &&
+          data.verified is bool &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
+      allow get, delete: if isValidId(profileId);
       allow list: if request.time != null;
-      allow create: if isValidId(profileId) && isValidSocialProfile(incoming()) && incoming().id == profileId;
-      allow update: if isValidId(profileId) && isValidSocialProfile(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().ownerId == existing().ownerId &&
-        incoming().ownerType == existing().ownerType &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'bio', 'avatarUrl', 'verified']);
-      allow delete: if isValidId(profileId);
+      allow create: if isValidId(profileId) && isValidSocialProfile(request.resource.data) && request.resource.data.id == profileId;
+      allow update: if isValidId(profileId) && isValidSocialProfile(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.ownerType == resource.data.ownerType &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'username', 'bio', 'avatarUrl', 'verified']);
     }
 
     match /tweets/{tweetId} {
       allow get: if isValidId(tweetId);
       allow list: if request.time != null;
-      allow create: if isValidId(tweetId) && isValidTweet(incoming()) && incoming().id == tweetId;
+      allow create: if isValidId(tweetId) && (request.resource.data.keys().hasAll(['id', 'authorId', 'content', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'authorId', 'content', 'imageUrl', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isValidId(request.resource.data.authorId) &&
+          isNonEmptyStr(request.resource.data.content, 500) &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == tweetId;
       allow delete: if isValidId(tweetId);
     }
 
     match /tweetLikes/{likeId} {
       allow get: if isValidId(likeId);
       allow list: if request.time != null;
-      allow create: if isValidId(likeId) && isValidSocialLike(incoming()) && incoming().id == likeId;
+      allow create: if isValidId(likeId) && (request.resource.data.keys().hasAll(['id', 'targetId', 'userId', 'createdAt']) &&
+        request.resource.data.keys().hasOnly(['id', 'targetId', 'userId', 'createdAt']) &&
+        isValidId(request.resource.data.id) &&
+        isValidId(request.resource.data.targetId) &&
+        isValidId(request.resource.data.userId) &&
+        isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == likeId;
       allow delete: if isValidId(likeId);
     }
 
     match /taghreedaFollows/{followId} {
       allow get: if isValidId(followId);
       allow list: if request.time != null;
-      allow create: if isValidId(followId) && isValidSocialFollow(incoming()) && incoming().id == followId;
+      allow create: if isValidId(followId) && (request.resource.data.keys().hasAll(['id', 'followerId', 'targetId', 'createdAt']) &&
+        request.resource.data.keys().hasOnly(['id', 'followerId', 'targetId', 'createdAt']) &&
+        isValidId(request.resource.data.id) &&
+        isValidId(request.resource.data.followerId) &&
+        isValidId(request.resource.data.targetId) &&
+        isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == followId;
       allow delete: if isValidId(followId);
     }
 
     match /tikbookProfiles/{profileId} {
+      function isValidSocialProfile(data) {
+        return data.keys().hasAll(['id', 'ownerId', 'ownerType', 'nationalId', 'displayName', 'username', 'bio', 'avatarUrl', 'verified', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'ownerId', 'ownerType', 'nationalId', 'displayName', 'username', 'bio', 'avatarUrl', 'verified', 'createdAt']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.ownerId, 64) &&
+          data.ownerType in ['citizen', 'admin'] &&
+          isNonEmptyStr(data.nationalId, 24) &&
+          data.username is string && data.username.size() >= 2 && data.username.size() <= 32 &&
+          isBoundedStr(data.bio, 300) &&
+          isBoundedStr(data.avatarUrl, 65000) &&
+          data.verified is bool &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
       allow get: if isValidId(profileId);
       allow list: if request.time != null;
-      allow create: if isValidId(profileId) && isValidSocialProfile(incoming()) && incoming().id == profileId;
-      allow update: if isValidId(profileId) && isValidSocialProfile(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().ownerId == existing().ownerId &&
-        incoming().ownerType == existing().ownerType &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'bio', 'avatarUrl', 'verified']);
+      allow create: if isValidId(profileId) && isValidSocialProfile(request.resource.data) && request.resource.data.id == profileId;
+      allow update: if isValidId(profileId) && isValidSocialProfile(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.ownerType == resource.data.ownerType &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'username', 'bio', 'avatarUrl', 'verified']);
       allow delete: if isValidId(profileId);
     }
 
     match /tikbookVideos/{videoId} {
       allow get: if isValidId(videoId);
       allow list: if request.time != null;
-      allow create: if isValidId(videoId) && isValidTikbookVideo(incoming()) && incoming().id == videoId;
+      allow create: if isValidId(videoId) && (request.resource.data.keys().hasAll(['id', 'authorId', 'caption', 'videoUrl', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'authorId', 'caption', 'videoUrl', 'audioLabel', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isValidId(request.resource.data.authorId) &&
+          isNonEmptyStr(request.resource.data.caption, 400) &&
+          isNonEmptyStr(request.resource.data.videoUrl, 940000) &&
+          (!('audioLabel' in request.resource.data) || isBoundedStr(request.resource.data.audioLabel, 120)) &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == videoId;
       allow delete: if isValidId(videoId);
     }
 
     match /tikbookVideoChunks/{chunkId} {
       allow get: if isValidId(chunkId);
       allow list: if request.time != null && request.query.limit <= 30;
-      allow create: if isValidId(chunkId) && isValidTikbookVideoChunk(incoming()) && incoming().id == chunkId;
+      allow create: if isValidId(chunkId) && (request.resource.data.keys().hasAll(['id', 'videoId', 'chunkIndex', 'data', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'videoId', 'chunkIndex', 'data', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isValidId(request.resource.data.videoId) &&
+          request.resource.data.chunkIndex is number && request.resource.data.chunkIndex >= 0 && request.resource.data.chunkIndex <= 30 &&
+          isNonEmptyStr(request.resource.data.data, 700000) &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == chunkId;
       allow delete: if isValidId(chunkId);
     }
 
     match /tikbookLikes/{likeId} {
       allow get: if isValidId(likeId);
       allow list: if request.time != null;
-      allow create: if isValidId(likeId) && isValidSocialLike(incoming()) && incoming().id == likeId;
+      allow create: if isValidId(likeId) && (request.resource.data.keys().hasAll(['id', 'targetId', 'userId', 'createdAt']) &&
+        request.resource.data.keys().hasOnly(['id', 'targetId', 'userId', 'createdAt']) &&
+        isValidId(request.resource.data.id) &&
+        isValidId(request.resource.data.targetId) &&
+        isValidId(request.resource.data.userId) &&
+        isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == likeId;
       allow delete: if isValidId(likeId);
     }
 
     match /tikbookFollows/{followId} {
       allow get: if isValidId(followId);
       allow list: if request.time != null;
-      allow create: if isValidId(followId) && isValidSocialFollow(incoming()) && incoming().id == followId;
+      allow create: if isValidId(followId) && (request.resource.data.keys().hasAll(['id', 'followerId', 'targetId', 'createdAt']) &&
+        request.resource.data.keys().hasOnly(['id', 'followerId', 'targetId', 'createdAt']) &&
+        isValidId(request.resource.data.id) &&
+        isValidId(request.resource.data.followerId) &&
+        isValidId(request.resource.data.targetId) &&
+        isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == followId;
       allow delete: if isValidId(followId);
     }
 
     match /tweetComments/{commentId} {
       allow get: if isValidId(commentId);
       allow list: if request.time != null;
-      allow create: if isValidId(commentId) && isValidSocialComment(incoming()) && incoming().id == commentId;
+      allow create: if isValidId(commentId) && (request.resource.data.keys().hasAll(['id', 'targetId', 'authorProfileId', 'content', 'createdAt']) &&
+        request.resource.data.keys().hasOnly(['id', 'targetId', 'authorProfileId', 'content', 'createdAt']) &&
+        isValidId(request.resource.data.id) &&
+        isValidId(request.resource.data.targetId) &&
+        isValidId(request.resource.data.authorProfileId) &&
+        isNonEmptyStr(request.resource.data.content, 400) &&
+        isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == commentId;
       allow delete: if isValidId(commentId);
     }
 
     match /tikbookComments/{commentId} {
       allow get: if isValidId(commentId);
       allow list: if request.time != null;
-      allow create: if isValidId(commentId) && isValidSocialComment(incoming()) && incoming().id == commentId;
+      allow create: if isValidId(commentId) && (request.resource.data.keys().hasAll(['id', 'targetId', 'authorProfileId', 'content', 'createdAt']) &&
+        request.resource.data.keys().hasOnly(['id', 'targetId', 'authorProfileId', 'content', 'createdAt']) &&
+        isValidId(request.resource.data.id) &&
+        isValidId(request.resource.data.targetId) &&
+        isValidId(request.resource.data.authorProfileId) &&
+        isNonEmptyStr(request.resource.data.content, 400) &&
+        isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == commentId;
       allow delete: if isValidId(commentId);
     }
 
     match /tikbookCommentLikes/{likeId} {
       allow get: if isValidId(likeId);
       allow list: if request.time != null;
-      allow create: if isValidId(likeId) && isValidSocialLike(incoming()) && incoming().id == likeId;
+      allow create: if isValidId(likeId) && (request.resource.data.keys().hasAll(['id', 'targetId', 'userId', 'createdAt']) &&
+        request.resource.data.keys().hasOnly(['id', 'targetId', 'userId', 'createdAt']) &&
+        isValidId(request.resource.data.id) &&
+        isValidId(request.resource.data.targetId) &&
+        isValidId(request.resource.data.userId) &&
+        isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == likeId;
       allow delete: if isValidId(likeId);
     }
 
     match /gangs/{gangId} {
+      function isValidGang(data) {
+        return data.keys().hasAll(['id', 'name', 'color', 'logoUrl', 'secretCode', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'name', 'color', 'logoUrl', 'secretCode', 'createdAt']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.name, 120) &&
+          data.color is string && data.color.matches('^#[0-9a-fA-F]{6}$') &&
+          isBoundedStr(data.logoUrl, 65000) &&
+          isNonEmptyStr(data.secretCode, 64) &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
       allow get: if isValidId(gangId);
       allow list: if request.time != null;
-      allow create: if isValidId(gangId) && isValidGang(incoming()) && incoming().id == gangId;
-      allow update: if isValidId(gangId) && isValidGang(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'logoUrl', 'secretCode']);
+      allow create: if isValidId(gangId) && isValidGang(request.resource.data) && request.resource.data.id == gangId;
+      allow update: if isValidId(gangId) && isValidGang(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'color', 'logoUrl', 'secretCode']);
       allow delete: if isValidId(gangId);
     }
 
     match /gangRanks/{rankId} {
+      function isValidGangRank(data) {
+        return data.keys().hasAll(['id', 'gangId', 'name', 'order', 'permissions', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'gangId', 'name', 'order', 'permissions', 'createdAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.gangId) &&
+          isNonEmptyStr(data.name, 80) &&
+          data.order is number && data.order >= 0 && data.order <= 1000 &&
+          data.permissions is map &&
+          data.permissions.keys().hasAll(['manageMembersAndRanks', 'publishAnnouncements', 'sendEmergencyAlerts', 'postDarkWeb', 'viewFinance']) &&
+          data.permissions.keys().hasOnly(['manageMembersAndRanks', 'publishAnnouncements', 'sendEmergencyAlerts', 'postDarkWeb', 'viewFinance']) &&
+          data.permissions.manageMembersAndRanks is bool &&
+          data.permissions.publishAnnouncements is bool &&
+          data.permissions.sendEmergencyAlerts is bool &&
+          data.permissions.postDarkWeb is bool &&
+          data.permissions.viewFinance is bool &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
       allow get: if isValidId(rankId);
       allow list: if request.time != null;
-      allow create: if isValidId(rankId) && isValidGangRank(incoming()) && incoming().id == rankId;
-      allow update: if isValidId(rankId) && isValidGangRank(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().gangId == existing().gangId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order', 'permissions']);
+      allow create: if isValidId(rankId) && isValidGangRank(request.resource.data) && request.resource.data.id == rankId;
+      allow update: if isValidId(rankId) && isValidGangRank(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.gangId == resource.data.gangId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'order', 'permissions']);
       allow delete: if isValidId(rankId);
     }
 
     match /gangMembers/{memberId} {
+      function isValidGangMember(data) {
+        return data.keys().hasAll(['id', 'gangId', 'citizenId', 'nationalId', 'rankId', 'joinedAt']) &&
+          data.keys().hasOnly(['id', 'gangId', 'citizenId', 'nationalId', 'rankId', 'joinedAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.gangId) &&
+          isValidId(data.citizenId) &&
+          data.nationalId is string && data.nationalId.matches('^[0-9]{6}$') &&
+          isValidId(data.rankId) &&
+          isNonEmptyStr(data.joinedAt, 64);
+      }
       allow get: if isValidId(memberId);
       allow list: if request.time != null;
-      allow create: if isValidId(memberId) && isValidGangMember(incoming()) && incoming().id == memberId;
-      allow update: if isValidId(memberId) && isValidGangMember(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().gangId == existing().gangId &&
-        incoming().citizenId == existing().citizenId &&
-        incoming().nationalId == existing().nationalId &&
-        incoming().joinedAt == existing().joinedAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['rankId']);
+      allow create: if isValidId(memberId) && isValidGangMember(request.resource.data) && request.resource.data.id == memberId;
+      allow update: if isValidId(memberId) && isValidGangMember(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.gangId == resource.data.gangId &&
+        request.resource.data.citizenId == resource.data.citizenId &&
+        request.resource.data.nationalId == resource.data.nationalId &&
+        request.resource.data.joinedAt == resource.data.joinedAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rankId']);
       allow delete: if isValidId(memberId);
     }
 
     match /gangMessages/{msgId} {
       allow get: if isValidId(msgId);
       allow list: if request.time != null;
-      allow create: if isValidId(msgId) && isValidGangMessage(incoming()) && incoming().id == msgId;
+      allow create: if isValidId(msgId) && (request.resource.data.keys().hasAll(['id', 'gangId', 'senderCitizenId', 'senderName', 'senderNationalId', 'rankName', 'text', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'gangId', 'senderCitizenId', 'senderName', 'senderNationalId', 'senderAvatarUrl', 'rankName', 'text', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isValidId(request.resource.data.gangId) &&
+          isNonEmptyStr(request.resource.data.senderCitizenId, 64) &&
+          isNonEmptyStr(request.resource.data.text, 1000) &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == msgId;
       allow delete: if isValidId(msgId);
     }
 
     match /gangAnnouncements/{annId} {
       allow get: if isValidId(annId);
       allow list: if request.time != null;
-      allow create: if isValidId(annId) && isValidGangAnnouncement(incoming()) && incoming().id == annId;
+      allow create: if isValidId(annId) && (request.resource.data.keys().hasAll(['id', 'gangId', 'authorCitizenId', 'authorName', 'rankName', 'title', 'content', 'isUrgent', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'gangId', 'authorCitizenId', 'authorName', 'rankName', 'title', 'content', 'isUrgent', 'priority', 'isSupervisorBroadcast', 'authorNationalId', 'broadcastBatchId', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isValidId(request.resource.data.gangId) &&
+          isNonEmptyStr(request.resource.data.authorCitizenId, 64) &&
+          isNonEmptyStr(request.resource.data.title, 160) &&
+          isNonEmptyStr(request.resource.data.content, 1200) &&
+          request.resource.data.isUrgent is bool &&
+          (!('priority' in request.resource.data) || request.resource.data.priority in ['normal', 'important', 'urgent']) &&
+          (!('isSupervisorBroadcast' in request.resource.data) || request.resource.data.isSupervisorBroadcast is bool) &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == annId;
       allow delete: if isValidId(annId);
     }
 
     match /gangSupervisors/{supervisorId} {
+      function isValidGangSupervisor(data) {
+        return data.keys().hasAll(['id', 'citizenId', 'nationalId', 'citizenName', 'assignedGangIds', 'active', 'assignedBy', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'citizenId', 'nationalId', 'citizenName', 'assignedGangIds', 'active', 'notes', 'assignedBy', 'createdAt', 'updatedAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.citizenId) &&
+          data.nationalId is string && data.nationalId.matches('^[0-9]{6}$') &&
+          data.assignedGangIds is list && data.assignedGangIds.size() <= 100 &&
+          data.active is bool &&
+          isNonEmptyStr(data.updatedAt, 64);
+      }
       allow get: if isValidId(supervisorId);
       allow list: if request.time != null;
-      allow create: if isValidId(supervisorId) && isValidGangSupervisor(incoming()) && incoming().id == supervisorId;
-      allow update: if isValidId(supervisorId) && isValidGangSupervisor(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().citizenId == existing().citizenId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['nationalId', 'citizenName', 'assignedGangIds', 'active', 'notes', 'assignedBy', 'updatedAt']);
+      allow create: if isValidId(supervisorId) && isValidGangSupervisor(request.resource.data) && request.resource.data.id == supervisorId;
+      allow update: if isValidId(supervisorId) && isValidGangSupervisor(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.citizenId == resource.data.citizenId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nationalId', 'citizenName', 'assignedGangIds', 'active', 'notes', 'assignedBy', 'updatedAt']);
       allow delete: if isValidId(supervisorId);
     }
 
     match /gangBroadcastLogs/{logId} {
-      allow get: if isValidId(logId);
+      allow get, delete: if isValidId(logId);
       allow list: if request.time != null;
-      allow create: if isValidId(logId) && isValidGangBroadcastLog(incoming()) && incoming().id == logId;
-      allow delete: if isValidId(logId);
+      allow create: if isValidId(logId) &&
+        request.resource.data.keys().hasAll(['id', 'supervisorId', 'supervisorCitizenId', 'supervisorNationalId', 'supervisorName', 'content', 'priority', 'targetMode', 'targetGangIds', 'targetGangNames', 'createdAt']) &&
+        request.resource.data.keys().hasOnly(['id', 'supervisorId', 'supervisorCitizenId', 'supervisorNationalId', 'supervisorName', 'title', 'content', 'priority', 'targetMode', 'targetGangIds', 'targetGangNames', 'createdAt']) &&
+        isValidId(request.resource.data.id) &&
+        isValidId(request.resource.data.supervisorId) &&
+        isValidId(request.resource.data.supervisorCitizenId) &&
+        request.resource.data.supervisorNationalId is string && request.resource.data.supervisorNationalId.matches('^[0-9]{6}$') &&
+        isNonEmptyStr(request.resource.data.content, 1200) &&
+        request.resource.data.priority in ['normal', 'important', 'urgent'] &&
+        request.resource.data.targetMode in ['all_assigned', 'selected'] &&
+        request.resource.data.targetGangIds is list && request.resource.data.targetGangIds.size() >= 1 && request.resource.data.targetGangIds.size() <= 100 &&
+        request.resource.data.targetGangNames is list && request.resource.data.targetGangNames.size() >= 1 && request.resource.data.targetGangNames.size() <= 100 &&
+        request.resource.data.id == logId;
     }
 
     match /turfZones/{zoneId} {
-      allow get: if isValidId(zoneId);
+      function isValidTurfZone(data) {
+        return data.keys().hasAll(['id', 'gangId', 'name', 'notes', 'shapeType', 'points', 'createdBy', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'gangId', 'name', 'notes', 'shapeType', 'points', 'radius', 'createdBy', 'createdAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.gangId) &&
+          isNonEmptyStr(data.name, 120) &&
+          data.shapeType in ['circle', 'rect', 'polygon'] &&
+          data.points is list && data.points.size() >= 1 && data.points.size() <= 60 &&
+          (!('radius' in data) || (data.radius is number && data.radius >= 0.2 && data.radius <= 100)) &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
+      allow get, delete: if isValidId(zoneId);
       allow list: if request.time != null;
-      allow create: if isValidId(zoneId) && isValidTurfZone(incoming()) && incoming().id == zoneId;
-      allow update: if isValidId(zoneId) && isValidTurfZone(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().createdBy == existing().createdBy &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['gangId', 'name', 'notes', 'shapeType', 'points', 'radius']);
-      allow delete: if isValidId(zoneId);
+      allow create: if isValidId(zoneId) && isValidTurfZone(request.resource.data) && request.resource.data.id == zoneId;
+      allow update: if isValidId(zoneId) && isValidTurfZone(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.createdBy == resource.data.createdBy &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['gangId', 'name', 'notes', 'shapeType', 'points', 'radius']);
     }
 
     match /darkWebPosts/{postId} {
       allow get: if isValidId(postId);
       allow list: if request.time != null;
-      allow create: if isValidId(postId) && isValidDarkWebPost(incoming()) && incoming().id == postId;
+      allow create: if isValidId(postId) && (request.resource.data.keys().hasAll(['id', 'gangId', 'authorCitizenId', 'authorGangName', 'authorGangColor', 'identityMode', 'category', 'content', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'gangId', 'authorCitizenId', 'authorGangName', 'authorGangColor', 'authorGangLogoUrl', 'identityMode', 'category', 'content', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isValidId(request.resource.data.gangId) &&
+          isNonEmptyStr(request.resource.data.authorCitizenId, 64) &&
+          request.resource.data.identityMode in ['gang', 'anonymous'] &&
+          request.resource.data.category in ['تهديد', 'صفقة', 'رسالة'] &&
+          isNonEmptyStr(request.resource.data.content, 1000) &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == postId;
       allow delete: if isValidId(postId);
     }
 
     match /darkWebComments/{commentId} {
       allow get: if isValidId(commentId);
       allow list: if request.time != null;
-      allow create: if isValidId(commentId) && isValidDarkWebComment(incoming()) && incoming().id == commentId;
+      allow create: if isValidId(commentId) && (request.resource.data.keys().hasAll(['id', 'postId', 'gangId', 'authorCitizenId', 'authorGangName', 'authorGangColor', 'identityMode', 'content', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'postId', 'gangId', 'authorCitizenId', 'authorGangName', 'authorGangColor', 'identityMode', 'content', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isValidId(request.resource.data.postId) &&
+          isValidId(request.resource.data.gangId) &&
+          isNonEmptyStr(request.resource.data.authorCitizenId, 64) &&
+          request.resource.data.identityMode in ['gang', 'anonymous'] &&
+          isNonEmptyStr(request.resource.data.content, 600) &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == commentId;
       allow delete: if isValidId(commentId);
     }
 
     match /darkWebReactions/{reactionId} {
       allow get: if isValidId(reactionId);
       allow list: if request.time != null;
-      allow create: if isValidId(reactionId) && isValidDarkWebReaction(incoming()) && incoming().id == reactionId;
+      allow create: if isValidId(reactionId) && (request.resource.data.keys().hasAll(['id', 'postId', 'userId', 'emoji', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'postId', 'userId', 'emoji', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isValidId(request.resource.data.postId) &&
+          isNonEmptyStr(request.resource.data.userId, 64) &&
+          request.resource.data.emoji in ['🔥', '💀', '👍', '👁️', '💰'] &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == reactionId;
       allow delete: if isValidId(reactionId);
     }
 
     match /entityAccounts/{accountId} {
+      function isValidEntityAccount(data) {
+        return data.keys().hasAll(['id', 'name', 'accountNumber', 'type', 'balance', 'managers', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'name', 'accountNumber', 'type', 'linkedAgency', 'linkedGangId', 'balance', 'managers', 'createdAt']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.name, 120) &&
+          isNonEmptyStr(data.accountNumber, 32) &&
+          data.type in ['ministry', 'gang'] &&
+          (!('linkedAgency' in data) || data.linkedAgency in ['police', 'justice', 'health', 'custom']) &&
+          data.balance is number && data.balance >= 0 && data.balance <= 100000000000 &&
+          data.managers is list && data.managers.size() <= 40 &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
       allow get: if isValidId(accountId);
       allow list: if request.time != null;
-      allow create: if isValidId(accountId) && isValidEntityAccount(incoming()) && incoming().id == accountId;
-      allow update: if isValidId(accountId) && isValidEntityAccount(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().accountNumber == existing().accountNumber &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'linkedAgency', 'linkedGangId', 'balance', 'managers']);
-      allow delete: if isValidId(accountId);
+      allow create: if isValidId(accountId) && isValidEntityAccount(request.resource.data) && request.resource.data.id == accountId;
+      allow update: if isValidId(accountId) && isValidEntityAccount(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.accountNumber == resource.data.accountNumber &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'type', 'linkedAgency', 'linkedGangId', 'balance', 'managers']);
     }
 
     match /entityTransactions/{txId} {
-      allow get: if isValidId(txId);
+      allow get, delete: if isValidId(txId);
       allow list: if request.time != null;
-      allow create: if isValidId(txId) && isValidEntityTransaction(incoming()) && incoming().id == txId;
-      allow delete: if isValidId(txId);
+      allow create: if isValidId(txId) && (request.resource.data.keys().hasAll(['id', 'accountId', 'accountName', 'direction', 'amount', 'actorCitizenId', 'actorName', 'actorNationalId', 'reason', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'accountId', 'accountName', 'direction', 'amount', 'actorCitizenId', 'actorName', 'actorNationalId', 'reason', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isValidId(request.resource.data.accountId) &&
+          request.resource.data.direction in ['deposit', 'withdraw', 'admin_adjust'] &&
+          request.resource.data.amount is number && request.resource.data.amount >= 0 && request.resource.data.amount <= 10000000000 &&
+          isNonEmptyStr(request.resource.data.actorCitizenId, 64) &&
+          isBoundedStr(request.resource.data.reason, 300) &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == txId;
     }
 
     match /chatGroups/{groupId} {
-      allow get: if isValidId(groupId);
+      function isValidChatGroup(data) {
+        return data.keys().hasAll(['id', 'name', 'memberIds', 'createdByCitizenId', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'name', 'memberIds', 'createdByCitizenId', 'createdAt', 'updatedAt']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.name, 80) &&
+          data.memberIds is list && data.memberIds.size() >= 1 && data.memberIds.size() <= 5 &&
+          isNonEmptyStr(data.createdByCitizenId, 64) &&
+          isNonEmptyStr(data.updatedAt, 64);
+      }
+      allow get, delete: if isValidId(groupId);
       allow list: if request.time != null;
-      allow create: if isValidId(groupId) && isValidChatGroup(incoming()) && incoming().id == groupId;
-      allow update: if isValidId(groupId) && isValidChatGroup(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().createdByCitizenId == existing().createdByCitizenId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'memberIds', 'updatedAt']);
-      allow delete: if isValidId(groupId);
+      allow create: if isValidId(groupId) && isValidChatGroup(request.resource.data) && request.resource.data.id == groupId;
+      allow update: if isValidId(groupId) && isValidChatGroup(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.createdByCitizenId == resource.data.createdByCitizenId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'memberIds', 'updatedAt']);
     }
 
     match /chatGroupMessages/{msgId} {
-      allow get: if isValidId(msgId);
+      function isValidChatGroupMessage(data) {
+        return data.keys().hasAll(['id', 'groupId', 'senderId', 'senderName', 'senderNationalId', 'text', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'groupId', 'senderId', 'senderName', 'senderNationalId', 'text', 'replyToId', 'replyToSenderName', 'replyToText', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy', 'createdAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.groupId) &&
+          isNonEmptyStr(data.senderId, 64) &&
+          isNonEmptyStr(data.text, 1000) &&
+          (!('isEdited' in data) || data.isEdited is bool) &&
+          (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 50)) &&
+          (!('isDeleted' in data) || data.isDeleted is bool) &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
+      allow get, delete: if isValidId(msgId);
       allow list: if request.time != null;
-      allow create: if isValidId(msgId) && isValidChatGroupMessage(incoming()) && incoming().id == msgId;
-      allow update: if isValidId(msgId) && isValidChatGroupMessage(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().groupId == existing().groupId &&
-        incoming().senderId == existing().senderId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['text', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy']);
-      allow delete: if isValidId(msgId);
+      allow create: if isValidId(msgId) && isValidChatGroupMessage(request.resource.data) && request.resource.data.id == msgId;
+      allow update: if isValidId(msgId) && isValidChatGroupMessage(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.groupId == resource.data.groupId &&
+        request.resource.data.senderId == resource.data.senderId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'isEdited', 'editedAt', 'reactions', 'isDeleted', 'deletedAt', 'deletedBy']);
     }
 
     match /chatPresence/{citizenId} {
-      allow get: if isValidId(citizenId);
+      function isValidCitizenPresence(data) {
+        return data.keys().hasAll(['id', 'citizenId', 'isOnline', 'lastSeenAt', 'typingTargetId', 'typingTargetType', 'typingUpdatedAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'citizenId', 'isOnline', 'lastSeenAt', 'typingTargetId', 'typingTargetType', 'typingUpdatedAt', 'updatedAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.citizenId) &&
+          data.isOnline is bool &&
+          isBoundedStr(data.typingTargetId, 64) &&
+          data.typingTargetType in ['direct', 'group', ''] &&
+          isNonEmptyStr(data.updatedAt, 64);
+      }
+      allow get, delete: if isValidId(citizenId);
       allow list: if request.time != null;
-      allow create: if isValidId(citizenId) && isValidCitizenPresence(incoming()) && incoming().id == citizenId;
-      allow update: if isValidId(citizenId) && isValidCitizenPresence(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().citizenId == existing().citizenId &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'lastSeenAt', 'typingTargetId', 'typingTargetType', 'typingUpdatedAt', 'updatedAt']);
-      allow delete: if isValidId(citizenId);
+      allow create: if isValidId(citizenId) && isValidCitizenPresence(request.resource.data) && request.resource.data.id == citizenId;
+      allow update: if isValidId(citizenId) && isValidCitizenPresence(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.citizenId == resource.data.citizenId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isOnline', 'lastSeenAt', 'typingTargetId', 'typingTargetType', 'typingUpdatedAt', 'updatedAt']);
     }
 
     match /tikbookLiveStreams/{streamId} {
-      allow get: if isValidId(streamId);
+      function isValidTikbookLiveStream(data) {
+        return data.keys().hasAll(['id', 'broadcasterProfileId', 'broadcasterOwnerId', 'broadcasterOwnerType', 'broadcasterName', 'broadcasterUsername', 'broadcasterNationalId', 'title', 'characterId', 'backdropId', 'status', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'startedAt']) &&
+          data.keys().hasOnly(['id', 'broadcasterProfileId', 'broadcasterOwnerId', 'broadcasterOwnerType', 'broadcasterName', 'broadcasterUsername', 'broadcasterNationalId', 'title', 'characterId', 'backdropId', 'status', 'endedReason', 'pkRedirectStreamId', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'startedAt', 'endedAt', 'pkActive', 'pkMatchId', 'pkHostStreamId', 'pkHostOwnerId', 'pkHostName', 'pkHostCharacterId', 'pkOpponentStreamId', 'pkOpponentOwnerId', 'pkOpponentName', 'pkOpponentCharacterId', 'pkOpponentBackdropId', 'pkHostScore', 'pkOpponentScore', 'pkMultiplier', 'pkDurationSec', 'pkStartedAt', 'pkEndsAt', 'pkWinner', 'pkInviteStatus', 'pkInviteFromStreamId', 'pkInviteFromOwnerId', 'pkInviteFromName', 'pkInviteFromCharacterId', 'pkInviteTargetStreamId', 'pkInviteTargetOwnerId', 'pkInviteTargetName', 'pkInviteTargetCharacterId']) &&
+          isValidId(data.id) &&
+          isValidId(data.broadcasterProfileId) &&
+          data.broadcasterOwnerType in ['citizen', 'admin'] &&
+          isNonEmptyStr(data.title, 120) &&
+          data.characterId in ['classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter', 'medic', 'judge', 'gang_boss', 'pilot'] &&
+          data.backdropId in ['studio', 'courtroom', 'city_night', 'emergency', 'facility', 'vip_lounge', 'rooftop', 'police_hq', 'arena'] &&
+          data.status in ['live', 'ended'] &&
+          isBoundedStr(data.currentSpeech, 200) &&
+          data.likesCount is number && data.likesCount >= 0 && data.likesCount <= 100000000 &&
+          data.giftsCount is number && data.giftsCount >= 0 && data.giftsCount <= 1000000 &&
+          data.totalGiftsValue is number && data.totalGiftsValue >= 0 && data.totalGiftsValue <= 10000000000 &&
+          (!('pkActive' in data) || data.pkActive is bool) &&
+          (!('pkOpponentCharacterId' in data) || isBoundedStr(data.pkOpponentCharacterId, 24)) &&
+          (!('pkOpponentBackdropId' in data) || isBoundedStr(data.pkOpponentBackdropId, 24)) &&
+          (!('pkHostScore' in data) || (data.pkHostScore is number && data.pkHostScore >= 0 && data.pkHostScore <= 1000000000)) &&
+          (!('pkOpponentScore' in data) || (data.pkOpponentScore is number && data.pkOpponentScore >= 0 && data.pkOpponentScore <= 1000000000)) &&
+          (!('pkMultiplier' in data) || data.pkMultiplier in [0, 1, 2, 3, 5]) &&
+          (!('pkDurationSec' in data) || (data.pkDurationSec is number && data.pkDurationSec >= 0 && data.pkDurationSec <= 3600)) &&
+          (!('pkWinner' in data) || data.pkWinner in ['host', 'opponent', 'draw', '']) &&
+          (!('pkInviteStatus' in data) || data.pkInviteStatus in ['none', 'sent', 'received', 'accepted', '']);
+      }
+      allow get, delete: if isValidId(streamId);
       allow list: if request.time != null;
-      allow create: if isValidId(streamId) && isValidTikbookLiveStream(incoming()) && incoming().id == streamId;
-      allow update: if isValidId(streamId) && isValidTikbookLiveStream(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().broadcasterProfileId == existing().broadcasterProfileId &&
-        incoming().broadcasterOwnerId == existing().broadcasterOwnerId &&
-        incoming().startedAt == existing().startedAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedReason', 'pkRedirectStreamId', 'endedAt', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'pkActive', 'pkMatchId', 'pkHostStreamId', 'pkHostOwnerId', 'pkHostName', 'pkHostCharacterId', 'pkOpponentStreamId', 'pkOpponentOwnerId', 'pkOpponentName', 'pkOpponentCharacterId', 'pkHostScore', 'pkOpponentScore', 'pkMultiplier', 'pkDurationSec', 'pkStartedAt', 'pkEndsAt', 'pkWinner', 'pkInviteStatus', 'pkInviteFromStreamId', 'pkInviteFromOwnerId', 'pkInviteFromName', 'pkInviteFromCharacterId', 'pkInviteTargetStreamId', 'pkInviteTargetOwnerId', 'pkInviteTargetName', 'pkInviteTargetCharacterId']);
-      allow delete: if isValidId(streamId);
+      allow create: if isValidId(streamId) && isValidTikbookLiveStream(request.resource.data) && request.resource.data.id == streamId;
+      allow update: if isValidId(streamId) && isValidTikbookLiveStream(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.broadcasterProfileId == resource.data.broadcasterProfileId &&
+        request.resource.data.broadcasterOwnerId == resource.data.broadcasterOwnerId &&
+        request.resource.data.startedAt == resource.data.startedAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endedReason', 'pkRedirectStreamId', 'endedAt', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'pkActive', 'pkMatchId', 'pkHostStreamId', 'pkHostOwnerId', 'pkHostName', 'pkHostCharacterId', 'pkOpponentStreamId', 'pkOpponentOwnerId', 'pkOpponentName', 'pkOpponentCharacterId', 'pkOpponentBackdropId', 'pkHostScore', 'pkOpponentScore', 'pkMultiplier', 'pkDurationSec', 'pkStartedAt', 'pkEndsAt', 'pkWinner', 'pkInviteStatus', 'pkInviteFromStreamId', 'pkInviteFromOwnerId', 'pkInviteFromName', 'pkInviteFromCharacterId', 'pkInviteTargetStreamId', 'pkInviteTargetOwnerId', 'pkInviteTargetName', 'pkInviteTargetCharacterId']);
     }
 
     match /tikbookLiveMessages/{msgId} {
-      allow get: if isValidId(msgId);
+      allow get, delete: if isValidId(msgId);
       allow list: if request.time != null;
-      allow create: if isValidId(msgId) && isValidTikbookLiveMessage(incoming()) && incoming().id == msgId;
-      allow delete: if isValidId(msgId);
+      allow create: if isValidId(msgId) && (request.resource.data.keys().hasAll(['id', 'streamId', 'senderOwnerId', 'senderName', 'senderNationalId', 'kind', 'text', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'streamId', 'senderOwnerId', 'senderName', 'senderNationalId', 'kind', 'text', 'giftId', 'giftName', 'giftAmount', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isValidId(request.resource.data.streamId) &&
+          isNonEmptyStr(request.resource.data.senderOwnerId, 64) &&
+          request.resource.data.kind in ['chat', 'gift', 'system'] &&
+          isNonEmptyStr(request.resource.data.text, 300) &&
+          (!('giftId' in request.resource.data) || request.resource.data.giftId in ['rose', 'diamond', 'crown', 'lion', 'whale', 'castle']) &&
+          (!('giftName' in request.resource.data) || isBoundedStr(request.resource.data.giftName, 64)) &&
+          (!('giftAmount' in request.resource.data) || (request.resource.data.giftAmount is number && request.resource.data.giftAmount >= 0 && request.resource.data.giftAmount <= 1000000)) &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == msgId;
     }
 
     match /tikbookLiveSpeechLogs/{logId} {
-      allow get: if isValidId(logId);
+      allow get, delete: if isValidId(logId);
       allow list: if request.time != null;
-      allow create: if isValidId(logId) && isValidTikbookLiveSpeechLog(incoming()) && incoming().id == logId;
-      allow delete: if isValidId(logId);
+      allow create: if isValidId(logId) && (request.resource.data.keys().hasAll(['id', 'streamId', 'streamTitle', 'broadcasterOwnerId', 'broadcasterName', 'broadcasterNationalId', 'text', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'streamId', 'streamTitle', 'broadcasterOwnerId', 'broadcasterName', 'broadcasterNationalId', 'text', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isValidId(request.resource.data.streamId) &&
+          isNonEmptyStr(request.resource.data.text, 200) &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == logId;
     }
 
     match /tikbookLiveGiftRecords/{recordId} {
-      allow get: if isValidId(recordId);
+      allow get, delete: if isValidId(recordId);
       allow list: if request.time != null;
-      allow create: if isValidId(recordId) && isValidTikbookLiveGiftRecord(incoming()) && incoming().id == recordId;
-      allow delete: if isValidId(recordId);
+      allow create: if isValidId(recordId) && (request.resource.data.keys().hasAll(['id', 'streamId', 'streamTitle', 'supporterCitizenId', 'supporterName', 'supporterNationalId', 'broadcasterOwnerId', 'broadcasterName', 'broadcasterNationalId', 'giftId', 'giftName', 'amount', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'streamId', 'streamTitle', 'supporterCitizenId', 'supporterName', 'supporterNationalId', 'broadcasterOwnerId', 'broadcasterName', 'broadcasterNationalId', 'giftId', 'giftName', 'amount', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isValidId(request.resource.data.streamId) &&
+          isNonEmptyStr(request.resource.data.supporterCitizenId, 64) &&
+          request.resource.data.giftId in ['rose', 'diamond', 'crown', 'lion', 'whale', 'castle'] &&
+          request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount <= 1000000 &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == recordId;
     }
 
     match /tikbookLiveBans/{banId} {
-      allow get: if isValidId(banId);
+      function isValidTikbookLiveBan(data) {
+        return data.keys().hasAll(['id', 'ownerId', 'nationalId', 'displayName', 'reason', 'bannedBy', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'ownerId', 'nationalId', 'displayName', 'reason', 'bannedBy', 'createdAt']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.ownerId, 64) &&
+          isNonEmptyStr(data.nationalId, 24) &&
+          isBoundedStr(data.reason, 300) &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
+      allow get, delete: if isValidId(banId);
       allow list: if request.time != null;
-      allow create: if isValidId(banId) && isValidTikbookLiveBan(incoming()) && incoming().id == banId;
-      allow update: if isValidId(banId) && isValidTikbookLiveBan(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().ownerId == existing().ownerId &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['nationalId', 'displayName', 'reason', 'bannedBy', 'createdAt']);
-      allow delete: if isValidId(banId);
+      allow create: if isValidId(banId) && isValidTikbookLiveBan(request.resource.data) && request.resource.data.id == banId;
+      allow update: if isValidId(banId) && isValidTikbookLiveBan(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nationalId', 'displayName', 'reason', 'bannedBy', 'createdAt']);
     }
 
     match /tikbookLiveViewers/{viewerId} {
-      allow get: if viewerId is string && viewerId.size() >= 1 && viewerId.size() <= 140 && viewerId.matches('^[a-zA-Z0-9_\\-]+$');
+      function isValidTikbookLiveViewer(data) {
+        return data.keys().hasAll(['id', 'streamId', 'viewerOwnerId', 'viewerName', 'lastSeenAt']) &&
+          data.keys().hasOnly(['id', 'streamId', 'viewerOwnerId', 'viewerName', 'lastSeenAt']) &&
+          isNonEmptyStr(data.id, 140) &&
+          data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+          isValidId(data.streamId) &&
+          isNonEmptyStr(data.viewerOwnerId, 64) &&
+          isNonEmptyStr(data.lastSeenAt, 64);
+      }
+      allow get, delete: if viewerId is string && viewerId.size() >= 1 && viewerId.size() <= 140 && viewerId.matches('^[a-zA-Z0-9_\\-]+$');
       allow list: if request.time != null;
-      allow create: if viewerId is string && viewerId.size() >= 1 && viewerId.size() <= 140 && viewerId.matches('^[a-zA-Z0-9_\\-]+$') && isValidTikbookLiveViewer(incoming()) && incoming().id == viewerId;
-      allow update: if viewerId is string && viewerId.size() >= 1 && viewerId.size() <= 140 && viewerId.matches('^[a-zA-Z0-9_\\-]+$') && isValidTikbookLiveViewer(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().streamId == existing().streamId &&
-        incoming().viewerOwnerId == existing().viewerOwnerId &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['viewerName', 'lastSeenAt']);
-      allow delete: if viewerId is string && viewerId.size() >= 1 && viewerId.size() <= 140 && viewerId.matches('^[a-zA-Z0-9_\\-]+$');
+      allow create: if viewerId is string && viewerId.size() >= 1 && viewerId.size() <= 140 && viewerId.matches('^[a-zA-Z0-9_\\-]+$') && isValidTikbookLiveViewer(request.resource.data) && request.resource.data.id == viewerId;
+      allow update: if viewerId is string && viewerId.size() >= 1 && viewerId.size() <= 140 && viewerId.matches('^[a-zA-Z0-9_\\-]+$') && isValidTikbookLiveViewer(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.streamId == resource.data.streamId &&
+        request.resource.data.viewerOwnerId == resource.data.viewerOwnerId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewerName', 'lastSeenAt']);
     }
 
     match /mapPins/{pinId} {
-      allow get: if isValidId(pinId);
+      function isValidMapPin(data) {
+        return data.keys().hasAll(['id', 'name', 'description', 'category', 'x', 'y', 'createdBy', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'name', 'description', 'category', 'x', 'y', 'createdBy', 'createdAt', 'updatedAt']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.name, 120) &&
+          data.category in ['bank', 'casino', 'jewelry', 'betting', 'hospital', 'stadium', 'airport', 'beach', 'mansion', 'military', 'gas_station', 'residential', 'parking', 'police_station', 'ev_charging', 'courthouse'] &&
+          data.x is number && data.x >= 0 && data.x <= 100 &&
+          data.y is number && data.y >= 0 && data.y <= 100 &&
+          isNonEmptyStr(data.updatedAt, 64);
+      }
+      allow get, delete: if isValidId(pinId);
       allow list: if request.time != null;
-      allow create: if isValidId(pinId) && isValidMapPin(incoming()) && incoming().id == pinId;
-      allow update: if isValidId(pinId) && isValidMapPin(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().createdBy == existing().createdBy &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'category', 'x', 'y', 'updatedAt']);
-      allow delete: if isValidId(pinId);
+      allow create: if isValidId(pinId) && isValidMapPin(request.resource.data) && request.resource.data.id == pinId;
+      allow update: if isValidId(pinId) && isValidMapPin(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.createdBy == resource.data.createdBy &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'description', 'category', 'x', 'y', 'updatedAt']);
     }
 
     match /ministryAnnouncements/{annId} {
-      allow get: if isValidId(annId);
+      allow get, delete: if isValidId(annId);
       allow list: if request.time != null;
-      allow create: if isValidId(annId) && isValidMinistryAnnouncement(incoming()) && incoming().id == annId;
-      allow delete: if isValidId(annId);
+      allow create: if isValidId(annId) && (request.resource.data.keys().hasAll(['id', 'agency', 'audience', 'title', 'content', 'isUrgent', 'senderName', 'senderRank', 'senderAgency', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'agency', 'audience', 'title', 'content', 'isUrgent', 'senderName', 'senderRank', 'senderAgency', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          request.resource.data.agency in ['police', 'health', 'justice'] &&
+          request.resource.data.audience in ['internal', 'public'] &&
+          isNonEmptyStr(request.resource.data.title, 160) &&
+          isNonEmptyStr(request.resource.data.content, 2000) &&
+          request.resource.data.isUrgent is bool &&
+          request.resource.data.senderAgency in ['police', 'health', 'justice', 'admin'] &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == annId;
     }
 
     match /cryptoAssets/{assetId} {
-      allow get: if isValidId(assetId);
+      function isValidCryptoAsset(data) {
+        return data.keys().hasAll(['id', 'symbol', 'nameAr', 'nameEn', 'accentColor', 'currentPrice', 'previousPrice', 'changePercent', 'marketStatus', 'rallyStreak', 'priceHistory', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'symbol', 'nameAr', 'nameEn', 'accentColor', 'currentPrice', 'previousPrice', 'changePercent', 'marketStatus', 'rallyStreak', 'priceHistory', 'updatedAt']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.symbol, 16) &&
+          isNonEmptyStr(data.nameAr, 60) &&
+          isNonEmptyStr(data.nameEn, 60) &&
+          data.accentColor is string && data.accentColor.matches('^#[0-9a-fA-F]{6}$') &&
+          data.currentPrice is number && data.currentPrice >= 0.01 && data.currentPrice <= 10000000 &&
+          data.previousPrice is number && data.previousPrice >= 0.01 && data.previousPrice <= 10000000 &&
+          data.changePercent is number && data.changePercent >= -99.9 && data.changePercent <= 10000 &&
+          data.marketStatus in ['bullish', 'volatile', 'crash_risk'] &&
+          data.rallyStreak is number && data.rallyStreak >= 0 && data.rallyStreak <= 1000 &&
+          data.priceHistory is list && data.priceHistory.size() >= 1 && data.priceHistory.size() <= 40 &&
+          data.priceHistory[0] is number &&
+          isNonEmptyStr(data.updatedAt, 64);
+      }
+      allow get, delete: if isValidId(assetId);
       allow list: if request.time != null;
-      allow create: if isValidId(assetId) && isValidCryptoAsset(incoming()) && incoming().id == assetId;
-      allow update: if isValidId(assetId) && isValidCryptoAsset(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().symbol == existing().symbol &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['currentPrice', 'previousPrice', 'changePercent', 'marketStatus', 'rallyStreak', 'priceHistory', 'updatedAt']);
-      allow delete: if isValidId(assetId);
+      allow create: if isValidId(assetId) && isValidCryptoAsset(request.resource.data) && request.resource.data.id == assetId;
+      allow update: if isValidId(assetId) && isValidCryptoAsset(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.symbol == resource.data.symbol &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentPrice', 'previousPrice', 'changePercent', 'marketStatus', 'rallyStreak', 'priceHistory', 'updatedAt']);
     }
 
     match /cryptoSettings/{settingId} {
+      function isValidCryptoMarketSettings(data) {
+        return data.keys().hasAll(['id', 'buySpreadPercent', 'sellSpreadPercent', 'buyFeePercent', 'sellTaxPercent', 'cooldownMinutes', 'maxInvestmentPerCoin', 'tradingEnabled', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'buySpreadPercent', 'sellSpreadPercent', 'buyFeePercent', 'sellTaxPercent', 'cooldownMinutes', 'maxInvestmentPerCoin', 'tradingEnabled', 'updatedAt']) &&
+          isValidId(data.id) &&
+          data.buySpreadPercent is number && data.buySpreadPercent >= 0 && data.buySpreadPercent <= 50 &&
+          data.sellSpreadPercent is number && data.sellSpreadPercent >= 0 && data.sellSpreadPercent <= 50 &&
+          data.buyFeePercent is number && data.buyFeePercent >= 0 && data.buyFeePercent <= 50 &&
+          data.sellTaxPercent is number && data.sellTaxPercent >= 0 && data.sellTaxPercent <= 50 &&
+          data.cooldownMinutes is number && data.cooldownMinutes >= 0 && data.cooldownMinutes <= 1440 &&
+          data.maxInvestmentPerCoin is number && data.maxInvestmentPerCoin >= 100 && data.maxInvestmentPerCoin <= 100000000 &&
+          data.tradingEnabled is bool &&
+          isNonEmptyStr(data.updatedAt, 64);
+      }
       allow get: if settingId == 'main';
-      allow create: if settingId == 'main' && isValidCryptoMarketSettings(incoming()) && incoming().id == 'main';
-      allow update: if settingId == 'main' && isValidCryptoMarketSettings(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['buySpreadPercent', 'sellSpreadPercent', 'buyFeePercent', 'sellTaxPercent', 'cooldownMinutes', 'maxInvestmentPerCoin', 'tradingEnabled', 'updatedAt']);
+      allow create: if settingId == 'main' && isValidCryptoMarketSettings(request.resource.data) && request.resource.data.id == 'main';
+      allow update: if settingId == 'main' && isValidCryptoMarketSettings(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['buySpreadPercent', 'sellSpreadPercent', 'buyFeePercent', 'sellTaxPercent', 'cooldownMinutes', 'maxInvestmentPerCoin', 'tradingEnabled', 'updatedAt']);
     }
 
     match /cryptoHoldings/{holdingId} {
-      allow get: if isValidId(holdingId);
+      function isValidCryptoHolding(data) {
+        return data.keys().hasAll(['id', 'citizenId', 'assetId', 'quantity', 'avgBuyPrice', 'totalInvestedAmount', 'totalCostWithFees', 'lastBuyAt', 'cooldownUntil', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'citizenId', 'assetId', 'quantity', 'avgBuyPrice', 'totalInvestedAmount', 'totalCostWithFees', 'lastBuyAt', 'cooldownUntil', 'updatedAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.citizenId) &&
+          isValidId(data.assetId) &&
+          data.quantity is number && data.quantity >= 0 && data.quantity <= 100000000 &&
+          data.avgBuyPrice is number && data.avgBuyPrice >= 0 && data.avgBuyPrice <= 100000000 &&
+          data.totalInvestedAmount is number && data.totalInvestedAmount >= 0 && data.totalInvestedAmount <= 1000000000 &&
+          data.totalCostWithFees is number && data.totalCostWithFees >= 0 && data.totalCostWithFees <= 1000000000 &&
+          isNonEmptyStr(data.updatedAt, 64);
+      }
+      allow get, delete: if isValidId(holdingId);
       allow list: if request.time != null;
-      allow create: if isValidId(holdingId) && isValidCryptoHolding(incoming()) && incoming().id == holdingId;
-      allow update: if isValidId(holdingId) && isValidCryptoHolding(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().citizenId == existing().citizenId &&
-        incoming().assetId == existing().assetId &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'avgBuyPrice', 'totalInvestedAmount', 'totalCostWithFees', 'lastBuyAt', 'cooldownUntil', 'updatedAt']);
-      allow delete: if isValidId(holdingId);
+      allow create: if isValidId(holdingId) && isValidCryptoHolding(request.resource.data) && request.resource.data.id == holdingId;
+      allow update: if isValidId(holdingId) && isValidCryptoHolding(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.citizenId == resource.data.citizenId &&
+        request.resource.data.assetId == resource.data.assetId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'avgBuyPrice', 'totalInvestedAmount', 'totalCostWithFees', 'lastBuyAt', 'cooldownUntil', 'updatedAt']);
     }
 
     match /cryptoNews/{newsId} {
-      allow get: if isValidId(newsId);
+      allow get, delete: if isValidId(newsId);
       allow list: if request.time != null;
-      allow create: if isValidId(newsId) && isValidCryptoNewsItem(incoming()) && incoming().id == newsId;
-      allow delete: if isValidId(newsId);
+      allow create: if isValidId(newsId) && (request.resource.data.keys().hasAll(['id', 'title', 'body', 'impact', 'targetAssetId', 'authorName', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'title', 'body', 'impact', 'targetAssetId', 'authorName', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isNonEmptyStr(request.resource.data.title, 160) &&
+          isNonEmptyStr(request.resource.data.body, 500) &&
+          request.resource.data.impact in ['bullish', 'bearish', 'crash', 'neutral'] &&
+          isBoundedStr(request.resource.data.targetAssetId, 64) &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == newsId;
     }
 
     match /cryptoTransactions/{txId} {
-      allow get: if isValidId(txId);
+      allow get, delete: if isValidId(txId);
       allow list: if request.time != null;
-      allow create: if isValidId(txId) && isValidCryptoTransaction(incoming()) && incoming().id == txId;
-      allow delete: if isValidId(txId);
+      allow create: if isValidId(txId) && (request.resource.data.keys().hasAll(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'assetId', 'assetSymbol', 'side', 'quantity', 'marketPrice', 'executedUnitPrice', 'grossAmount', 'feeOrTaxAmount', 'netBankAmount', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'assetId', 'assetSymbol', 'side', 'quantity', 'marketPrice', 'executedUnitPrice', 'grossAmount', 'feeOrTaxAmount', 'netBankAmount', 'createdAt']) &&
+          isValidId(request.resource.data.id) &&
+          isValidId(request.resource.data.citizenId) &&
+          isValidId(request.resource.data.assetId) &&
+          request.resource.data.side in ['buy', 'sell'] &&
+          request.resource.data.quantity is number && request.resource.data.quantity > 0 && request.resource.data.quantity <= 100000000 &&
+          request.resource.data.marketPrice is number && request.resource.data.marketPrice > 0 && request.resource.data.marketPrice <= 10000000 &&
+          request.resource.data.executedUnitPrice is number && request.resource.data.executedUnitPrice > 0 && request.resource.data.executedUnitPrice <= 20000000 &&
+          request.resource.data.grossAmount is number && request.resource.data.grossAmount > 0 && request.resource.data.grossAmount <= 1000000000 &&
+          request.resource.data.feeOrTaxAmount is number && request.resource.data.feeOrTaxAmount >= 0 && request.resource.data.feeOrTaxAmount <= 1000000000 &&
+          request.resource.data.netBankAmount is number && request.resource.data.netBankAmount > 0 && request.resource.data.netBankAmount <= 1000000000 &&
+          isNonEmptyStr(request.resource.data.createdAt, 64)) && request.resource.data.id == txId;
     }
 
     match /marketListings/{listingId} {
-      allow get: if isValidId(listingId);
+      function isValidMarketListing(data) {
+        return data.keys().hasAll(['id', 'sellerId', 'sellerName', 'sellerNationalId', 'category', 'saleType', 'title', 'description', 'price', 'minBidIncrement', 'currentBid', 'bids', 'status', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'sellerId', 'sellerName', 'sellerNationalId', 'category', 'saleType', 'title', 'description', 'imageUrl', 'price', 'minBidIncrement', 'currentBid', 'highestBidderId', 'highestBidderName', 'highestBidderNationalId', 'bids', 'endsAt', 'status', 'buyerId', 'buyerName', 'buyerNationalId', 'createdAt', 'updatedAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.sellerId) &&
+          data.category in ['vehicle', 'property', 'rare'] &&
+          data.saleType in ['fixed', 'auction'] &&
+          isNonEmptyStr(data.title, 160) &&
+          data.price is number && data.price >= 1 && data.price <= 100000000 &&
+          data.minBidIncrement is number && data.minBidIncrement >= 0 && data.minBidIncrement <= 10000000 &&
+          data.currentBid is number && data.currentBid >= 0 && data.currentBid <= 100000000 &&
+          data.bids is list && data.bids.size() <= 100 &&
+          data.status in ['active', 'sold', 'ended', 'cancelled'] &&
+          isNonEmptyStr(data.updatedAt, 64);
+      }
+      allow get, delete: if isValidId(listingId);
       allow list: if request.time != null;
-      allow create: if isValidId(listingId) && isValidMarketListing(incoming()) && incoming().id == listingId;
-      allow update: if isValidId(listingId) && isValidMarketListing(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().sellerId == existing().sellerId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['currentBid', 'highestBidderId', 'highestBidderName', 'highestBidderNationalId', 'bids', 'status', 'buyerId', 'buyerName', 'buyerNationalId', 'endsAt', 'updatedAt']);
-      allow delete: if isValidId(listingId);
+      allow create: if isValidId(listingId) && isValidMarketListing(request.resource.data) && request.resource.data.id == listingId;
+      allow update: if isValidId(listingId) && isValidMarketListing(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.sellerId == resource.data.sellerId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentBid', 'highestBidderId', 'highestBidderName', 'highestBidderNationalId', 'bids', 'status', 'buyerId', 'buyerName', 'buyerNationalId', 'endsAt', 'updatedAt']);
     }
 
     match /cityBills/{billId} {
-      allow get: if isValidId(billId);
+      function isValidCityBill(data) {
+        return data.keys().hasAll(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'issuerName', 'issuerAgency', 'category', 'reason', 'amount', 'status', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'issuerCitizenId', 'issuerName', 'issuerAgency', 'category', 'reason', 'amount', 'status', 'paidAt', 'createdAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.citizenId) &&
+          data.issuerAgency in ['police', 'justice', 'health', 'admin', 'workshop', 'city'] &&
+          data.category in ['traffic', 'workshop', 'hospital', 'gov', 'other'] &&
+          isNonEmptyStr(data.reason, 400) &&
+          data.amount is number && data.amount >= 1 && data.amount <= 10000000 &&
+          data.status in ['unpaid', 'paid'] &&
+          isNonEmptyStr(data.createdAt, 64);
+      }
+      allow get, delete: if isValidId(billId);
       allow list: if request.time != null;
-      allow create: if isValidId(billId) && isValidCityBill(incoming()) && incoming().id == billId;
-      allow update: if isValidId(billId) && isValidCityBill(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().citizenId == existing().citizenId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paidAt']);
-      allow delete: if isValidId(billId);
+      allow create: if isValidId(billId) && isValidCityBill(request.resource.data) && request.resource.data.id == billId;
+      allow update: if isValidId(billId) && isValidCityBill(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.citizenId == resource.data.citizenId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'paidAt']);
     }
 
     match /jobApplications/{appId} {
-      allow get: if isValidId(appId);
+      function isValidJobApplication(data) {
+        return data.keys().hasAll(['id', 'jobId', 'jobName', 'citizenId', 'citizenName', 'citizenNationalId', 'experience', 'status', 'sentViaWebhook', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'jobId', 'jobName', 'citizenId', 'citizenName', 'citizenNationalId', 'experience', 'discordTag', 'status', 'sentViaWebhook', 'adminNote', 'createdAt', 'reviewedAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.jobId) &&
+          isValidId(data.citizenId) &&
+          isNonEmptyStr(data.experience, 800) &&
+          data.status in ['pending', 'reviewed', 'accepted', 'rejected'] &&
+          data.sentViaWebhook is bool &&
+          (!('reviewedAt' in data) || isBoundedStr(data.reviewedAt, 64));
+      }
+      allow get, delete: if isValidId(appId);
       allow list: if request.time != null;
-      allow create: if isValidId(appId) && isValidJobApplication(incoming()) && incoming().id == appId;
-      allow update: if isValidId(appId) && isValidJobApplication(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().citizenId == existing().citizenId &&
-        incoming().jobId == existing().jobId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedAt']);
-      allow delete: if isValidId(appId);
+      allow create: if isValidId(appId) && isValidJobApplication(request.resource.data) && request.resource.data.id == appId;
+      allow update: if isValidId(appId) && isValidJobApplication(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.citizenId == resource.data.citizenId &&
+        request.resource.data.jobId == resource.data.jobId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedAt']);
     }
 
     match /rideRequests/{rideId} {
-      allow get: if isValidId(rideId);
+      function isValidRideRequest(data) {
+        return data.keys().hasAll(['id', 'passengerId', 'passengerName', 'passengerNationalId', 'pickupLocation', 'destination', 'suggestedPrice', 'status', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'passengerId', 'passengerName', 'passengerNationalId', 'pickupLocation', 'destination', 'notes', 'suggestedPrice', 'status', 'driverId', 'driverName', 'driverNationalId', 'paidAmount', 'createdAt', 'updatedAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.passengerId) &&
+          isNonEmptyStr(data.pickupLocation, 160) &&
+          isNonEmptyStr(data.destination, 160) &&
+          data.suggestedPrice is number && data.suggestedPrice >= 0 && data.suggestedPrice <= 10000000 &&
+          data.status in ['pending', 'accepted', 'en_route', 'in_progress', 'completed', 'cancelled'] &&
+          (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 10000000)) &&
+          isNonEmptyStr(data.updatedAt, 64);
+      }
+      allow get, delete: if isValidId(rideId);
       allow list: if request.time != null;
-      allow create: if isValidId(rideId) && isValidRideRequest(incoming()) && incoming().id == rideId;
-      allow update: if isValidId(rideId) && isValidRideRequest(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().passengerId == existing().passengerId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'driverId', 'driverName', 'driverNationalId', 'paidAmount', 'updatedAt']);
-      allow delete: if isValidId(rideId);
+      allow create: if isValidId(rideId) && isValidRideRequest(request.resource.data) && request.resource.data.id == rideId;
+      allow update: if isValidId(rideId) && isValidRideRequest(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.passengerId == resource.data.passengerId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'driverId', 'driverName', 'driverNationalId', 'paidAmount', 'updatedAt']);
     }
 
     match /taxiDriverApplications/{appId} {
-      allow get: if isValidId(appId);
+      function isValidTaxiDriverApplication(data) {
+        return data.keys().hasAll(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'status', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'citizenId', 'citizenName', 'citizenNationalId', 'status', 'adminNote', 'reviewedBy', 'createdAt', 'updatedAt', 'reviewedAt']) &&
+          isValidId(data.id) &&
+          isValidId(data.citizenId) &&
+          data.status in ['pending', 'approved', 'rejected', 'revoked'] &&
+          (!('reviewedAt' in data) || isBoundedStr(data.reviewedAt, 64));
+      }
+      allow get, delete: if isValidId(appId);
       allow list: if request.time != null;
-      allow create: if isValidId(appId) && isValidTaxiDriverApplication(incoming()) && incoming().id == appId;
-      allow update: if isValidId(appId) && isValidTaxiDriverApplication(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().citizenId == existing().citizenId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['citizenName', 'citizenNationalId', 'status', 'adminNote', 'reviewedBy', 'updatedAt', 'reviewedAt']);
-      allow delete: if isValidId(appId);
+      allow create: if isValidId(appId) && isValidTaxiDriverApplication(request.resource.data) && request.resource.data.id == appId;
+      allow update: if isValidId(appId) && isValidTaxiDriverApplication(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.citizenId == resource.data.citizenId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['citizenName', 'citizenNationalId', 'status', 'adminNote', 'reviewedBy', 'updatedAt', 'reviewedAt']);
     }
 
     match /citizenNotes/{noteId} {
-      allow get: if isValidId(noteId);
+      function isValidCitizenNote(data) {
+        return data.keys().hasAll(['id', 'ownerId', 'ownerType', 'title', 'content', 'checklist', 'isPinned', 'colorTag', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'ownerId', 'ownerType', 'title', 'content', 'checklist', 'isPinned', 'colorTag', 'createdAt', 'updatedAt']) &&
+          isValidId(data.id) &&
+          isNonEmptyStr(data.ownerId, 64) &&
+          data.ownerType in ['citizen', 'admin'] &&
+          isBoundedStr(data.title, 160) &&
+          isBoundedStr(data.content, 5000) &&
+          data.checklist is list && data.checklist.size() <= 50 &&
+          data.isPinned is bool &&
+          data.colorTag in ['amber', 'sky', 'emerald', 'rose', 'violet', 'slate'] &&
+          isNonEmptyStr(data.updatedAt, 64);
+      }
+      allow get, delete: if isValidId(noteId);
       allow list: if request.time != null;
-      allow create: if isValidId(noteId) && isValidCitizenNote(incoming()) && incoming().id == noteId;
-      allow update: if isValidId(noteId) && isValidCitizenNote(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().ownerId == existing().ownerId &&
-        incoming().ownerType == existing().ownerType &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'checklist', 'isPinned', 'colorTag', 'updatedAt']);
-      allow delete: if isValidId(noteId);
+      allow create: if isValidId(noteId) && isValidCitizenNote(request.resource.data) && request.resource.data.id == noteId;
+      allow update: if isValidId(noteId) && isValidCitizenNote(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.ownerType == resource.data.ownerType &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'content', 'checklist', 'isPinned', 'colorTag', 'updatedAt']);
     }
   }
 }
