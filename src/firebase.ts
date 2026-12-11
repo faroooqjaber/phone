@@ -5,8 +5,7 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
+  memoryLocalCache,
   type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -18,9 +17,8 @@ try {
   firestoreInstance = initializeFirestore(
     app,
     {
-      localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager(),
-      }),
+      experimentalAutoDetectLongPolling: true,
+      localCache: memoryLocalCache(),
     },
     firebaseConfig.firestoreDatabaseId
   );
@@ -44,6 +42,20 @@ export function isFirestoreQuotaError(error: unknown): boolean {
     combined.includes('quota limit exceeded') ||
     combined.includes('free daily read units') ||
     combined.includes('free daily write units')
+  );
+}
+
+export function isFirestoreOfflineError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+  const combined = `${code} ${msg}`.toLowerCase();
+  return (
+    combined.includes('the client is offline') ||
+    combined.includes('unavailable') ||
+    combined.includes('could not reach cloud firestore backend')
   );
 }
 
@@ -101,16 +113,45 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<void> {
+  const attempt = () => getDocFromServer(doc(db, 'test', 'connection'));
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await attempt();
   } catch (error) {
     if (isFirestoreQuotaError(error)) {
       return;
     }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return;
+    }
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      try {
+        await attempt();
+        return;
+      } catch (retryError) {
+        if (isFirestoreQuotaError(retryError)) {
+          return;
+        }
+        if (retryError instanceof Error && retryError.message.includes('the client is offline')) {
+          console.error('Please check your Firebase configuration.');
+        }
+      }
     }
   }
 }
 
-void testConnection();
+const initialConnectionPromise = testConnection();
+
+export async function waitForInitialConnection(maxWaitMs = 2000): Promise<void> {
+  if (typeof window === 'undefined') {
+    await initialConnectionPromise;
+    return;
+  }
+  await Promise.race([
+    initialConnectionPromise,
+    new Promise<void>((resolve) => {
+      window.setTimeout(resolve, maxWaitMs);
+    }),
+  ]);
+}
+

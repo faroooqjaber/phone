@@ -1,8 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Delete, Lock, LogOut } from 'lucide-react';
-import { PhoneLanguage, PhoneThemeMode, PhoneWallpaperId } from '../../types/mdt';
+import {
+  PhoneLanguage,
+  PhoneThemeMode,
+  PhoneTimeFormat,
+  PhoneWallpaperId,
+} from '../../types/mdt';
 import { getPhoneCopy } from '../../utils/phoneI18n';
-import { getWallpaperClass, getWallpaperImageUrl } from '../../utils/phoneThemes';
+import {
+  formatPhoneClockParts,
+  getWallpaperClass,
+  getWallpaperImageUrl,
+} from '../../utils/phoneThemes';
 import { CityEmblem } from '../CityEmblem';
 import { AvatarBadge } from './AvatarBadge';
 
@@ -16,6 +25,7 @@ interface PhoneLockScreenProps {
   wallpaperId?: PhoneWallpaperId;
   theme: PhoneThemeMode;
   language: PhoneLanguage;
+  timeFormat?: PhoneTimeFormat;
   onUnlock: () => void;
   onNotYouLogout: () => void;
 }
@@ -29,6 +39,7 @@ export const PhoneLockScreen: React.FC<PhoneLockScreenProps> = ({
   avatarUrl,
   wallpaperId,
   language,
+  timeFormat = '12h',
   onUnlock,
   onNotYouLogout,
 }) => {
@@ -40,15 +51,11 @@ export const PhoneLockScreen: React.FC<PhoneLockScreenProps> = ({
   const wallpaperImg = getWallpaperImageUrl(wallpaperId);
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 20000);
+    const timer = setInterval(() => setNow(new Date()), 15000);
     return () => clearInterval(timer);
   }, []);
 
-  const timeText = new Intl.DateTimeFormat(language === 'en' ? 'en-US' : 'ar-SA-u-nu-latn', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(now);
+  const clockParts = formatPhoneClockParts(now, timeFormat, language);
 
   const dateText = new Intl.DateTimeFormat(language === 'en' ? 'en-US' : 'ar-SA', {
     weekday: 'long',
@@ -94,10 +101,10 @@ export const PhoneLockScreen: React.FC<PhoneLockScreenProps> = ({
           src={wallpaperImg}
           alt=""
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none brightness-[0.86] contrast-[1.06]"
         />
       )}
-      <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/20 to-black/65 pointer-events-none" />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/28 to-black/72 pointer-events-none" />
 
       {/* Top iOS Lock Screen Clock & Date */}
       <div className="relative z-10 flex flex-col items-center text-center pt-1">
@@ -106,8 +113,15 @@ export const PhoneLockScreen: React.FC<PhoneLockScreenProps> = ({
           <span className="text-[11px] font-medium tracking-wide">{dateText}</span>
         </div>
 
-        <div className="text-[58px] font-semibold font-mono-tabular tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.45)] leading-none mt-0.5">
-          {timeText}
+        <div className="flex items-baseline justify-center gap-1.5 mt-0.5" dir="ltr">
+          <span className="text-[58px] font-semibold font-mono-tabular tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.45)] leading-none">
+            {clockParts.time}
+          </span>
+          {clockParts.period && (
+            <span className="text-[18px] font-bold text-white/85 drop-shadow">
+              {clockParts.period}
+            </span>
+          )}
         </div>
 
         {/* Sleek Translucent Owner Pill */}

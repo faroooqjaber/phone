@@ -145,11 +145,14 @@ export type PhoneWallpaperId =
   | 'alpine-dusk'
   | 'ocean-horizon'
   | 'desert-stars'
-  | 'obsidian-blue'
-  | 'emerald-aurora'
-  | 'royal-gold'
-  | 'crimson-horizon'
-  | 'cyber-violet';
+  | 'coastal-highway'
+  | 'misty-forest'
+  | 'milky-way-lake'
+  | 'rainy-avenue'
+  | 'black-sand-beach'
+  | 'mountain-pass';
+
+export type PhoneTimeFormat = '12h' | '24h';
 
 export type InstallableAppId =
   | 'taghreeda'

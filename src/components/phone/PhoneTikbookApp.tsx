@@ -856,10 +856,18 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     );
   }, [activeLiveStreams, ownerId]);
 
+  const myActiveLiveStream = useMemo(
+    () => activeLiveStreams.find((s) => s.broadcasterOwnerId === ownerId) ?? null,
+    [activeLiveStreams, ownerId]
+  );
+
   const getActiveViewersCount = (streamId: string): number => {
     const cutoff = Date.now() - 75_000;
+    const stream = liveStreams.find((s) => s.id === streamId);
+    const hostOwnerId = stream?.broadcasterOwnerId ?? '';
     return liveViewers.filter((v) => {
       if (v.streamId !== streamId) return false;
+      if (hostOwnerId && v.viewerOwnerId === hostOwnerId) return false;
       const ts = Date.parse(v.lastSeenAt);
       return !Number.isNaN(ts) && ts >= cutoff;
     }).length;
@@ -1023,9 +1031,15 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     copy.tikbook.pkRedirectedToast,
   ]);
 
-  // Real-time Live Viewer Presence Heartbeat (every 30s, cleaned up on exit)
+  // Real-time Live Viewer Presence Heartbeat (non-host viewers only, every 30s, cleaned up on exit)
+  const activeStreamIsHost = Boolean(
+    activeLiveStreamId &&
+      liveStreams.some(
+        (s) => s.id === activeLiveStreamId && s.broadcasterOwnerId === ownerId
+      )
+  );
   useEffect(() => {
-    if (!activeLiveStreamId) return;
+    if (!activeLiveStreamId || activeStreamIsHost) return;
     onJoinLiveRef.current?.(activeLiveStreamId);
     const interval = window.setInterval(() => {
       onJoinLiveRef.current?.(activeLiveStreamId);
@@ -1034,7 +1048,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
       window.clearInterval(interval);
       onLeaveLiveRef.current?.(activeLiveStreamId);
     };
-  }, [activeLiveStreamId]);
+  }, [activeLiveStreamId, activeStreamIsHost]);
 
   // Inbox Activity Feed derived from likes, comments, and followers on my profile/videos
   const inboxItems = useMemo(() => {
@@ -1219,6 +1233,19 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
       onNotify('error', `حسابك محظور من البث المباشر: ${myLiveBan.reason}`);
       return;
     }
+    if (myActiveLiveStream) {
+      onNotify(
+        'error',
+        language === 'en'
+          ? 'You already have an active live stream! Redirected you to your active broadcast.'
+          : 'لديك بث مباشر نشط بالفعل، لا يمكنك فتح أكثر من بث في نفس الوقت. تم فتح بثك القائم.'
+      );
+      setFeedTab('live');
+      setConfirmEndLive(false);
+      setShowGiftDrawer(false);
+      setActiveLiveStreamId(myActiveLiveStream.id);
+      return;
+    }
     setLiveTitleInput('');
     setLiveCharInput('broadcaster');
     setLiveBackdropInput('studio');
@@ -1230,6 +1257,18 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     e.preventDefault();
     if (!myProfile || startingLive) return;
     setStartLiveErr(null);
+    if (myActiveLiveStream) {
+      setShowStartLiveModal(false);
+      setFeedTab('live');
+      setActiveLiveStreamId(myActiveLiveStream.id);
+      onNotify(
+        'error',
+        language === 'en'
+          ? 'You already have an active live stream! Redirected to your active broadcast.'
+          : 'لديك بث مباشر نشط بالفعل، لا يمكنك فتح أكثر من بث في نفس الوقت.'
+      );
+      return;
+    }
     const cleanTitle = liveTitleInput.trim();
     if (!cleanTitle) {
       setStartLiveErr('أدخل عنواناً للبث المباشر.');
@@ -1243,8 +1282,19 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
         characterId: liveCharInput,
         backdropId: liveBackdropInput,
       });
-      if (res.error || !res.stream) {
-        setStartLiveErr(res.error ?? 'تعذر بدء البث المباشر.');
+      if (res.error) {
+        if (res.stream) {
+          setShowStartLiveModal(false);
+          setFeedTab('live');
+          setActiveLiveStreamId(res.stream.id);
+          onNotify('error', res.error);
+          return;
+        }
+        setStartLiveErr(res.error);
+        return;
+      }
+      if (!res.stream) {
+        setStartLiveErr('تعذر بدء البث المباشر.');
         return;
       }
       setShowStartLiveModal(false);
@@ -2006,7 +2056,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
             <Swords className="w-4 h-4 text-amber-400 shrink-0" />
             <div className="min-w-0">
               <p className="text-xs font-extrabold text-white truncate">
-                {language === 'en' ? 'Join PK Challenge' : 'الانضمام إلى تحدي PK'}
+                {language === 'en' ? 'Join PK Challenge' : 'الانضمام إلى جولة التحدي'}
               </p>
               <p className="text-[10px] text-amber-300/90 truncate">
                 {language === 'en'

@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Store,
   Tag,
   Trash2,
   User,
@@ -105,7 +106,6 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
   currentCitizen,
   isAdminSession,
   listings,
-  theme = 'dark',
   language = 'ar',
   onBack,
   onCreateListing,
@@ -114,7 +114,6 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
   onSettleAuction,
   onDeleteListing,
 }) => {
-  const isDark = theme === 'dark';
   const isEn = language === 'en';
   const copy = getPhoneCopy(language);
   const t = copy.market;
@@ -159,13 +158,17 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
     [listings, selectedId]
   );
 
-  useEffect(() => {
-    if (!selectedListing) return;
-    const minNext = selectedListing.highestBidderId
+  const selectedMinNextBid = useMemo(() => {
+    if (!selectedListing) return 0;
+    return selectedListing.highestBidderId
       ? selectedListing.currentBid + Math.max(1, selectedListing.minBidIncrement)
       : selectedListing.price;
-    setBidInput(String(minNext));
-  }, [selectedListing?.id, selectedListing?.currentBid, selectedListing?.highestBidderId]);
+  }, [selectedListing]);
+
+  useEffect(() => {
+    if (!selectedListing) return;
+    setBidInput(String(selectedMinNextBid));
+  }, [selectedListing?.id, selectedMinNextBid]);
 
   const filteredListings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -198,25 +201,25 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
         return {
           label: t.catVehicle,
           icon: Car,
-          badge: isDark
-            ? 'bg-sky-500/15 text-sky-300 border-sky-500/25'
-            : 'bg-sky-50 text-sky-700 border-sky-200',
+          badge: 'bg-sky-500/20 text-sky-300 border-sky-400/30',
+          studioBg: 'from-sky-950/90 via-[#111827] to-[#141821]',
+          iconColor: 'text-sky-400/35',
         };
       case 'property':
         return {
           label: t.catProperty,
           icon: Home,
-          badge: isDark
-            ? 'bg-amber-500/15 text-amber-300 border-amber-500/25'
-            : 'bg-amber-50 text-amber-700 border-amber-200',
+          badge: 'bg-amber-500/20 text-amber-300 border-amber-400/30',
+          studioBg: 'from-amber-950/80 via-[#17161B] to-[#141821]',
+          iconColor: 'text-amber-400/35',
         };
       default:
         return {
           label: t.catRare,
           icon: Sparkles,
-          badge: isDark
-            ? 'bg-purple-500/15 text-purple-300 border-purple-500/25'
-            : 'bg-purple-50 text-purple-700 border-purple-200',
+          badge: 'bg-violet-500/20 text-violet-300 border-violet-400/30',
+          studioBg: 'from-violet-950/85 via-[#151324] to-[#141821]',
+          iconColor: 'text-violet-400/35',
         };
     }
   };
@@ -226,22 +229,22 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
       case 'sold':
         return {
           label: t.statusSold,
-          cls: isDark ? 'bg-emerald-500/15 text-emerald-300' : 'bg-emerald-100 text-emerald-700',
+          cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30',
         };
       case 'ended':
         return {
           label: t.statusEnded,
-          cls: isDark ? 'bg-slate-700/60 text-slate-300' : 'bg-slate-200 text-slate-700',
+          cls: 'bg-slate-600/40 text-slate-300 border-white/15',
         };
       case 'cancelled':
         return {
           label: t.statusCancelled,
-          cls: isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-100 text-rose-700',
+          cls: 'bg-rose-500/20 text-rose-300 border-rose-400/30',
         };
       default:
         return {
           label: t.statusActive,
-          cls: isDark ? 'bg-orange-500/15 text-orange-300' : 'bg-orange-100 text-orange-700',
+          cls: 'bg-orange-500/20 text-orange-300 border-orange-400/30',
         };
     }
   };
@@ -372,34 +375,30 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
   };
 
   return (
-    <div
-      className={`flex-1 flex flex-col overflow-hidden relative ${
-        isDark ? 'bg-[#000000] text-white' : 'bg-[#F2F2F7] text-slate-900'
-      }`}
-    >
-      {/* Header */}
-      <div
-        className={`px-4 pt-3 pb-2.5 border-b space-y-2.5 shrink-0 backdrop-blur-xl ${
-          isDark ? 'bg-[#1C1C1E]/90 border-white/10' : 'bg-white/90 border-slate-200'
-        }`}
-      >
-        <div className="flex items-center justify-between gap-2">
+    <div className="flex-1 flex flex-col overflow-hidden relative bg-[#000000] text-white">
+      {/* Glass Storefront Header */}
+      <div className="px-4 pt-3 pb-3 border-b border-white/10 bg-[#0B0F19]/92 backdrop-blur-xl space-y-2.5 shrink-0">
+        {/* Title + Publish Row */}
+        <div className="flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={onBack}
-              className={`w-9 h-9 flex items-center justify-center rounded-full shrink-0 transition-colors ${
-                isDark
-                  ? 'bg-white/10 text-slate-200 hover:bg-white/20'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
+              className="w-10 h-10 flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white shrink-0 transition-colors"
               aria-label="Back"
             >
               <ArrowRight className={`w-4 h-4 ${isEn ? 'rotate-180' : ''}`} />
             </button>
             <div className="min-w-0">
-              <h2 className="text-sm font-black truncate">{t.title}</h2>
-              <p className="text-[10px] opacity-60 truncate">{t.subtitle}</p>
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-[15px] font-black tracking-tight text-white truncate">
+                  {t.title}
+                </h2>
+                <span className="px-1.5 py-0.5 rounded-md bg-white/10 text-[10px] font-mono-tabular font-bold text-slate-300 shrink-0">
+                  {filteredListings.length}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 truncate">{t.subtitle}</p>
             </div>
           </div>
 
@@ -410,30 +409,24 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                 setFeedback(null);
                 setShowCreateModal(true);
               }}
-              className="min-h-[36px] px-3 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white text-[11px] font-extrabold inline-flex items-center gap-1 shadow-md shrink-0"
+              className="min-h-[40px] px-3.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white text-[11px] font-extrabold inline-flex items-center gap-1.5 shadow-lg shadow-orange-500/20 shrink-0 transition-all active:scale-95"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4" />
               <span>{t.newListing}</span>
             </button>
           )}
         </div>
 
-        {/* Balance + Browse/Mine segmented control */}
+        {/* Segmented Browse/Mine Tabs + Wallet Balance */}
         <div className="flex items-center justify-between gap-2">
-          <div
-            className={`flex-1 p-1 rounded-xl grid grid-cols-2 gap-1 ${
-              isDark ? 'bg-[#090D16]' : 'bg-slate-100'
-            }`}
-          >
+          <div className="flex-1 p-1 rounded-xl bg-[#141821] border border-white/10 grid grid-cols-2 gap-1">
             <button
               type="button"
               onClick={() => setActiveTab('browse')}
-              className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition-colors ${
+              className={`min-h-[36px] rounded-lg text-[11px] font-extrabold transition-colors ${
                 activeTab === 'browse'
                   ? 'bg-orange-500 text-white shadow'
-                  : isDark
-                  ? 'text-slate-400 hover:text-white'
-                  : 'text-slate-600 hover:text-slate-900'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
               {t.browseTab}
@@ -441,12 +434,10 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('mine')}
-              className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition-colors ${
+              className={`min-h-[36px] rounded-lg text-[11px] font-extrabold transition-colors ${
                 activeTab === 'mine'
                   ? 'bg-orange-500 text-white shadow'
-                  : isDark
-                  ? 'text-slate-400 hover:text-white'
-                  : 'text-slate-600 hover:text-slate-900'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
               {t.myListingsTab}
@@ -454,45 +445,37 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
           </div>
 
           {currentCitizen && (
-            <div
-              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-mono-tabular font-bold flex items-center gap-1 shrink-0 ${
-                isDark
-                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
-                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-              }`}
-            >
-              <Wallet className="w-3.5 h-3.5" />
+            <div className="min-h-[44px] px-3 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-300 text-xs font-mono-tabular font-black flex items-center gap-1.5 shrink-0">
+              <Wallet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span>{formatCurrency(currentCitizen.balance ?? 0)}</span>
             </div>
           )}
         </div>
 
-        {/* Search + Filter chips */}
+        {/* Search Input */}
         <div className="relative">
-          <Search className="w-4 h-4 opacity-40 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t.searchPlaceholder}
-            className={`w-full min-h-[36px] pr-9 pl-8 py-1.5 rounded-xl border text-xs focus:outline-none focus:border-orange-500 ${
-              isDark
-                ? 'bg-[#090D16] border-slate-800 text-white placeholder:text-slate-500'
-                : 'bg-slate-100 border-slate-200 text-slate-900 placeholder:text-slate-400'
-            }`}
+            className="w-full min-h-[42px] ps-10 pe-9 py-2 rounded-xl bg-[#141821] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-orange-500 transition-colors"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute left-2 top-1/2 -translate-y-1/2 opacity-60 p-1"
+              className="absolute end-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10"
+              aria-label="Clear search"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        {/* Sale Type + Category Filters */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
           {(
             [
               { id: 'all', label: t.allTypes },
@@ -504,72 +487,68 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
               key={f.id}
               type="button"
               onClick={() => setSaleFilter(f.id)}
-              className={`px-3 py-1 rounded-full text-[10px] font-bold whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[32px] px-3 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors border ${
                 saleFilter === f.id
-                  ? 'bg-orange-500 text-white'
-                  : isDark
-                  ? 'bg-[#090D16] border border-slate-800 text-slate-400'
-                  : 'bg-slate-100 border border-slate-200 text-slate-600'
+                  ? 'bg-orange-500 border-orange-500 text-white'
+                  : 'bg-[#141821] border-white/10 text-slate-400 hover:text-white'
               }`}
             >
               {f.label}
             </button>
           ))}
-          <span className="opacity-25">|</span>
+          <span className="text-white/15 shrink-0">|</span>
           {(
             [
-              { id: 'all', label: t.catAll },
-              { id: 'vehicle', label: t.catVehicle },
-              { id: 'property', label: t.catProperty },
-              { id: 'rare', label: t.catRare },
+              { id: 'all', label: t.catAll, icon: Store },
+              { id: 'vehicle', label: t.catVehicle, icon: Car },
+              { id: 'property', label: t.catProperty, icon: Home },
+              { id: 'rare', label: t.catRare, icon: Sparkles },
             ] as const
-          ).map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setCatFilter(c.id)}
-              className={`px-3 py-1 rounded-full text-[10px] font-bold whitespace-nowrap shrink-0 transition-colors ${
-                catFilter === c.id
-                  ? isDark
-                    ? 'bg-white text-slate-950'
-                    : 'bg-slate-900 text-white'
-                  : isDark
-                  ? 'bg-[#090D16] border border-slate-800 text-slate-400'
-                  : 'bg-slate-100 border border-slate-200 text-slate-600'
-              }`}
-            >
-              {c.label}
-            </button>
-          ))}
+          ).map((c) => {
+            const Icon = c.icon;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setCatFilter(c.id)}
+                className={`min-h-[32px] px-3 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors border ${
+                  catFilter === c.id
+                    ? 'bg-white border-white text-slate-950'
+                    : 'bg-[#141821] border-white/10 text-slate-400 hover:text-white'
+                }`}
+              >
+                <Icon className="w-3 h-3" />
+                <span>{c.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {/* Feedback Banner */}
       {feedback && !selectedListing && !showCreateModal && (
         <div
-          className={`mx-4 mt-3 px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
+          className={`mx-4 mt-3 px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 shrink-0 ${
             feedback.type === 'error'
-              ? 'bg-rose-500/15 border-rose-500/30 text-rose-400'
-              : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+              ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+              : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
           }`}
         >
           <span>{feedback.text}</span>
-          <button type="button" onClick={() => setFeedback(null)}>
+          <button type="button" onClick={() => setFeedback(null)} className="p-1 opacity-80 hover:opacity-100">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Body List */}
+      {/* Storefront Listings Feed */}
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
         {filteredListings.length === 0 ? (
-          <div
-            className={`p-8 rounded-2xl border text-center space-y-2 ${
-              isDark ? 'bg-[#111827]/70 border-slate-800' : 'bg-white border-slate-200'
-            }`}
-          >
-            <Tag className="w-8 h-8 mx-auto opacity-30" />
-            <p className="text-xs font-bold opacity-60">{t.empty}</p>
+          <div className="py-12 px-6 rounded-2xl border border-white/10 bg-[#141821]/70 text-center space-y-2.5">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-slate-400">
+              <Tag className="w-6 h-6" />
+            </div>
+            <p className="text-xs font-bold text-slate-300">{t.empty}</p>
           </div>
         ) : (
           filteredListings.map((item) => {
@@ -586,99 +565,116 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setSelectedId(item.id)}
-                className={`w-full text-start p-3 rounded-2xl border transition-all space-y-2.5 ${
-                  isDark
-                    ? 'bg-[#111827] border-slate-800 hover:border-orange-500/40'
-                    : 'bg-white border-slate-200 hover:border-orange-400 shadow-sm'
-                }`}
+                className="w-full text-start rounded-2xl overflow-hidden bg-[#141821] border border-white/10 hover:border-orange-500/45 transition-all shadow-lg group focus:outline-none"
               >
-                <div className="flex gap-3">
+                {/* Top Visual Showcase */}
+                <div className={`relative h-32 w-full overflow-hidden bg-gradient-to-br ${catMeta.studioBg}`}>
                   {item.imageUrl ? (
-                    <img
-                      src={item.imageUrl}
-                      alt={item.title}
-                      className="w-20 h-20 rounded-xl object-cover shrink-0 border border-white/10"
-                    />
+                    <>
+                      <img
+                        src={item.imageUrl}
+                        alt={item.title}
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#141821] via-transparent to-black/35" />
+                    </>
                   ) : (
-                    <div
-                      className={`w-20 h-20 rounded-xl flex items-center justify-center shrink-0 ${
-                        isDark ? 'bg-[#090D16] text-orange-400' : 'bg-orange-50 text-orange-600'
-                      }`}
-                    >
-                      <CatIcon className="w-7 h-7" />
+                    <div className="w-full h-full flex items-center justify-center relative">
+                      <div className="w-16 h-16 rounded-2xl bg-white/[0.04] border border-white/[0.07] flex items-center justify-center">
+                        <CatIcon className={`w-9 h-9 ${catMeta.iconColor}`} />
+                      </div>
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#141821] via-transparent to-transparent" />
                     </div>
                   )}
 
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span
-                        className={`px-2 py-0.5 rounded-md border text-[10px] font-bold inline-flex items-center gap-1 ${catMeta.badge}`}
-                      >
-                        <CatIcon className="w-3 h-3" />
-                        <span>{catMeta.label}</span>
-                      </span>
-                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${statusMeta.cls}`}>
-                        {statusMeta.label}
-                      </span>
-                    </div>
+                  {/* Top Corner Badges */}
+                  <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2">
+                    <span
+                      className={`px-2.5 py-1 rounded-lg border backdrop-blur-md text-[10px] font-bold inline-flex items-center gap-1 ${catMeta.badge}`}
+                    >
+                      <CatIcon className="w-3 h-3" />
+                      <span>{catMeta.label}</span>
+                    </span>
 
-                    <h3 className="text-xs font-black truncate">{item.title}</h3>
-                    {item.description && (
-                      <p className="text-[11px] opacity-65 line-clamp-1">{item.description}</p>
-                    )}
-
-                    <div className="flex items-center justify-between pt-0.5 gap-2">
-                      <div>
-                        <p className="text-[10px] opacity-55">
-                          {isAuction
-                            ? item.highestBidderId
-                              ? t.highestBid
-                              : t.startingPrice
-                            : t.fixedOnly}
-                        </p>
-                        <p className="text-sm font-mono-tabular font-black text-emerald-400">
-                          {formatCurrency(displayPrice)}
-                        </p>
-                      </div>
-
-                      {isAuction ? (
-                        <div className="text-end">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono-tabular font-bold ${
-                              expired
-                                ? 'bg-amber-500/15 text-amber-400'
-                                : 'bg-orange-500/15 text-orange-400'
-                            }`}
-                          >
-                            <Clock className="w-3 h-3" />
-                            <span>{formatRemainingTime(item.endsAt, nowMs, isEn)}</span>
-                          </span>
-                          <p className="text-[10px] opacity-55 mt-0.5">
-                            {item.bids.length} {isEn ? 'bids' : 'مزايدة'}
-                          </p>
-                        </div>
-                      ) : (
-                        <span className="px-2.5 py-1 rounded-lg bg-orange-500/15 text-orange-400 text-[10px] font-extrabold inline-flex items-center gap-1">
-                          <BadgeDollarSign className="w-3 h-3" />
-                          <span>{t.buyNow}</span>
+                    <div className="flex items-center gap-1.5">
+                      {isAuction && item.status === 'active' && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border backdrop-blur-md text-[10px] font-mono-tabular font-bold ${
+                            expired
+                              ? 'bg-amber-950/80 border-amber-400/35 text-amber-300'
+                              : 'bg-black/70 border-orange-400/35 text-orange-300'
+                          }`}
+                        >
+                          <Clock className="w-3 h-3" />
+                          <span>{formatRemainingTime(item.endsAt, nowMs, isEn)}</span>
+                        </span>
+                      )}
+                      {(!isAuction || item.status !== 'active') && (
+                        <span
+                          className={`px-2 py-1 rounded-lg border backdrop-blur-md text-[10px] font-bold ${statusMeta.cls}`}
+                        >
+                          {statusMeta.label}
                         </span>
                       )}
                     </div>
                   </div>
                 </div>
 
-                <div
-                  className={`pt-2 border-t flex items-center justify-between text-[10px] opacity-65 ${
-                    isDark ? 'border-slate-800/80' : 'border-slate-100'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-1 truncate">
-                    <User className="w-3 h-3" />
-                    <span>
-                      {t.seller}: {item.sellerName} (#{item.sellerNationalId})
-                    </span>
-                  </span>
-                  <span className="font-mono-tabular shrink-0">{formatDateTime(item.createdAt)}</span>
+                {/* Card Details + Action Footer */}
+                <div className="p-3.5 space-y-2.5">
+                  <div className="space-y-1">
+                    <h3 className="text-[14px] font-black text-white truncate leading-snug">
+                      {item.title}
+                    </h3>
+                    {item.description && (
+                      <p className="text-[11px] text-slate-400 line-clamp-1">
+                        {item.description}
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
+                      <span className="inline-flex items-center gap-1 truncate">
+                        <User className="w-3 h-3 text-slate-500 shrink-0" />
+                        <span className="truncate">
+                          {item.sellerName} <span className="font-mono-tabular">#{item.sellerNationalId}</span>
+                        </span>
+                      </span>
+                      <span className="font-mono-tabular shrink-0">{formatDateTime(item.createdAt)}</span>
+                    </div>
+                  </div>
+
+                  {/* Price & Direct CTA Row */}
+                  <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-medium text-slate-400">
+                        {isAuction
+                          ? item.highestBidderId
+                            ? `${t.highestBid} · ${item.bids.length}`
+                            : t.startingPrice
+                          : t.fixedOnly}
+                      </p>
+                      <p className="text-base font-mono-tabular font-black text-emerald-400 leading-tight">
+                        {formatCurrency(displayPrice)}
+                      </p>
+                    </div>
+
+                    {item.status === 'active' ? (
+                      isAuction ? (
+                        <span className="min-h-[38px] px-3.5 rounded-xl bg-orange-500 group-hover:bg-orange-400 text-white text-[11px] font-extrabold inline-flex items-center gap-1.5 shadow-md shadow-orange-500/20 shrink-0 transition-colors">
+                          <Gavel className="w-3.5 h-3.5" />
+                          <span>{isEn ? 'Place Bid' : 'مزايدة'}</span>
+                        </span>
+                      ) : (
+                        <span className="min-h-[38px] px-3.5 rounded-xl bg-emerald-600 group-hover:bg-emerald-500 text-white text-[11px] font-extrabold inline-flex items-center gap-1.5 shadow-md shadow-emerald-600/20 shrink-0 transition-colors">
+                          <BadgeDollarSign className="w-3.5 h-3.5" />
+                          <span>{t.buyNow}</span>
+                        </span>
+                      )
+                    ) : (
+                      <span className="min-h-[38px] px-3 rounded-xl bg-white/10 text-slate-300 text-[11px] font-bold inline-flex items-center shrink-0">
+                        {isEn ? 'Details' : 'التفاصيل'}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </button>
             );
@@ -686,17 +682,15 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
         )}
       </div>
 
-      {/* Listing Detail Modal */}
+      {/* Listing Detail Bottom Sheet */}
       {selectedListing && (
         <div
-          className="absolute inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-end justify-center"
+          className="absolute inset-0 z-30 bg-black/80 backdrop-blur-sm flex items-end justify-center"
           onClick={() => setSelectedId(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-h-[90%] overflow-y-auto rounded-t-3xl border-t p-4 space-y-4 shadow-2xl ${
-              isDark ? 'bg-[#111827] border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'
-            }`}
+            className="w-full max-h-[90%] overflow-y-auto rounded-t-3xl border-t border-white/15 bg-[#141821] text-white p-4 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -713,7 +707,7 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                   );
                 })()}
                 <span
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                  className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold ${
                     getStatusBadge(selectedListing.status).cls
                   }`}
                 >
@@ -723,7 +717,8 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedId(null)}
-                className="w-8 h-8 rounded-full bg-black/10 dark:bg-white/10 flex items-center justify-center"
+                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors"
+                aria-label="Close"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -737,43 +732,39 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
               />
             )}
 
-            <div className="space-y-1">
-              <h3 className="text-base font-black">{selectedListing.title}</h3>
+            <div className="space-y-1.5">
+              <h3 className="text-base font-black text-white">{selectedListing.title}</h3>
               {selectedListing.description && (
-                <p className="text-xs opacity-75 leading-relaxed whitespace-pre-wrap">
+                <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">
                   {selectedListing.description}
                 </p>
               )}
-              <p className="text-[11px] opacity-60 pt-1">
-                {t.seller}: <span className="font-bold">{selectedListing.sellerName}</span> (#
-                {selectedListing.sellerNationalId})
+              <p className="text-[11px] text-slate-400 pt-1">
+                {t.seller}: <span className="font-bold text-slate-200">{selectedListing.sellerName}</span>{' '}
+                <span className="font-mono-tabular">(#{selectedListing.sellerNationalId})</span>
               </p>
               {selectedListing.buyerName && (
                 <p className="text-[11px] text-emerald-400 font-bold">
-                  {isEn ? 'Buyer' : 'المشتري'}: {selectedListing.buyerName} (#
-                  {selectedListing.buyerNationalId})
+                  {isEn ? 'Buyer' : 'المشتري'}: {selectedListing.buyerName}{' '}
+                  <span className="font-mono-tabular">(#{selectedListing.buyerNationalId})</span>
                 </p>
               )}
             </div>
 
             {/* Price & Auction Box */}
-            <div
-              className={`p-3.5 rounded-2xl border space-y-2 ${
-                isDark ? 'bg-[#090D16] border-slate-800' : 'bg-slate-50 border-slate-200'
-              }`}
-            >
+            <div className="p-3.5 rounded-2xl border border-white/10 bg-[#0B0F19] space-y-2.5">
               {selectedListing.saleType === 'fixed' ? (
                 <div className="flex items-center justify-between">
-                  <span className="text-xs opacity-70">{t.fixedOnly}</span>
+                  <span className="text-xs text-slate-400">{t.fixedOnly}</span>
                   <span className="text-xl font-mono-tabular font-black text-emerald-400">
                     {formatCurrency(selectedListing.price)}
                   </span>
                 </div>
               ) : (
                 <>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <div>
-                      <p className="text-[10px] opacity-60">
+                      <p className="text-[10px] text-slate-400">
                         {selectedListing.highestBidderId ? t.highestBid : t.startingPrice}
                       </p>
                       <p className="text-xl font-mono-tabular font-black text-emerald-400">
@@ -785,22 +776,22 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                       </p>
                     </div>
                     <div className="text-end">
-                      <p className="text-[10px] opacity-60">{t.endsIn}</p>
+                      <p className="text-[10px] text-slate-400">{t.endsIn}</p>
                       <p className="text-xs font-mono-tabular font-extrabold text-orange-400">
                         {formatRemainingTime(selectedListing.endsAt, nowMs, isEn)}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between text-[11px] opacity-70 pt-1 border-t border-slate-700/30">
+                  <div className="flex items-center justify-between text-[11px] text-slate-300 pt-2 border-t border-white/10">
                     <span>
                       {t.minIncrement}:{' '}
-                      <strong className="font-mono-tabular">
+                      <strong className="font-mono-tabular text-white">
                         {formatCurrency(Math.max(1, selectedListing.minBidIncrement))}
                       </strong>
                     </span>
                     {selectedListing.highestBidderName && (
                       <span>
-                        {isEn ? 'Leader' : 'المتصدر'}: {selectedListing.highestBidderName}
+                        {isEn ? 'Leader' : 'المتصدر'}: <strong className="text-white">{selectedListing.highestBidderName}</strong>
                       </span>
                     )}
                   </div>
@@ -812,8 +803,8 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
               <div
                 className={`p-3 rounded-xl border text-xs font-bold ${
                   feedback.type === 'error'
-                    ? 'bg-rose-500/15 border-rose-500/30 text-rose-400'
-                    : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                    ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                    : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
                 }`}
               >
                 {feedback.text}
@@ -827,8 +818,8 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                 <div className="space-y-2.5">
                   {selectedListing.saleType === 'fixed' ? (
                     confirmBuyStep ? (
-                      <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
-                        <p className="text-xs font-bold text-center">
+                      <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-2.5">
+                        <p className="text-xs font-bold text-center text-white">
                           {isEn
                             ? `Confirm instant purchase for ${formatCurrency(selectedListing.price)}?`
                             : `تأكيد الشراء الفوري وخصم ${formatCurrency(selectedListing.price)} من البنك؟`}
@@ -838,7 +829,7 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                             type="button"
                             disabled={busy}
                             onClick={() => setConfirmBuyStep(false)}
-                            className="min-h-[44px] rounded-xl bg-slate-700/60 text-xs font-bold"
+                            className="min-h-[44px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white"
                           >
                             {copy.cancel}
                           </button>
@@ -866,16 +857,22 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                     )
                   ) : selectedListing.endsAt && nowMs < Date.parse(selectedListing.endsAt) ? (
                     <div className="space-y-2">
+                      <div className="flex items-center justify-between text-[11px] text-slate-400">
+                        <span>{isEn ? 'Minimum valid bid:' : 'أقل مزايدة مسموحة:'}</span>
+                        <button
+                          type="button"
+                          onClick={() => setBidInput(String(selectedMinNextBid))}
+                          className="text-orange-400 hover:text-orange-300 font-mono-tabular font-bold"
+                        >
+                          {formatCurrency(selectedMinNextBid)}
+                        </button>
+                      </div>
                       <div className="flex gap-2">
                         <input
                           type="number"
                           value={bidInput}
                           onChange={(e) => setBidInput(e.target.value)}
-                          className={`flex-1 min-h-[44px] px-3 rounded-xl border text-sm font-mono-tabular font-bold focus:outline-none focus:border-orange-500 ${
-                            isDark
-                              ? 'bg-[#090D16] border-slate-800 text-white'
-                              : 'bg-slate-50 border-slate-200 text-slate-900'
-                          }`}
+                          className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-[#0B0F19] border border-white/15 text-sm font-mono-tabular font-bold text-white focus:outline-none focus:border-orange-500"
                         />
                         <button
                           type="button"
@@ -930,7 +927,7 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => setConfirmDeleteStep(false)}
-                        className="min-h-[44px] rounded-xl bg-slate-700/60 text-xs font-bold"
+                        className="min-h-[44px] rounded-xl bg-white/10 text-xs font-bold text-white"
                       >
                         {copy.cancel}
                       </button>
@@ -938,7 +935,7 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={handleDeleteAction}
-                        className="min-h-[44px] rounded-xl bg-rose-600 text-white text-xs font-extrabold"
+                        className="min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold"
                       >
                         {busy ? '...' : t.deleteListing}
                       </button>
@@ -947,7 +944,7 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteStep(true)}
-                      className="w-full min-h-[44px] rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-400 text-xs font-extrabold flex items-center justify-center gap-1.5"
+                      className="w-full min-h-[44px] rounded-xl border border-rose-500/30 bg-rose-500/12 hover:bg-rose-500/20 text-rose-300 text-xs font-extrabold flex items-center justify-center gap-1.5"
                     >
                       <Trash2 className="w-4 h-4" />
                       <span>{t.deleteListing}</span>
@@ -959,21 +956,19 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
             {/* Bid History */}
             {selectedListing.saleType === 'auction' && (
               <div className="space-y-2 pt-1">
-                <h4 className="text-xs font-extrabold opacity-80">{t.bidHistory}</h4>
+                <h4 className="text-xs font-extrabold text-slate-300">{t.bidHistory}</h4>
                 {selectedListing.bids.length === 0 ? (
-                  <p className="text-xs opacity-50">{t.noBidsYet}</p>
+                  <p className="text-xs text-slate-500">{t.noBidsYet}</p>
                 ) : (
                   <div className="space-y-1.5 max-h-40 overflow-y-auto">
                     {[...selectedListing.bids].reverse().map((b, idx) => (
                       <div
                         key={`${b.bidderId}-${b.createdAt}-${idx}`}
-                        className={`px-3 py-2 rounded-xl border flex items-center justify-between text-xs ${
-                          isDark ? 'bg-[#090D16] border-slate-800' : 'bg-slate-50 border-slate-200'
-                        }`}
+                        className="px-3 py-2.5 rounded-xl border border-white/10 bg-[#0B0F19] flex items-center justify-between text-xs"
                       >
                         <div>
-                          <span className="font-bold">{b.bidderName}</span>
-                          <span className="text-[10px] opacity-55 ms-1.5 font-mono-tabular">
+                          <span className="font-bold text-white">{b.bidderName}</span>
+                          <span className="text-[10px] text-slate-400 ms-1.5 font-mono-tabular">
                             #{b.bidderNationalId}
                           </span>
                         </div>
@@ -990,32 +985,31 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
         </div>
       )}
 
-      {/* Create Listing Modal */}
+      {/* Create Listing Bottom Sheet */}
       {showCreateModal && (
         <div
-          className="absolute inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-end justify-center"
+          className="absolute inset-0 z-40 bg-black/80 backdrop-blur-sm flex items-end justify-center"
           onClick={() => setShowCreateModal(false)}
         >
           <form
             onSubmit={handleSubmitListing}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-h-[92%] overflow-y-auto rounded-t-3xl border-t p-4 space-y-3 shadow-2xl ${
-              isDark ? 'bg-[#111827] border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'
-            }`}
+            className="w-full max-h-[92%] overflow-y-auto rounded-t-3xl border-t border-white/15 bg-[#141821] text-white p-4 space-y-3.5 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-black">{t.newListing}</h3>
+              <h3 className="text-sm font-black text-white">{t.newListing}</h3>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="w-8 h-8 rounded-full bg-black/10 dark:bg-white/10 flex items-center justify-center"
+                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors"
+                aria-label="Close"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {feedback && (
-              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs font-bold">
+              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-bold">
                 {feedback.text}
               </div>
             )}
@@ -1032,12 +1026,10 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                   key={c.id}
                   type="button"
                   onClick={() => setNewCategory(c.id)}
-                  className={`min-h-[38px] rounded-xl text-[11px] font-bold border transition-colors ${
+                  className={`min-h-[40px] rounded-xl text-[11px] font-bold border transition-colors ${
                     newCategory === c.id
                       ? 'bg-orange-500 border-orange-500 text-white'
-                      : isDark
-                      ? 'bg-[#090D16] border-slate-800 text-slate-400'
-                      : 'bg-slate-50 border-slate-200 text-slate-600'
+                      : 'bg-[#0B0F19] border-white/10 text-slate-400 hover:text-white'
                   }`}
                 >
                   {c.label}
@@ -1056,12 +1048,10 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                   key={s.id}
                   type="button"
                   onClick={() => setNewSaleType(s.id)}
-                  className={`min-h-[38px] rounded-xl text-[11px] font-bold border transition-colors ${
+                  className={`min-h-[40px] rounded-xl text-[11px] font-bold border transition-colors ${
                     newSaleType === s.id
                       ? 'bg-blue-600 border-blue-600 text-white'
-                      : isDark
-                      ? 'bg-[#090D16] border-slate-800 text-slate-400'
-                      : 'bg-slate-50 border-slate-200 text-slate-600'
+                      : 'bg-[#0B0F19] border-white/10 text-slate-400 hover:text-white'
                   }`}
                 >
                   {s.label}
@@ -1069,25 +1059,21 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
               ))}
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <input
                 type="text"
                 required
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder={isEn ? 'Item / Vehicle / Property title' : 'عنوان الإعلان (مثلاً: مرسيدس G63 نظيفة)'}
-                className={`w-full min-h-[42px] px-3 rounded-xl border text-xs ${
-                  isDark ? 'bg-[#090D16] border-slate-800 text-white' : 'bg-slate-50 border-slate-200'
-                }`}
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0F19] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-orange-500"
               />
               <textarea
                 rows={2}
                 value={newDesc}
                 onChange={(e) => setNewDesc(e.target.value)}
                 placeholder={isEn ? 'Details, mileage, location...' : 'التفاصيل والمواصفات...'}
-                className={`w-full px-3 py-2 rounded-xl border text-xs resize-none ${
-                  isDark ? 'bg-[#090D16] border-slate-800 text-white' : 'bg-slate-50 border-slate-200'
-                }`}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0F19] border border-white/10 text-xs text-white placeholder:text-slate-500 resize-none focus:outline-none focus:border-orange-500"
               />
               <input
                 type="number"
@@ -1102,35 +1088,29 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                     ? 'Fixed Price ($)'
                     : 'السعر الثابت ($)'
                 }
-                className={`w-full min-h-[42px] px-3 rounded-xl border text-xs font-mono-tabular ${
-                  isDark ? 'bg-[#090D16] border-slate-800 text-white' : 'bg-slate-50 border-slate-200'
-                }`}
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0F19] border border-white/10 text-xs font-mono-tabular text-white placeholder:text-slate-500 focus:outline-none focus:border-orange-500"
               />
 
               {newSaleType === 'auction' && (
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[10px] opacity-65 block mb-1">{t.minIncrement} ($)</label>
+                    <label className="text-[10px] text-slate-400 block mb-1">{t.minIncrement} ($)</label>
                     <input
                       type="number"
                       min={1}
                       value={newIncrement}
                       onChange={(e) => setNewIncrement(e.target.value)}
-                      className={`w-full min-h-[40px] px-3 rounded-xl border text-xs font-mono-tabular ${
-                        isDark ? 'bg-[#090D16] border-slate-800 text-white' : 'bg-slate-50 border-slate-200'
-                      }`}
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#0B0F19] border border-white/10 text-xs font-mono-tabular text-white"
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] opacity-65 block mb-1">
+                    <label className="text-[10px] text-slate-400 block mb-1">
                       {isEn ? 'Duration (Hours)' : 'مدة المزاد (ساعات)'}
                     </label>
                     <select
                       value={newDurationHours}
                       onChange={(e) => setNewDurationHours(e.target.value)}
-                      className={`w-full min-h-[40px] px-3 rounded-xl border text-xs ${
-                        isDark ? 'bg-[#090D16] border-slate-800 text-white' : 'bg-slate-50 border-slate-200'
-                      }`}
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#0B0F19] border border-white/10 text-xs text-white"
                     >
                       <option value="1">1 {isEn ? 'hour' : 'ساعة'}</option>
                       <option value="6">6 {isEn ? 'hours' : 'ساعات'}</option>
@@ -1144,13 +1124,7 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
               )}
 
               <div className="flex items-center gap-2">
-                <label
-                  className={`flex-1 min-h-[40px] px-3 rounded-xl border border-dashed flex items-center justify-center gap-1.5 text-[11px] font-bold cursor-pointer ${
-                    isDark
-                      ? 'bg-[#090D16] border-slate-700 text-slate-300'
-                      : 'bg-slate-50 border-slate-300 text-slate-700'
-                  }`}
-                >
+                <label className="flex-1 min-h-[44px] px-3 rounded-xl border border-dashed border-white/20 bg-[#0B0F19] hover:border-orange-400/50 text-slate-300 flex items-center justify-center gap-1.5 text-[11px] font-bold cursor-pointer transition-colors">
                   <ImagePlus className="w-4 h-4 text-orange-400" />
                   <span>{isEn ? 'Attach Photo (optional)' : 'إرفاق صورة (اختياري)'}</span>
                   <input type="file" accept="image/*" onChange={handleImagePick} className="hidden" />
@@ -1159,7 +1133,8 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
                   <button
                     type="button"
                     onClick={() => setNewImageUrl('')}
-                    className="px-3 min-h-[40px] rounded-xl bg-rose-500/15 text-rose-400 text-[11px] font-bold"
+                    className="px-3.5 min-h-[44px] rounded-xl bg-rose-500/15 text-rose-300 text-[11px] font-bold"
+                    aria-label="Remove photo"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -1177,7 +1152,7 @@ export const PhoneMarketApp: React.FC<PhoneMarketAppProps> = ({
             <button
               type="submit"
               disabled={busy}
-              className="w-full min-h-[46px] rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 text-white text-xs font-extrabold shadow-lg"
+              className="w-full min-h-[46px] rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white text-xs font-extrabold shadow-lg transition-all"
             >
               {busy ? '...' : t.newListing}
             </button>

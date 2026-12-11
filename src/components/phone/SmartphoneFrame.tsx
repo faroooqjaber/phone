@@ -16,8 +16,10 @@ import {
   PhoneLanguage,
   PhoneNotificationItem,
   PhoneThemeMode,
+  PhoneTimeFormat,
 } from '../../types/mdt';
 import { getPhoneCopy } from '../../utils/phoneI18n';
+import { formatPhoneClockTime } from '../../utils/phoneThemes';
 import { IosAppIcon } from './IosAppIcons';
 
 interface SmartphoneFrameProps {
@@ -27,6 +29,7 @@ interface SmartphoneFrameProps {
   onLockDevice?: () => void;
   theme?: PhoneThemeMode;
   language?: PhoneLanguage;
+  timeFormat?: PhoneTimeFormat;
   notifications?: PhoneNotificationItem[];
   activeBanner?: PhoneNotificationItem | null;
   onDismissBanner?: () => void;
@@ -43,6 +46,7 @@ export const SmartphoneFrame: React.FC<SmartphoneFrameProps> = ({
   onLockDevice,
   theme = 'dark',
   language = 'ar',
+  timeFormat = '12h',
   notifications = [],
   activeBanner = null,
   onDismissBanner,
@@ -57,18 +61,11 @@ export const SmartphoneFrame: React.FC<SmartphoneFrameProps> = ({
   const isDark = theme === 'dark';
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 30000);
+    const timer = setInterval(() => setNow(new Date()), 15000);
     return () => clearInterval(timer);
   }, []);
 
-  const formattedTime = new Intl.DateTimeFormat(
-    language === 'en' ? 'en-US' : 'ar-SA-u-nu-latn',
-    {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }
-  ).format(now);
+  const formattedTime = formatPhoneClockTime(now, timeFormat, language);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -324,10 +321,7 @@ export const SmartphoneFrame: React.FC<SmartphoneFrameProps> = ({
                         {n.body}
                       </p>
                       <span className="text-[10px] opacity-50 mt-1 block font-mono-tabular">
-                        {new Date(n.createdAt).toLocaleTimeString(
-                          language === 'en' ? 'en-US' : 'ar-SA-u-nu-latn',
-                          { hour: '2-digit', minute: '2-digit' }
-                        )}
+                        {formatPhoneClockTime(new Date(n.createdAt), timeFormat, language)}
                       </span>
                     </div>
                   </button>

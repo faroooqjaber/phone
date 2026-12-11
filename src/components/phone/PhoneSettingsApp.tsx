@@ -5,8 +5,8 @@ import {
   BellRing,
   Camera,
   Check,
+  Clock,
   Globe,
-  Image as ImageIcon,
   KeyRound,
   Link2,
   Palette,
@@ -20,12 +20,17 @@ import {
   Citizen,
   PhoneLanguage,
   PhoneThemeMode,
+  PhoneTimeFormat,
   PhoneWallpaperId,
   UserAccount,
 } from '../../types/mdt';
 import { getCitizenFullName } from '../../utils/mdtHelpers';
 import { getPhoneCopy } from '../../utils/phoneI18n';
-import { AVATAR_PRESETS, PHONE_WALLPAPERS } from '../../utils/phoneThemes';
+import {
+  AVATAR_PRESETS,
+  formatPhoneClockTime,
+  PHONE_WALLPAPERS,
+} from '../../utils/phoneThemes';
 import {
   getBrowserPushEnabled,
   getNotificationPermission,
@@ -48,12 +53,14 @@ interface PhoneSettingsAppProps {
   currentPin: string;
   currentTheme: PhoneThemeMode;
   currentLanguage: PhoneLanguage;
+  timeFormat: PhoneTimeFormat;
   soundNotificationsEnabled?: boolean;
   browserNotifPerm?: BrowserNotificationPermissionState;
   onBrowserNotifPermChange?: (perm: BrowserNotificationPermissionState) => void;
   onBack: () => void;
   onSaveAvatar: (avatarUrl: string) => void;
   onSaveWallpaper: (wallpaperId: PhoneWallpaperId) => void;
+  onSaveTimeFormat: (format: PhoneTimeFormat) => void;
   onSavePreferences: (prefs: {
     phonePin?: string;
     phoneTheme?: PhoneThemeMode;
@@ -70,12 +77,14 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
   currentWallpaperId,
   currentPin,
   currentLanguage,
+  timeFormat,
   soundNotificationsEnabled = true,
   browserNotifPerm,
   onBrowserNotifPermChange,
   onBack,
   onSaveAvatar,
   onSaveWallpaper,
+  onSaveTimeFormat,
   onSavePreferences,
 }) => {
   const copy = getPhoneCopy(currentLanguage);
@@ -290,12 +299,12 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
           </button>
         </section>
 
-        {/* Language Group */}
+        {/* Language & Clock Format Group */}
         <div className="space-y-1.5">
           <p className={sectionLabelClass}>{copy.settings.appearanceSection}</p>
           <section className={groupCardClass}>
             {/* Language Row */}
-            <div className="p-3.5 space-y-2.5">
+            <div className={`p-3.5 space-y-2.5 border-b ${rowDividerClass}`}>
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-500 to-cyan-500 text-white flex items-center justify-center shadow-sm">
                   <Globe className="w-3.5 h-3.5" />
@@ -303,20 +312,14 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
                 <span className="text-xs font-bold">{copy.settings.languageLabel}</span>
               </div>
 
-              <div
-                className={`grid grid-cols-2 p-1 rounded-xl ${
-                  isDark ? 'bg-black/60' : 'bg-slate-100'
-                }`}
-              >
+              <div className="grid grid-cols-2 p-1 rounded-xl bg-black/60">
                 <button
                   type="button"
                   disabled={savingPref}
                   onClick={() => onSavePreferences({ phoneLanguage: 'ar' })}
-                  className={`py-2 px-3 rounded-lg text-xs font-bold transition-all ${
+                  className={`min-h-[38px] py-2 px-3 rounded-lg text-xs font-bold transition-all ${
                     currentLanguage === 'ar'
-                      ? isDark
-                        ? 'bg-[#2C2C2E] text-white shadow'
-                        : 'bg-white text-slate-900 shadow-sm'
+                      ? 'bg-[#2C2C2E] text-white shadow'
                       : 'opacity-60 hover:opacity-100'
                   }`}
                 >
@@ -327,15 +330,54 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
                   type="button"
                   disabled={savingPref}
                   onClick={() => onSavePreferences({ phoneLanguage: 'en' })}
-                  className={`py-2 px-3 rounded-lg text-xs font-bold transition-all ${
+                  className={`min-h-[38px] py-2 px-3 rounded-lg text-xs font-bold transition-all ${
                     currentLanguage === 'en'
-                      ? isDark
-                        ? 'bg-[#2C2C2E] text-white shadow'
-                        : 'bg-white text-slate-900 shadow-sm'
+                      ? 'bg-[#2C2C2E] text-white shadow'
                       : 'opacity-60 hover:opacity-100'
                   }`}
                 >
                   English (EN)
+                </button>
+              </div>
+            </div>
+
+            {/* Clock Format (12h / 24h) Row */}
+            <div className="p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-blue-600 text-white flex items-center justify-center shadow-sm">
+                    <Clock className="w-3.5 h-3.5" />
+                  </span>
+                  <span className="text-xs font-bold">{copy.settings.timeFormatLabel}</span>
+                </div>
+                <span className="text-[11px] font-mono-tabular font-bold text-sky-400">
+                  {formatPhoneClockTime(new Date(), timeFormat, currentLanguage)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 p-1 rounded-xl bg-black/60">
+                <button
+                  type="button"
+                  onClick={() => onSaveTimeFormat('12h')}
+                  className={`min-h-[38px] py-2 px-2.5 rounded-lg text-xs font-bold transition-all ${
+                    timeFormat === '12h'
+                      ? 'bg-[#2C2C2E] text-white shadow'
+                      : 'opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  {copy.settings.time12h}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onSaveTimeFormat('24h')}
+                  className={`min-h-[38px] py-2 px-2.5 rounded-lg text-xs font-bold transition-all ${
+                    timeFormat === '24h'
+                      ? 'bg-[#2C2C2E] text-white shadow'
+                      : 'opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  {copy.settings.time24h}
                 </button>
               </div>
             </div>
@@ -709,6 +751,7 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
                 const active = currentWallpaperId === wp.id;
                 const label = isEn ? wp.nameEn : wp.name;
                 const sub = isEn ? wp.subtitleEn : wp.subtitle;
+                const sampleTime = formatPhoneClockTime(new Date(), timeFormat, currentLanguage);
                 return (
                   <button
                     key={wp.id}
@@ -716,38 +759,34 @@ export const PhoneSettingsApp: React.FC<PhoneSettingsAppProps> = ({
                     onClick={() => onSaveWallpaper(wp.id)}
                     className={`group rounded-2xl border overflow-hidden text-start transition-all ${
                       active
-                        ? 'border-blue-500 ring-2 ring-blue-500/40'
-                        : isDark
-                          ? 'bg-black/40 border-white/[0.08] hover:border-white/20'
-                          : 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                        ? 'border-blue-500 ring-2 ring-blue-500/45 bg-blue-500/5'
+                        : 'bg-black/45 border-white/[0.08] hover:border-white/25'
                     }`}
                   >
-                    <div className={`relative h-28 w-full overflow-hidden ${wp.previewClass}`}>
-                      {wp.imageUrl ? (
-                        <img
-                          src={wp.imageUrl}
-                          alt={label}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center">
-                          <ImageIcon className="w-5 h-5 text-white/40" />
-                        </div>
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25 pointer-events-none" />
-                      <span className="absolute top-2 inset-x-0 text-center text-[11px] font-bold text-white/90 tracking-tight font-mono-tabular drop-shadow">
-                        09:41
+                    <div className={`relative h-32 w-full overflow-hidden ${wp.previewClass}`}>
+                      <img
+                        src={wp.imageUrl}
+                        alt={label}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover brightness-[0.86] contrast-[1.06] group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-black/45 pointer-events-none" />
+                      <div className="absolute top-1.5 left-1/2 -translate-x-1/2 w-8 h-1.5 rounded-full bg-black/80 border border-white/10" />
+                      <span
+                        dir="ltr"
+                        className="absolute top-4 inset-x-0 text-center text-[12px] font-bold text-white/95 tracking-tight font-mono-tabular [text-shadow:0_1px_4px_rgba(0,0,0,0.9)]"
+                      >
+                        {sampleTime}
                       </span>
                       {active && (
-                        <span className="absolute bottom-2 left-2 w-5 h-5 rounded-full bg-blue-500 text-white flex items-center justify-center shadow">
+                        <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-blue-500 text-white flex items-center justify-center shadow-md">
                           <Check className="w-3 h-3" />
                         </span>
                       )}
                     </div>
-                    <div className="p-2">
-                      <p className="text-[11px] font-extrabold truncate">{label}</p>
-                      <p className="text-[9.5px] opacity-60 truncate">{sub}</p>
+                    <div className="p-2.5 bg-[#11141D]">
+                      <p className="text-[11px] font-extrabold truncate text-white">{label}</p>
+                      <p className="text-[9.5px] text-slate-400 truncate mt-0.5">{sub}</p>
                     </div>
                   </button>
                 );

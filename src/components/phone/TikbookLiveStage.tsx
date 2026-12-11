@@ -1450,7 +1450,7 @@ export const TikbookLiveStage: React.FC<TikbookLiveStageProps> = ({
             {stream.pkActive && (
               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[9px] font-black shadow">
                 <Swords className="w-2.5 h-2.5" />
-                <span>PK</span>
+                <span>جولة</span>
               </span>
             )}
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/60 border border-white/15 text-white text-[10px] font-mono-tabular font-bold">

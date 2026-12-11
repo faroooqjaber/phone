@@ -6,6 +6,8 @@ import {
   LogOut,
   Minus,
   Pencil,
+  Settings,
+  Wallet,
 } from 'lucide-react';
 import {
   Citizen,
@@ -395,96 +397,104 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
           src={wallpaperImg}
           alt=""
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none brightness-[0.82] contrast-[1.06] saturate-[1.06]"
         />
       )}
-      <div
-        className={`absolute inset-0 pointer-events-none ${
-          isDark
-            ? 'bg-gradient-to-b from-black/25 via-transparent to-black/45'
-            : 'bg-gradient-to-b from-black/20 via-transparent to-black/40'
-        }`}
-      />
+      <div className="absolute inset-0 pointer-events-none bg-black/22" />
+      <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-black/50 via-black/20 to-black/68" />
 
-      {/* Slim iOS Top Capsule Bar (Minimal, Clutter-Free) */}
-      <div className="relative z-10 space-y-2 shrink-0">
+      {/* Redesigned iOS Dark-Glass User Profile Card */}
+      <div className="relative z-10 shrink-0">
         <div
-          className={`px-3 py-2 rounded-[22px] backdrop-blur-2xl border shadow-md flex items-center justify-between gap-2 ${
+          className={`px-3.5 py-2.5 rounded-[24px] backdrop-blur-2xl border shadow-xl ${
             isDark
-              ? 'bg-black/38 border-white/15 text-white'
-              : 'bg-white/65 border-white/75 text-slate-900'
+              ? 'bg-[#0B0F19]/75 border-white/15 text-white'
+              : 'bg-[#0B0F19]/75 border-white/15 text-white'
           }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <AvatarBadge
-              avatarUrl={avatarUrl}
-              name={displayName}
-              sizeClass="w-8 h-8"
-              textClass="text-[11px]"
-            />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h2 className="text-xs font-bold truncate leading-tight">{displayName}</h2>
-                {!isAdminSession && citizen && (
-                  <span
-                    className={`text-[10px] font-mono-tabular font-semibold opacity-70 shrink-0`}
-                  >
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AvatarBadge
+                avatarUrl={avatarUrl}
+                name={displayName}
+                sizeClass="w-10 h-10 ring-1 ring-white/15"
+                textClass="text-xs"
+              />
+              <div className="min-w-0">
+                <h2 className="text-[13px] font-extrabold text-white truncate leading-snug">
+                  {displayName}
+                </h2>
+                {!isAdminSession && citizen ? (
+                  <p className="text-[11px] font-mono-tabular font-semibold text-slate-300/80 truncate leading-tight mt-0.5">
                     #{citizen.nationalId}
-                  </span>
+                  </p>
+                ) : (
+                  <p className="text-[11px] font-semibold text-slate-300/80 truncate leading-tight mt-0.5">
+                    {cityName}
+                  </p>
                 )}
               </div>
-              {citizen && !isAdminSession ? (
-                <p
-                  className={`text-[11px] font-mono-tabular font-extrabold leading-tight mt-0.5 ${
-                    isDark ? 'text-emerald-400' : 'text-emerald-700'
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {!isAdminSession && onUninstallApp && (
+                <button
+                  type="button"
+                  onClick={() => setEditMode((v) => !v)}
+                  className={`h-8 px-2.5 rounded-xl text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${
+                    editMode
+                      ? 'bg-blue-500 text-white shadow'
+                      : 'bg-white/10 text-white/90 hover:bg-white/20 border border-white/10'
                   }`}
                 >
-                  {formatCurrency(citizen.balance ?? 0)}
-                </p>
-              ) : (
-                <p className="text-[10px] opacity-65 truncate">{cityName}</p>
+                  {editMode ? <Check className="w-3 h-3" /> : <Pencil className="w-2.5 h-2.5" />}
+                  <span>{editMode ? copy.doneEdit : copy.editHome}</span>
+                </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => onOpenApp('settings')}
+                className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-white/85 flex items-center justify-center transition-colors"
+                title={copy.appNames.settings}
+                aria-label={copy.appNames.settings}
+              >
+                <Settings className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onLogout}
+                className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/25 text-rose-300 flex items-center justify-center transition-colors"
+                title={copy.logout}
+                aria-label={copy.logout}
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {!isAdminSession && onUninstallApp && (
-              <button
-                type="button"
-                onClick={() => setEditMode((v) => !v)}
-                className={`px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${
-                  editMode
-                    ? 'bg-blue-500 text-white shadow'
-                    : isDark
-                    ? 'bg-white/12 text-white/90 hover:bg-white/20'
-                    : 'bg-black/10 text-slate-800 hover:bg-black/15'
-                }`}
-              >
-                {editMode ? <Check className="w-3 h-3" /> : <Pencil className="w-2.5 h-2.5" />}
-                <span>{editMode ? copy.doneEdit : copy.editHome}</span>
-              </button>
-            )}
-
+          {citizen && !isAdminSession && (
             <button
               type="button"
-              onClick={onLogout}
-              className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
-                isDark
-                  ? 'bg-white/12 hover:bg-white/22 text-white/85'
-                  : 'bg-black/10 hover:bg-black/15 text-slate-700'
-              }`}
-              title={copy.logout}
-              aria-label={copy.logout}
+              onClick={() => onOpenApp('bank')}
+              className="w-full mt-2 pt-2 border-t border-white/10 flex items-center justify-between text-start group focus:outline-none"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300/85 group-hover:text-white transition-colors">
+                <Wallet className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{language === 'en' ? 'Bank Balance' : 'الرصيد البنكي'}</span>
+              </span>
+              <span className="text-[13px] font-mono-tabular font-black text-emerald-400 group-hover:text-emerald-300 transition-colors">
+                {formatCurrency(citizen.balance ?? 0)}
+              </span>
             </button>
-          </div>
+          )}
         </div>
       </div>
 
       {/* Authentic 4-Column iPhone App Grid */}
       <div
-        className="relative z-10 flex-1 min-h-0 flex flex-col justify-start pt-4 overflow-hidden select-none touch-pan-y"
+        className="relative z-10 flex-1 min-h-0 flex flex-col justify-start pt-3 overflow-hidden select-none touch-pan-y"
         dir="ltr"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -560,7 +570,7 @@ export const PhoneHomeScreen: React.FC<PhoneHomeScreenProps> = ({
                       )}
                     </div>
 
-                    <span className="text-[11px] font-semibold text-white leading-tight text-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] whitespace-nowrap max-w-[78px] truncate">
+                    <span className="text-[11.5px] font-bold text-white leading-tight text-center [text-shadow:0_1px_2px_rgba(0,0,0,0.98),0_2px_8px_rgba(0,0,0,0.92)] whitespace-nowrap max-w-[78px] truncate">
                       {app.label}
                     </span>
                   </div>

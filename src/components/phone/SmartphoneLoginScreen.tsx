@@ -73,10 +73,10 @@ export const SmartphoneLoginScreen: React.FC<SmartphoneLoginScreenProps> = ({
           src={wallpaperImg}
           alt=""
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none brightness-[0.84] contrast-[1.06]"
         />
       )}
-      <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/35 to-black/75 pointer-events-none" />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/38 to-black/78 pointer-events-none" />
 
       {/* Sleek iOS Lock/Welcome Header */}
       <div className="relative z-10 flex flex-col items-center text-center pt-5 pb-6">

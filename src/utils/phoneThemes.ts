@@ -1,10 +1,16 @@
-import { PhoneWallpaperId } from '../types/mdt';
+import { PhoneLanguage, PhoneTimeFormat, PhoneWallpaperId } from '../types/mdt';
 import wpIosTitanium from '../assets/images/wallpaper_ios_glass_1796651286200.jpg';
 import wpCityNight from '../assets/images/wallpaper_city_night_1796651286519.jpg';
 import wpSupercarNight from '../assets/images/wallpaper_supercar_night_1796651286598.jpg';
 import wpAlpineDusk from '../assets/images/wallpaper_alpine_dusk_1796651287394.jpg';
 import wpOceanHorizon from '../assets/images/wallpaper_ocean_horizon_1796651285869.jpg';
 import wpDesertStars from '../assets/images/wallpaper_desert_stars_1796651287923.jpg';
+import wpCoastalHighway from '../assets/images/wallpaper_coastal_highway_1797012283452.jpg';
+import wpMistyForest from '../assets/images/wallpaper_misty_pine_forest_1797012283689.jpg';
+import wpMilkyWayLake from '../assets/images/wallpaper_milky_way_lake_1797012284406.jpg';
+import wpRainyAvenue from '../assets/images/wallpaper_rainy_street_night_1797012284884.jpg';
+import wpBlackSand from '../assets/images/wallpaper_black_sand_waves_1797012284811.jpg';
+import wpMountainPass from '../assets/images/wallpaper_mountain_pass_dusk_1797012285425.jpg';
 
 export interface WallpaperOption {
   id: PhoneWallpaperId;
@@ -15,7 +21,7 @@ export interface WallpaperOption {
   className: string;
   previewClass: string;
   accentRing: string;
-  imageUrl?: string;
+  imageUrl: string;
 }
 
 export const PHONE_WALLPAPERS: WallpaperOption[] = [
@@ -25,8 +31,8 @@ export const PHONE_WALLPAPERS: WallpaperOption[] = [
     nameEn: 'iOS Titanium Glass',
     subtitle: 'تموجات زجاجية زرقاء وتيتانيوم داكن',
     subtitleEn: 'Sculpted deep sapphire & titanium waves',
-    className: 'wallpaper-obsidian-blue',
-    previewClass: 'bg-gradient-to-br from-sky-600/50 via-slate-900 to-[#050811]',
+    className: 'wallpaper-photo-base',
+    previewClass: 'bg-[#05070d]',
     accentRing: 'ring-sky-400',
     imageUrl: wpIosTitanium,
   },
@@ -36,21 +42,54 @@ export const PHONE_WALLPAPERS: WallpaperOption[] = [
     nameEn: 'City Skyline Night',
     subtitle: 'أضواء الأبراج وانعكاس الواجهة البحرية',
     subtitleEn: 'High-rise city lights over calm water',
-    className: 'wallpaper-obsidian-blue',
-    previewClass: 'bg-gradient-to-br from-amber-500/40 via-slate-900 to-[#060913]',
+    className: 'wallpaper-photo-base',
+    previewClass: 'bg-[#05070d]',
     accentRing: 'ring-amber-400',
     imageUrl: wpCityNight,
+  },
+  {
+    id: 'rainy-avenue',
+    name: 'جادة المطر الليلية',
+    nameEn: 'Rainy City Avenue',
+    subtitle: 'انعكاسات الأضواء على شوارع المدينة بعد المطر',
+    subtitleEn: 'Wet asphalt streetlights & urban skyline',
+    className: 'wallpaper-photo-base',
+    previewClass: 'bg-[#05070d]',
+    accentRing: 'ring-amber-300',
+    imageUrl: wpRainyAvenue,
   },
   {
     id: 'supercar-night',
     name: 'الشارع الليلي والسباق',
     nameEn: 'Midnight Supercar',
-    subtitle: 'أضواء النيون وإسفلت المدينة بعد المطر',
+    subtitle: 'أضواء النيون وإسفلت المدينة ليلاً',
     subtitleEn: 'Rain-slicked midnight avenue reflections',
-    className: 'wallpaper-crimson-horizon',
-    previewClass: 'bg-gradient-to-br from-rose-500/40 via-slate-900 to-[#070811]',
+    className: 'wallpaper-photo-base',
+    previewClass: 'bg-[#05070d]',
     accentRing: 'ring-rose-400',
     imageUrl: wpSupercarNight,
+  },
+  {
+    id: 'milky-way-lake',
+    name: 'مجرة درب التبانة والبحيرة',
+    nameEn: 'Milky Way Lake',
+    subtitle: 'سماء مرصعة بالنجوم تنعكس فوق بحيرة جبلية',
+    subtitleEn: 'Starry night sky reflected on alpine lake',
+    className: 'wallpaper-photo-base',
+    previewClass: 'bg-[#05070d]',
+    accentRing: 'ring-indigo-400',
+    imageUrl: wpMilkyWayLake,
+  },
+  {
+    id: 'desert-stars',
+    name: 'صحراء النجوم الذهبية',
+    nameEn: 'Desert Starlight',
+    subtitle: 'كثبان رملية تحت سماء المجرة الصافية',
+    subtitleEn: 'Golden dunes beneath starry night sky',
+    className: 'wallpaper-photo-base',
+    previewClass: 'bg-[#05070d]',
+    accentRing: 'ring-amber-300',
+    imageUrl: wpDesertStars,
   },
   {
     id: 'alpine-dusk',
@@ -58,10 +97,32 @@ export const PHONE_WALLPAPERS: WallpaperOption[] = [
     nameEn: 'Alpine Dusk Peaks',
     subtitle: 'جبال ثلجية وسماء بنفسجية صافية',
     subtitleEn: 'Twilight snow peaks in violet mist',
-    className: 'wallpaper-cyber-violet',
-    previewClass: 'bg-gradient-to-br from-indigo-500/40 via-slate-900 to-[#080714]',
+    className: 'wallpaper-photo-base',
+    previewClass: 'bg-[#05070d]',
     accentRing: 'ring-indigo-400',
     imageUrl: wpAlpineDusk,
+  },
+  {
+    id: 'mountain-pass',
+    name: 'طريق الممر الجبلي',
+    nameEn: 'Granite Mountain Pass',
+    subtitle: 'منعطفات الطريق بين القمم الجبلية عند الغروب',
+    subtitleEn: 'Winding alpine road at late twilight',
+    className: 'wallpaper-photo-base',
+    previewClass: 'bg-[#05070d]',
+    accentRing: 'ring-orange-400',
+    imageUrl: wpMountainPass,
+  },
+  {
+    id: 'coastal-highway',
+    name: 'طريق الساحل البحري',
+    nameEn: 'Coastal Cliff Highway',
+    subtitle: 'طريق ساحلي متعرج على جرف البحر وقت الغسق',
+    subtitleEn: 'Winding cliffside road above dark ocean',
+    className: 'wallpaper-photo-base',
+    previewClass: 'bg-[#05070d]',
+    accentRing: 'ring-sky-400',
+    imageUrl: wpCoastalHighway,
   },
   {
     id: 'ocean-horizon',
@@ -69,71 +130,32 @@ export const PHONE_WALLPAPERS: WallpaperOption[] = [
     nameEn: 'Ocean Twilight',
     subtitle: 'شاطئ هادئ ومياه تركوازية عميقة',
     subtitleEn: 'Serene dark ocean tide at blue hour',
-    className: 'wallpaper-emerald-aurora',
-    previewClass: 'bg-gradient-to-br from-cyan-500/40 via-teal-950 to-[#040c10]',
+    className: 'wallpaper-photo-base',
+    previewClass: 'bg-[#05070d]',
     accentRing: 'ring-cyan-400',
     imageUrl: wpOceanHorizon,
   },
   {
-    id: 'desert-stars',
-    name: 'صحراء النجوم الذهبية',
-    nameEn: 'Desert Starlight',
-    subtitle: 'كثبان رملية تحت سماء المجرة',
-    subtitleEn: 'Golden dunes beneath starry night sky',
-    className: 'wallpaper-royal-gold',
-    previewClass: 'bg-gradient-to-br from-amber-500/35 via-stone-900 to-[#07070b]',
-    accentRing: 'ring-amber-300',
-    imageUrl: wpDesertStars,
+    id: 'black-sand-beach',
+    name: 'شاطئ الرمال البركانية',
+    nameEn: 'Volcanic Black Shore',
+    subtitle: 'أمواج المحيط البيضاء فوق الرمال البركانية السوداء',
+    subtitleEn: 'Atlantic waves on dark basalt coastline',
+    className: 'wallpaper-photo-base',
+    previewClass: 'bg-[#05070d]',
+    accentRing: 'ring-slate-300',
+    imageUrl: wpBlackSand,
   },
   {
-    id: 'obsidian-blue',
-    name: 'ليلة منتصف المدينة',
-    nameEn: 'Obsidian Blue',
-    subtitle: 'ياقوت أزرق وعمق ليلي',
-    subtitleEn: 'Minimal deep sapphire gradient',
-    className: 'wallpaper-obsidian-blue',
-    previewClass: 'bg-gradient-to-br from-sky-500/40 via-blue-950 to-[#050811]',
-    accentRing: 'ring-sky-400',
-  },
-  {
-    id: 'emerald-aurora',
-    name: 'الشفق الزمردي',
-    nameEn: 'Emerald Aurora',
-    subtitle: 'أضواء شمالية هادئة',
-    subtitleEn: 'Calm northern emerald glow',
-    className: 'wallpaper-emerald-aurora',
-    previewClass: 'bg-gradient-to-br from-emerald-500/40 via-teal-950 to-[#05090d]',
+    id: 'misty-forest',
+    name: 'غابة الصنوبر والضباب',
+    nameEn: 'Misty Pine Ridge',
+    subtitle: 'أشجار الصنوبر الداكنة وسط ضباب الفجر',
+    subtitleEn: 'Evergreen forest ridges veiled in dawn mist',
+    className: 'wallpaper-photo-base',
+    previewClass: 'bg-[#05070d]',
     accentRing: 'ring-emerald-400',
-  },
-  {
-    id: 'royal-gold',
-    name: 'الفخامة الملكية',
-    nameEn: 'Royal Gold',
-    subtitle: 'أسود كربوني ولمسة ذهبية',
-    subtitleEn: 'Carbon obsidian with warm gold',
-    className: 'wallpaper-royal-gold',
-    previewClass: 'bg-gradient-to-br from-amber-500/40 via-stone-900 to-[#070709]',
-    accentRing: 'ring-amber-400',
-  },
-  {
-    id: 'crimson-horizon',
-    name: 'أفق الغسق',
-    nameEn: 'Crimson Horizon',
-    subtitle: 'تدرج قرمزي ونيلي دافئ',
-    subtitleEn: 'Warm crimson & indigo aura',
-    className: 'wallpaper-crimson-horizon',
-    previewClass: 'bg-gradient-to-br from-rose-500/40 via-indigo-950 to-[#070811]',
-    accentRing: 'ring-rose-400',
-  },
-  {
-    id: 'cyber-violet',
-    name: 'نيون السديم',
-    nameEn: 'Nebula Violet',
-    subtitle: 'بنفسجي كهربائي وسماوي',
-    subtitleEn: 'Electric violet dusk gradient',
-    className: 'wallpaper-cyber-violet',
-    previewClass: 'bg-gradient-to-br from-violet-500/45 via-slate-900 to-[#06070f]',
-    accentRing: 'ring-violet-400',
+    imageUrl: wpMistyForest,
   },
 ];
 
@@ -147,6 +169,55 @@ export function getWallpaperClass(wallpaperId?: string): string {
 
 export function getWallpaperImageUrl(wallpaperId?: string): string | null {
   return getWallpaperOption(wallpaperId).imageUrl ?? null;
+}
+
+const PHONE_TIME_FORMAT_KEY = 'mdt_phone_time_format_v1';
+
+export function getSavedPhoneTimeFormat(): PhoneTimeFormat {
+  try {
+    const raw = localStorage.getItem(PHONE_TIME_FORMAT_KEY);
+    if (raw === '12h' || raw === '24h') return raw;
+  } catch {
+    // ignore storage access issues
+  }
+  return '12h';
+}
+
+export function savePhoneTimeFormat(format: PhoneTimeFormat): void {
+  try {
+    localStorage.setItem(PHONE_TIME_FORMAT_KEY, format);
+  } catch {
+    // ignore storage access issues
+  }
+}
+
+export function formatPhoneClockParts(
+  date: Date,
+  timeFormat: PhoneTimeFormat,
+  language: PhoneLanguage = 'ar'
+): { time: string; period: string } {
+  const hours24 = date.getHours();
+  const minutesStr = String(date.getMinutes()).padStart(2, '0');
+  if (timeFormat === '24h') {
+    const hoursStr = String(hours24).padStart(2, '0');
+    return { time: `${hoursStr}:${minutesStr}`, period: '' };
+  }
+  const isPm = hours24 >= 12;
+  const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
+  const period = language === 'en' ? (isPm ? 'PM' : 'AM') : isPm ? 'م' : 'ص';
+  return {
+    time: `${hours12}:${minutesStr}`,
+    period,
+  };
+}
+
+export function formatPhoneClockTime(
+  date: Date,
+  timeFormat: PhoneTimeFormat,
+  language: PhoneLanguage = 'ar'
+): string {
+  const parts = formatPhoneClockParts(date, timeFormat, language);
+  return parts.period ? `${parts.time} ${parts.period}` : parts.time;
 }
 
 export interface AvatarPreset {

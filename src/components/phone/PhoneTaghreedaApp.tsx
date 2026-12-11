@@ -240,10 +240,10 @@ export const PhoneTaghreedaApp: React.FC<PhoneTaghreedaAppProps> = ({
               <h2 className="text-[15px] font-black">
                 {editingProfile
                   ? isEn
-                    ? 'Edit Taghreeda Profile'
+                    ? 'Edit Tweet Profile'
                     : 'تعديل حساب تغريدة'
                   : isEn
-                    ? 'Create Taghreeda Profile'
+                    ? 'Create Tweet Profile'
                     : 'إنشاء حسابك في تغريدة'}
               </h2>
             </div>
@@ -255,7 +255,7 @@ export const PhoneTaghreedaApp: React.FC<PhoneTaghreedaAppProps> = ({
             <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/25 text-xs leading-relaxed">
               {isEn ? (
                 <>
-                  Welcome to <strong>Taghreeda</strong>! Create your public handle to start posting
+                  Welcome to <strong>Tweet</strong>! Create your public handle to start posting
                   and connecting with citizens.
                 </>
               ) : (
@@ -388,7 +388,7 @@ export const PhoneTaghreedaApp: React.FC<PhoneTaghreedaAppProps> = ({
                   ? 'Save Changes'
                   : 'حفظ التعديلات'
                 : isEn
-                  ? 'Enter Taghreeda'
+                  ? 'Enter Tweet'
                   : 'دخول إلى تغريدة'}
             </button>
           </div>
@@ -650,7 +650,7 @@ export const PhoneTaghreedaApp: React.FC<PhoneTaghreedaAppProps> = ({
                 {viewingProfile
                   ? viewingProfile.displayName
                   : isEn
-                    ? 'Taghreeda'
+                    ? 'Tweet'
                     : 'تغريدة'}
               </h2>
               <p className="text-[10px] opacity-55 truncate" dir="ltr">

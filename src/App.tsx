@@ -84,6 +84,7 @@ import {
   PhoneNotificationItem,
   PhoneSession,
   PhoneThemeMode,
+  PhoneTimeFormat,
   PhoneWallpaperId,
   PoliceOfficer,
   Province,
@@ -115,7 +116,7 @@ import {
   WarrantSeverity,
   WarrantStatus,
 } from './types/mdt';
-import { isFirestoreQuotaError } from './firebase';
+import { isFirestoreQuotaError, waitForInitialConnection } from './firebase';
 import {
   EXCLUSIVE_ADMIN_PASSWORD,
   EXCLUSIVE_ADMIN_USERNAME,
@@ -330,7 +331,12 @@ import { PhoneRidesApp } from './components/phone/PhoneRidesApp';
 import { PhoneTaxiDriverApp } from './components/phone/PhoneTaxiDriverApp';
 import { PhoneNotesApp } from './components/phone/PhoneNotesApp';
 import { getCitizenStatusStyle } from './utils/statusStyles';
-import { PHONE_WALLPAPERS } from './utils/phoneThemes';
+import {
+  getSavedPhoneTimeFormat,
+  getWallpaperOption,
+  PHONE_WALLPAPERS,
+  savePhoneTimeFormat,
+} from './utils/phoneThemes';
 import {
   getNotificationPermission,
   isBrowserNotificationsSupported,
@@ -437,13 +443,23 @@ export default function App() {
   const [deviceMode, setDeviceMode] = useState<'phone' | 'tablet'>('phone');
   const [phoneSession, setPhoneSession] = useState<PhoneSession>(() => {
     try {
-      const raw = sessionStorage.getItem(PHONE_SESSION_KEY);
-      if (!raw) return null;
-      return JSON.parse(raw) as PhoneSession;
+      const localRaw = localStorage.getItem(PHONE_SESSION_KEY);
+      if (localRaw) {
+        return JSON.parse(localRaw) as PhoneSession;
+      }
+      const legacySessionRaw = sessionStorage.getItem(PHONE_SESSION_KEY);
+      if (legacySessionRaw) {
+        localStorage.setItem(PHONE_SESSION_KEY, legacySessionRaw);
+        return JSON.parse(legacySessionRaw) as PhoneSession;
+      }
+      return null;
     } catch {
       return null;
     }
   });
+  const [phoneTimeFormat, setPhoneTimeFormat] = useState<PhoneTimeFormat>(() =>
+    getSavedPhoneTimeFormat()
+  );
   const [activePhoneApp, setActivePhoneApp] = useState<PhoneAppId>('home');
   const [isPhoneLocked, setIsPhoneLocked] = useState<boolean>(true);
   const [phoneNotifications, setPhoneNotifications] = useState<PhoneNotificationItem[]>([]);
@@ -665,6 +681,8 @@ export default function App() {
 
     (async () => {
       try {
+        await waitForInitialConnection(2000);
+        if (!active) return;
         await ensureDatabaseSeeded();
         if (!active) return;
         unsubscribe = subscribeToMdtDatabase(
@@ -738,16 +756,18 @@ export default function App() {
     }
   }, [currentUserId]);
 
-  // Sync Smartphone session cleanly to sessionStorage
+  // Sync Smartphone session cleanly to localStorage so returning users open directly to PIN lock screen
   useEffect(() => {
     try {
       if (phoneSession) {
+        localStorage.setItem(PHONE_SESSION_KEY, JSON.stringify(phoneSession));
         sessionStorage.setItem(PHONE_SESSION_KEY, JSON.stringify(phoneSession));
       } else {
+        localStorage.removeItem(PHONE_SESSION_KEY);
         sessionStorage.removeItem(PHONE_SESSION_KEY);
       }
     } catch {
-      // ignore sessionStorage errors
+      // ignore storage errors
     }
   }, [phoneSession]);
 
@@ -1300,10 +1320,10 @@ export default function App() {
         const inviterName = isDirectReceivedInvite
           ? st.pkInviteFromName ?? 'مذيع'
           : st.broadcasterName;
-        const inviteTitle = isEn ? 'Live PK Battle Challenge!' : 'دعوة تحدي PK مباشرة!';
+        const inviteTitle = isEn ? 'Live PK Battle Challenge!' : 'دعوة جولة تحدي مباشرة!';
         const inviteBody = isEn
           ? `${inviterName} challenged you to a PK battle.`
-          : `${inviterName} دعاك إلى جولة تحدي PK الآن!`;
+          : `${inviterName} دعاك إلى جولة تحدي الآن!`;
         pushPhoneNotification({
           appId: 'tikbook',
           title: inviteTitle,
@@ -1519,6 +1539,22 @@ export default function App() {
       phoneLanguage: prefs.phoneLanguage,
       phoneSetupCompleted: true,
     });
+    const nextDb: MDTDatabase = {
+      ...db,
+      citizens: db.citizens.map((c) =>
+        c.id === currentPhoneCitizen.id
+          ? {
+              ...c,
+              phonePin: prefs.phonePin,
+              phoneTheme: 'dark',
+              phoneLanguage: prefs.phoneLanguage,
+              phoneSetupCompleted: true,
+            }
+          : c
+      ),
+    };
+    setDb(nextDb);
+    saveCachedCloudState(nextDb, provinceDocs);
     setIsPhoneLocked(false);
     addToast('success', prefs.phoneLanguage === 'en' ? 'iPhone setup complete!' : 'تم إعداد هاتفك وحفظ رمز الأمان بنجاح!');
   };
@@ -1662,16 +1698,39 @@ export default function App() {
     }
     if (phoneSession?.kind === 'admin') {
       const nextSettings: SystemSettings = { ...db.settings, adminWallpaperId: wallpaperId };
+      saveCachedCloudState({ ...db, settings: nextSettings }, provinceDocs);
       runCloudOp(fsUpdateSettings(nextSettings), 'تعذر تحديث المظهر في السحابة.');
       addToast('success', 'تم تطبيق المظهر الجديد على هاتفك.');
       return;
     }
     if (!currentPhoneCitizen) return;
+    const nextDb: MDTDatabase = {
+      ...db,
+      citizens: db.citizens.map((c) =>
+        c.id === currentPhoneCitizen.id ? { ...c, wallpaperId } : c
+      ),
+    };
+    saveCachedCloudState(nextDb, provinceDocs);
     runCloudOp(
       fsUpdateCitizen(currentPhoneCitizen.id, { wallpaperId }),
       'تعذر حفظ المظهر في السحابة.'
     );
     addToast('success', 'تم تطبيق المظهر الجديد على هاتفك.');
+  };
+
+  const handleSavePhoneTimeFormat = (format: PhoneTimeFormat) => {
+    setPhoneTimeFormat(format);
+    savePhoneTimeFormat(format);
+    const isEn =
+      phoneSession?.kind === 'admin'
+        ? db.settings.adminPhoneLanguage === 'en'
+        : currentPhoneCitizen?.phoneLanguage === 'en';
+    addToast(
+      'success',
+      isEn
+        ? `Clock set to ${format === '12h' ? '12-hour' : '24-hour'} format.`
+        : `تم ضبط الساعة على نظام ${format === '12h' ? '12 ساعة' : '24 ساعة'}.`
+    );
   };
 
   const getPhoneSocialIdentity = () => {
@@ -2146,6 +2205,15 @@ export default function App() {
     if (payload.profile.ownerId !== identity.ownerId) {
       return { error: 'قناة التيك بوك غير صالحة.' };
     }
+    const existingActiveStream = db.tikbookLiveStreams.find(
+      (s) => s.status === 'live' && s.broadcasterOwnerId === identity.ownerId
+    );
+    if (existingActiveStream) {
+      const warnMsg =
+        'لديك بث مباشر نشط بالفعل، لا يمكنك فتح أكثر من بث في نفس الوقت.';
+      addToast('warning', warnMsg);
+      return { stream: existingActiveStream, error: warnMsg };
+    }
     const activeBan = db.tikbookLiveBans.find((b) => b.ownerId === identity.ownerId);
     if (activeBan) {
       return { error: `تم حظر حسابك من البث المباشر: ${activeBan.reason}` };
@@ -2496,11 +2564,11 @@ export default function App() {
     const stream = db.tikbookLiveStreams.find((s) => s.id === cleanStreamId);
     if (!stream || stream.status !== 'live') return 'بثك المباشر غير نشط حالياً.';
     if (stream.broadcasterOwnerId !== identity.ownerId) {
-      return 'فقط صاحب البث يمكنه إرسال دعوة PK.';
+      return 'فقط صاحب البث يمكنه إرسال دعوة جولة.';
     }
-    if (stream.pkActive) return 'يوجد تحدي PK نشط حالياً في هذا البث.';
+    if (stream.pkActive) return 'توجد جولة تحدي نشطة حالياً في هذا البث.';
     if (!cleanTargetOwnerId || cleanTargetOwnerId === identity.ownerId.trim()) {
-      return 'لا يمكنك إرسال دعوة تحدي PK لنفسك؛ اختر شخصاً حقيقياً آخر.';
+      return 'لا يمكنك إرسال دعوة جولة لنفسك؛ اختر شخصاً حقيقياً آخر.';
     }
 
     const cleanTargetStreamId = (payload.targetStreamId ?? '').trim();
@@ -2517,7 +2585,7 @@ export default function App() {
         resolvedTargetStream.pkInviteStatus === 'received' ||
         resolvedTargetStream.pkInviteStatus === 'sent')
     ) {
-      return 'هذا المذيع مشغول حالياً بجولة أو دعوة PK أخرى.';
+      return 'هذا المذيع مشغول حالياً بجولة أو دعوة تحدي أخرى.';
     }
 
     const safeTargetStreamId = (
@@ -2544,7 +2612,7 @@ export default function App() {
       });
       addToast(
         'success',
-        `تم إرسال دعوة تحدي PK إلى ${resolvedTargetStream?.broadcasterName ?? payload.targetName}!`
+        `تم إرسال دعوة جولة التحدي إلى ${resolvedTargetStream?.broadcasterName ?? payload.targetName}!`
       );
       return null;
     } catch (err) {
@@ -2557,7 +2625,7 @@ export default function App() {
         err,
       });
       const msg = err instanceof Error ? err.message : '';
-      return msg && !msg.startsWith('{') ? msg : 'تعذر إرسال دعوة PK عبر السحابة.';
+      return msg && !msg.startsWith('{') ? msg : 'تعذر إرسال دعوة الجولة عبر السحابة.';
     }
   };
 
@@ -2622,7 +2690,7 @@ export default function App() {
           s.broadcasterOwnerId === identity.ownerId
       );
     } else {
-      return { error: 'لا توجد دعوة تحدي PK نشطة موجهة لك حالياً.' };
+      return { error: 'لا توجد دعوة جولة نشطة موجهة لك حالياً.' };
     }
 
     if (!hostStream || hostStream.status !== 'live' || !hostStream.id.trim()) {
@@ -2689,7 +2757,7 @@ export default function App() {
           senderName: hostStream.broadcasterName,
           senderNationalId: hostStream.broadcasterNationalId,
           kind: 'system',
-          text: `قبل ${myDisplayName} التحدي! بدأت جولة PK المباشرة لمدة ${durationMinutes} دقيقة.`,
+          text: `قبل ${myDisplayName} التحدي! بدأت الجولة المباشرة لمدة ${durationMinutes} دقيقة.`,
           createdAt: startedAt,
         }
       : {
@@ -2712,7 +2780,7 @@ export default function App() {
             senderName: liveOpponentStream.broadcasterName,
             senderNationalId: liveOpponentStream.broadcasterNationalId,
             kind: 'system',
-            text: `تم دمج البث والانتقال إلى جولة تحدي PK المباشرة مع ${hostStream.broadcasterName}!`,
+            text: `تم دمج البث والانتقال إلى جولة التحدي المباشرة مع ${hostStream.broadcasterName}!`,
             createdAt: startedAt,
           }
         : undefined;
@@ -2746,7 +2814,7 @@ export default function App() {
         );
       }
       if (accept) {
-        addToast('success', `بدأت جولة PK المباشرة مع ${hostStream.broadcasterName}!`);
+        addToast('success', `بدأت الجولة المباشرة مع ${hostStream.broadcasterName}!`);
         return { hostStreamId: hostStream.id };
       }
       addToast('info', 'تم رفض دعوة التحدي.');
@@ -2767,7 +2835,7 @@ export default function App() {
         error:
           msg && !msg.startsWith('{')
             ? msg
-            : 'تعذر تنفيذ الرد على دعوة PK في قاعدة البيانات.',
+            : 'تعذر تنفيذ الرد على دعوة الجولة في قاعدة البيانات.',
       };
     }
   };
@@ -2856,6 +2924,10 @@ export default function App() {
         ? phoneAdminAccount?.id ?? 'acc-admin'
         : currentPhoneCitizen?.id ?? '';
     if (!viewerOwnerId) return;
+    const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (stream && stream.broadcasterOwnerId === viewerOwnerId) {
+      return;
+    }
     const viewerName =
       phoneSession?.kind === 'admin'
         ? phoneAdminAccount?.fullName ?? 'المسؤول العام'
@@ -4311,7 +4383,7 @@ export default function App() {
       balance: 1000,
       mdtInstalled: false,
       installedApps: [],
-      wallpaperId: 'obsidian-blue',
+      wallpaperId: 'ios-titanium',
       avatarUrl: '',
       jobId: resolvedJobId,
       jobTitle: resolvedJobTitle,
@@ -4946,7 +5018,7 @@ export default function App() {
           balance: 1000,
           mdtInstalled: false,
           installedApps: [],
-          wallpaperId: 'obsidian-blue',
+          wallpaperId: 'ios-titanium',
           avatarUrl: '',
           jobId: '',
           jobTitle: DEFAULT_JOB_TITLE,
@@ -5336,7 +5408,7 @@ export default function App() {
           balance: 1000,
           mdtInstalled: false,
           installedApps: [],
-          wallpaperId: 'obsidian-blue',
+          wallpaperId: 'ios-titanium',
           avatarUrl: '',
           jobId: '',
           jobTitle: DEFAULT_JOB_TITLE,
@@ -7799,11 +7871,13 @@ export default function App() {
     const currentAvatarUrl = isAdminPhone
       ? db.settings.adminAvatarUrl ?? ''
       : currentPhoneCitizen?.avatarUrl ?? '';
-    const currentWallpaperId: PhoneWallpaperId = isAdminPhone
-      ? db.settings.adminWallpaperId ?? 'ios-titanium'
-      : phoneSession?.kind === 'citizen'
-        ? currentPhoneCitizen?.wallpaperId ?? 'ios-titanium'
-        : lastWallpaperId;
+    const currentWallpaperId: PhoneWallpaperId = getWallpaperOption(
+      isAdminPhone
+        ? db.settings.adminWallpaperId
+        : phoneSession?.kind === 'citizen'
+          ? currentPhoneCitizen?.wallpaperId
+          : lastWallpaperId
+    ).id;
     const installedApps: InstallableAppId[] = isAdminPhone
       ? [
           'mdt',
@@ -8260,6 +8334,7 @@ export default function App() {
           )}
           theme={phoneTheme}
           language={phoneLanguage}
+          timeFormat={phoneTimeFormat}
           notifications={phoneNotifications}
           activeBanner={activeBannerNotif}
           onDismissBanner={() => setActiveBannerNotif(null)}
@@ -8302,6 +8377,7 @@ export default function App() {
               wallpaperId={currentWallpaperId}
               theme={phoneTheme}
               language={phoneLanguage}
+              timeFormat={phoneTimeFormat}
               onUnlock={() => setIsPhoneLocked(false)}
               onNotYouLogout={handlePhoneLogout}
             />
@@ -8520,6 +8596,7 @@ export default function App() {
               currentPin={expectedPhonePin}
               currentTheme={phoneTheme}
               currentLanguage={phoneLanguage}
+              timeFormat={phoneTimeFormat}
               soundNotificationsEnabled={
                 isAdminPhone
                   ? db.settings.adminSoundNotificationsEnabled !== false
@@ -8530,6 +8607,7 @@ export default function App() {
               onBack={() => setActivePhoneApp('home')}
               onSaveAvatar={handleSavePhoneAvatar}
               onSaveWallpaper={handleSavePhoneWallpaper}
+              onSaveTimeFormat={handleSavePhoneTimeFormat}
               onSavePreferences={handleUpdatePhonePreferences}
             />
           ) : activePhoneApp === 'taghreeda' ? (

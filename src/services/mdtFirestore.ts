@@ -15,7 +15,13 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, isFirestoreQuotaError, OperationType } from '../firebase';
+import {
+  db,
+  handleFirestoreError,
+  isFirestoreOfflineError,
+  isFirestoreQuotaError,
+  OperationType,
+} from '../firebase';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
   DEFAULT_HEALTH_COMMAND_PIN,
@@ -1715,8 +1721,8 @@ export async function ensureDatabaseSeeded(): Promise<void> {
   try {
     settingsSnap = await getDoc(settingsRef);
   } catch (error) {
-    if (isFirestoreQuotaError(error)) {
-      console.warn('[ensureDatabaseSeeded] Firestore quota reached; skipping initial seed check.');
+    if (isFirestoreQuotaError(error) || isFirestoreOfflineError(error)) {
+      console.warn('[ensureDatabaseSeeded] Firestore unavailable/quota reached; skipping initial seed check.');
       return;
     }
     handleFirestoreError(error, OperationType.GET, 'settings/main');
@@ -2208,6 +2214,14 @@ export function subscribeToMdtDatabase(
       }
       return;
     }
+    if (isFirestoreOfflineError(err)) {
+      console.warn(`[subscribeToMdtDatabase] Firestore temporarily offline on ${path}`);
+      if (key) {
+        readyKeys.add(key);
+        markReadyIfDone();
+      }
+      return;
+    }
     try {
       handleFirestoreError(err, OperationType.GET, path);
     } catch (wrapped) {
@@ -2216,6 +2230,18 @@ export function subscribeToMdtDatabase(
   };
 
   const unsubs: (() => void)[] = [];
+  let disposed = false;
+  const waveTimers: number[] = [];
+  const scheduleWave = (delayMs: number, fn: () => void) => {
+    if (typeof window === 'undefined') {
+      fn();
+      return;
+    }
+    const id = window.setTimeout(() => {
+      if (!disposed) fn();
+    }, delayMs);
+    waveTimers.push(id);
+  };
 
   unsubs.push(
     onSnapshot(
@@ -2484,6 +2510,7 @@ export function subscribeToMdtDatabase(
     )
   );
 
+  scheduleWave(120, () => {
   unsubs.push(
     onSnapshot(
       query(collection(db, 'taghreedaProfiles'), limit(250)),
@@ -2613,6 +2640,9 @@ export function subscribeToMdtDatabase(
     )
   );
 
+  });
+
+  scheduleWave(240, () => {
   unsubs.push(
     onSnapshot(
       query(collection(db, 'gangs'), limit(150)),
@@ -2855,6 +2885,9 @@ export function subscribeToMdtDatabase(
     )
   );
 
+  });
+
+  scheduleWave(360, () => {
   unsubs.push(
     onSnapshot(
       query(collection(db, 'mapPins'), limit(250)),
@@ -3014,7 +3047,11 @@ export function subscribeToMdtDatabase(
     )
   );
 
+  });
+
   return () => {
+    disposed = true;
+    waveTimers.forEach((t) => window.clearTimeout(t));
     if (readyFallbackTimer !== null) {
       window.clearTimeout(readyFallbackTimer);
     }
@@ -5566,7 +5603,7 @@ export async function fsSendTikbookPkInvite(params: {
       path: `tikbookLiveStreams/${cleanFromStreamId}`,
       payload: stripUndefined(params as unknown as Record<string, unknown>),
     });
-    throw new Error('بيانات المضيف أو الخصم غير صالحة لإرسال دعوة PK.');
+    throw new Error('بيانات المضيف أو الخصم غير صالحة لإرسال دعوة الجولة.');
   }
 
   const rawTargetStreamId = (params.targetStreamId ?? '').trim();
@@ -5608,7 +5645,7 @@ export async function fsSendTikbookPkInvite(params: {
   }
   const fromData = fromSnap.data() as Partial<TikbookLiveStream>;
   if (fromData.status !== 'live') {
-    throw new Error('بثك المباشر قد انتهى ولا يمكن إرسال دعوة PK.');
+    throw new Error('بثك المباشر قد انتهى ولا يمكن إرسال دعوة جولة.');
   }
 
   const safeDuration = Math.max(10, Math.min(3600, Math.round(params.durationSec)));
@@ -5633,7 +5670,7 @@ export async function fsSendTikbookPkInvite(params: {
       fromPath,
       hostInvitePayload,
       error,
-      'تعذر حفظ دعوة PK في مستند بثك المباشر.'
+      'تعذر حفظ دعوة الجولة في مستند بثك المباشر.'
     );
   }
 
@@ -5669,7 +5706,7 @@ export async function fsSendTikbookPkInvite(params: {
             targetPath,
             targetInvitePayload,
             error,
-            'تعذر إيصال دعوة PK إلى بث الخصم في قاعدة البيانات.'
+            'تعذر إيصال دعوة الجولة إلى بث الخصم في قاعدة البيانات.'
           );
         }
       }
@@ -5912,7 +5949,7 @@ export async function fsRespondTikbookPkInvite(params: {
           oppPath,
           oppDeclinePayload,
           error,
-          'تعذر مسح دعوة PK من مستند بثك.'
+          'تعذر مسح دعوة الجولة من مستند بثك.'
         );
       }
     }
@@ -5967,7 +6004,7 @@ export async function fsRespondTikbookPkInvite(params: {
       }
       return;
     }
-    throw new Error('بدأ المضيف جولة PK مع منافس آخر بالفعل.');
+    throw new Error('بدأ المضيف جولة تحدي مع منافس آخر بالفعل.');
   }
 
   const hostInviteMatches =
@@ -6041,7 +6078,7 @@ export async function fsRespondTikbookPkInvite(params: {
       hostPath,
       hostAcceptPayload,
       error,
-      'تعذر تحديث مستند بث المضيف لبدء جولة PK.'
+      'تعذر تحديث مستند بث المضيف لبدء الجولة المباشرة.'
     );
   }
 
@@ -6195,7 +6232,7 @@ export async function fsEndTikbookPkBattle(params: {
       path: `tikbookLiveStreams/${params.streamId ?? ''}`,
       payload: stripUndefined(params as unknown as Record<string, unknown>),
     });
-    throw new Error('معرّف البث غير صالح لإنهاء جولة PK.');
+    throw new Error('معرّف البث غير صالح لإنهاء الجولة.');
   }
 
   const streamPath = `tikbookLiveStreams/${cleanStreamId}`;

@@ -11,7 +11,7 @@ export const INITIAL_SEED_DATA: MDTDatabase = {
     healthCommandPin: DEFAULT_HEALTH_COMMAND_PIN,
     googleSheetsCsvUrl: '',
     citizenCreateAgencies: [],
-    adminWallpaperId: 'obsidian-blue',
+    adminWallpaperId: 'ios-titanium',
     jobsInitialized: true,
   },
   provinces: [...DEFAULT_PROVINCES],
