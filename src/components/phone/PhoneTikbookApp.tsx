@@ -170,6 +170,7 @@ interface PhoneTikbookAppProps {
   ) => Promise<{ error?: string; hostStreamId?: string }>;
   onSetLivePkMultiplier?: (streamId: string, multiplier: 1 | 2 | 3 | 5) => Promise<void>;
   onEndLivePkBattle?: (streamId: string, winner: 'host' | 'opponent' | 'draw') => Promise<void>;
+  onClearLivePkResult?: (streamId: string) => Promise<void>;
   onJoinLiveStream?: (streamId: string) => void;
   onLeaveLiveStream?: (streamId: string) => void;
   theme?: PhoneThemeMode;
@@ -605,6 +606,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   onRespondLivePkInvite,
   onSetLivePkMultiplier,
   onEndLivePkBattle,
+  onClearLivePkResult,
   onJoinLiveStream,
   onLeaveLiveStream,
   language = 'ar',
@@ -716,6 +718,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   const pendingLikesRef = useRef(0);
   const pendingLikesSideRef = useRef<'host' | 'opponent' | undefined>(undefined);
   const [pkTargetSide, setPkTargetSide] = useState<'host' | 'opponent'>('host');
+  const [pkOpponentInputMode, setPkOpponentInputMode] = useState<'speech' | 'chat'>('speech');
   const [showPkSetupModal, setShowPkSetupModal] = useState(false);
   const [pkSourceTab, setPkSourceTab] = useState<'streams' | 'chat'>('streams');
   const [selectedPkCandidate, setSelectedPkCandidate] = useState<{
@@ -734,6 +737,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
   const startingPkRef = useRef(false);
   const respondingPkInviteRef = useRef(false);
   const autoEndedPkRef = useRef<string | null>(null);
+  const autoClearedPkRef = useRef<string | null>(null);
   const activeStreamIdRef = useRef<string | null>(null);
   const onTapLiveLikeRef = useRef(onTapLiveLike);
   onTapLiveLikeRef.current = onTapLiveLike;
@@ -907,6 +911,8 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
   const onEndPkRef = useRef(onEndLivePkBattle);
   onEndPkRef.current = onEndLivePkBattle;
+  const onClearPkRef = useRef(onClearLivePkResult);
+  onClearPkRef.current = onClearLivePkResult;
 
   useEffect(() => {
     if (!activeLiveStream?.pkActive) return;
@@ -924,24 +930,25 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     ownerId,
   ]);
 
-  // Auto-finish PK Battle when countdown reaches 0 (broadcaster triggers authoritative result)
+  // Auto-finish PK Battle when countdown reaches 0 (host primary, guest fallback if host disconnects)
   useEffect(() => {
     if (
       !activeLiveStream ||
       activeLiveStream.status !== 'live' ||
       !activeLiveStream.pkActive ||
-      !activeLiveStream.pkEndsAt ||
-      activeLiveStream.broadcasterOwnerId !== ownerId
+      !activeLiveStream.pkEndsAt
     ) {
       return;
     }
+    const isHostParticipant = activeLiveStream.broadcasterOwnerId === ownerId;
+    const isOpponentParticipant = activeLiveStream.pkOpponentOwnerId === ownerId;
+    if (!isHostParticipant && !isOpponentParticipant) return;
+
     const endMs = Date.parse(activeLiveStream.pkEndsAt);
     if (Number.isNaN(endMs)) return;
-    const isHostStream =
-      !activeLiveStream.pkHostStreamId || activeLiveStream.id === activeLiveStream.pkHostStreamId;
     const roundKey = `${activeLiveStream.pkMatchId ?? activeLiveStream.id}_${activeLiveStream.pkStartedAt ?? activeLiveStream.pkEndsAt}`;
     const finishIfExpired = () => {
-      const triggerAt = isHostStream ? endMs : endMs + 2500;
+      const triggerAt = isHostParticipant ? endMs : endMs + 2800;
       if (Date.now() < triggerAt || autoEndedPkRef.current === roundKey) return;
       autoEndedPkRef.current = roundKey;
       const h = activeLiveStream.pkHostScore ?? 0;
@@ -952,6 +959,33 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     finishIfExpired();
     const timer = window.setInterval(finishIfExpired, 1000);
     return () => window.clearInterval(timer);
+  }, [activeLiveStream, ownerId]);
+
+  // Auto-clear PK Winner banner back to normal live broadcast after ~6 seconds
+  useEffect(() => {
+    if (
+      !activeLiveStream ||
+      activeLiveStream.status !== 'live' ||
+      activeLiveStream.pkActive ||
+      !activeLiveStream.pkWinner
+    ) {
+      return;
+    }
+    const isHostParticipant = activeLiveStream.broadcasterOwnerId === ownerId;
+    const isOpponentParticipant = activeLiveStream.pkOpponentOwnerId === ownerId;
+    if (!isHostParticipant && !isOpponentParticipant) return;
+
+    const clearKey = `${activeLiveStream.pkMatchId ?? activeLiveStream.id}_${activeLiveStream.pkWinner}_${activeLiveStream.pkEndsAt ?? ''}`;
+    if (autoClearedPkRef.current === clearKey) return;
+
+    const delayMs = isHostParticipant ? 6000 : 7500;
+    const timer = window.setTimeout(() => {
+      if (autoClearedPkRef.current === clearKey) return;
+      autoClearedPkRef.current = clearKey;
+      onClearPkRef.current?.(activeLiveStream.id);
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
   }, [activeLiveStream, ownerId]);
 
   useEffect(() => {
@@ -2218,6 +2252,12 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
     const isFollowingBroadcaster = broadcasterProfile
       ? followingSet.has(broadcasterProfile.id)
       : false;
+    const isPkOpponent = Boolean(
+      activeLiveStream.pkActive &&
+        activeLiveStream.pkOpponentOwnerId &&
+        activeLiveStream.pkOpponentOwnerId === ownerId &&
+        !isBroadcaster
+    );
 
     return (
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-black relative">
@@ -2243,417 +2283,493 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
           />
         </div>
 
-        {/* Top Translucent Live Stream Overlay Bar (Broadcaster Pill + Live Stats + Close/End) */}
-        <div
-          dir="ltr"
-          className="relative z-20 px-2.5 pt-2.5 pb-2 flex items-start justify-between gap-2 bg-gradient-to-b from-black/75 via-black/35 to-transparent"
-        >
-          {/* Left: Broadcaster Info + Quick Follow */}
-          <div className="flex items-center gap-1.5 min-w-0 max-w-[58%] bg-black/50 backdrop-blur-md border border-white/15 rounded-full p-1 pr-2">
-            <AvatarBadge
-              avatarUrl={broadcasterAvatarUrl}
-              name={activeLiveStream.broadcasterName}
-              sizeClass="w-7 h-7"
-              textClass="text-[10px]"
-            />
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold text-white truncate leading-tight">
-                {activeLiveStream.broadcasterName}
-              </p>
-              <p className="text-[9px] text-white/75 truncate leading-tight">
-                {activeLiveStream.title}
-              </p>
+        {/* Non-overlapping 9:16 Live HUD Layer: Top Bar | Open Character Stage | Docked Chat & Controls */}
+        <div className="relative z-20 flex-1 min-h-0 flex flex-col justify-between pointer-events-none">
+          {/* Top Translucent Live Stream Overlay Bar */}
+          <div
+            dir="ltr"
+            className="shrink-0 pointer-events-auto px-2.5 pt-2 pb-1.5 flex items-start justify-between gap-2 bg-gradient-to-b from-black/80 via-black/40 to-transparent"
+          >
+            {/* Left: Broadcaster Info + Quick Follow */}
+            <div className="flex items-center gap-1.5 min-w-0 max-w-[58%] bg-black/55 backdrop-blur-md border border-white/15 rounded-full p-1 pr-2">
+              <AvatarBadge
+                avatarUrl={broadcasterAvatarUrl}
+                name={activeLiveStream.broadcasterName}
+                sizeClass="w-7 h-7"
+                textClass="text-[10px]"
+              />
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-white truncate leading-tight">
+                  {activeLiveStream.broadcasterName}
+                </p>
+                <p className="text-[9px] text-white/75 truncate leading-tight">
+                  {activeLiveStream.title}
+                </p>
+              </div>
+              {!isBroadcaster && myProfile && broadcasterProfile && (
+                <button
+                  type="button"
+                  onClick={() => onToggleFollow(myProfile.id, broadcasterProfile.id)}
+                  className={`px-2 py-0.5 rounded-full text-[9px] font-bold shrink-0 transition-colors ${
+                    isFollowingBroadcaster
+                      ? 'bg-white/15 text-white/85'
+                      : 'bg-rose-500 hover:bg-rose-400 text-white'
+                  }`}
+                >
+                  {isFollowingBroadcaster ? copy.tikbook.followingLabel : copy.tikbook.follow}
+                </button>
+              )}
             </div>
-            {!isBroadcaster && myProfile && broadcasterProfile && (
-              <button
-                type="button"
-                onClick={() => onToggleFollow(myProfile.id, broadcasterProfile.id)}
-                className={`px-2 py-0.5 rounded-full text-[9px] font-bold shrink-0 transition-colors ${
-                  isFollowingBroadcaster
-                    ? 'bg-white/15 text-white/85'
-                    : 'bg-rose-500 hover:bg-rose-400 text-white'
-                }`}
-              >
-                {isFollowingBroadcaster ? copy.tikbook.followingLabel : copy.tikbook.follow}
-              </button>
-            )}
-          </div>
 
-          {/* Right: Viewers, LIVE Pill, Likes/Coins & Exit/End */}
-          <div className="flex flex-col items-end gap-1 shrink-0">
-            <div className="flex items-center gap-1">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white text-[10px] font-mono-tabular font-bold">
-                <Eye className="w-2.5 h-2.5 text-sky-300" />
-                <span>{getActiveViewersCount(activeLiveStream.id)}</span>
-              </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600/95 text-white text-[10px] font-extrabold shadow">
-                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                <span>{copy.tikbook.live}</span>
-              </span>
+            {/* Right: Viewers, LIVE Tag, Likes/Coins & Exit/End */}
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <div className="flex items-center gap-1">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white text-[10px] font-mono-tabular font-bold">
+                  <Eye className="w-2.5 h-2.5 text-sky-300" />
+                  <span>{getActiveViewersCount(activeLiveStream.id)}</span>
+                </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600/95 text-white text-[10px] font-extrabold shadow">
+                  <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                  <span>{copy.tikbook.live}</span>
+                </span>
 
-              {isBroadcaster ? (
-                !confirmEndLive ? (
+                {isBroadcaster ? (
+                  !confirmEndLive ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmEndLive(true)}
+                      className="h-8 inline-flex items-center gap-1 px-2.5 rounded-full bg-red-600/90 hover:bg-red-500 text-[10px] font-bold text-white shadow shrink-0"
+                    >
+                      <StopCircle className="w-3 h-3" />
+                      <span>إنهاء</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmEndLive(false);
+                          onEndLiveStream(activeLiveStream.id);
+                        }}
+                        className="h-8 px-2.5 rounded-full bg-red-600 text-[10px] font-bold text-white"
+                      >
+                        تأكيد
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmEndLive(false)}
+                        className="h-8 px-2.5 rounded-full bg-black/75 text-[10px] text-slate-200"
+                      >
+                        تراجع
+                      </button>
+                    </div>
+                  )
+                ) : (
                   <button
                     type="button"
-                    onClick={() => setConfirmEndLive(true)}
-                    className="h-7 inline-flex items-center gap-1 px-2 rounded-full bg-red-600/90 hover:bg-red-500 text-[10px] font-bold text-white shadow shrink-0"
+                    onClick={() => {
+                      setActiveLiveStreamId(null);
+                      setShowGiftDrawer(false);
+                      setConfirmEndLive(false);
+                    }}
+                    className="w-8 h-8 flex items-center justify-center rounded-full bg-black/60 backdrop-blur-md border border-white/15 text-white hover:bg-black/85"
+                    aria-label="إغلاق البث"
                   >
-                    <StopCircle className="w-3 h-3" />
-                    <span>إنهاء</span>
+                    <X className="w-3.5 h-3.5" />
                   </button>
-                ) : (
-                  <div className="flex items-center gap-1 shrink-0">
+                )}
+              </div>
+
+              <div className="flex items-center gap-1 text-[10px] font-mono-tabular font-bold">
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-rose-300">
+                  <Heart className="w-2.5 h-2.5 fill-rose-400 text-rose-400" />
+                  <span>{(activeLiveStream.likesCount + pendingLikesCount).toLocaleString('en-US')}</span>
+                </span>
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/50 backdrop-blur-md border border-amber-400/25 text-amber-300">
+                  <Coins className="w-2.5 h-2.5 text-amber-400" />
+                  <span>{formatCurrency(activeLiveStream.totalGiftsValue)}</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Open Middle Viewport (keeps 2D fighters & speech bubbles unobstructed) */}
+          <div className="flex-1 min-h-[120px]" />
+
+          {/* Bottom Docked Chat Stream + PK Controls + Input Bar */}
+          <div className="shrink-0 pointer-events-auto w-full max-w-full px-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-3 bg-gradient-to-t from-black/95 via-black/80 to-transparent flex flex-col gap-1.5">
+            {/* Compact Translucent Live Chat Feed (never collides with bottom bar) */}
+            {activeStreamMessages.length > 0 && (
+              <div
+                className={`${
+                  activeLiveStream.pkActive ? 'max-h-[104px]' : 'max-h-[138px]'
+                } max-w-[90%] overflow-y-auto no-scrollbar space-y-1`}
+              >
+                {activeStreamMessages.slice(-20).map((msg) => {
+                  if (msg.kind === 'system') {
+                    return (
+                      <div
+                        key={msg.id}
+                        className="inline-block px-2.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md text-[10px] text-white/80"
+                      >
+                        {msg.text}
+                      </div>
+                    );
+                  }
+                  if (msg.kind === 'gift') {
+                    return (
+                      <div
+                        key={msg.id}
+                        className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-500/80 to-rose-500/75 backdrop-blur-md border border-amber-200/40 flex items-center justify-between gap-2 text-[10.5px] shadow-md"
+                      >
+                        <div className="flex items-center gap-1 min-w-0">
+                          <Sparkles className="w-3 h-3 text-yellow-200 shrink-0" />
+                          <span className="font-bold text-white truncate">{msg.senderName}</span>
+                          <span className="text-white/95 shrink-0">أرسل {msg.giftName}</span>
+                        </div>
+                        <span className="font-mono-tabular font-extrabold text-yellow-100 shrink-0">
+                          {formatCurrency(msg.giftAmount ?? 0)}
+                        </span>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div
+                      key={msg.id}
+                      className="w-fit max-w-full px-2.5 py-1 rounded-2xl bg-black/50 backdrop-blur-md border border-white/10 text-[11px] leading-snug"
+                    >
+                      <span className="font-bold text-sky-300 ml-1.5">{msg.senderName}:</span>
+                      <span className="text-white/95 break-words">{msg.text}</span>
+                    </div>
+                  );
+                })}
+                <div ref={liveChatEndRef} />
+              </div>
+            )}
+
+            {/* Incoming PK Challenge Invitation Card */}
+            {!activeLiveStream.pkActive && pendingIncomingPkStream && (() => {
+              const isDirectStreamInvite =
+                pendingIncomingPkStream.pkInviteStatus === 'received' &&
+                pendingIncomingPkStream.broadcasterOwnerId === ownerId;
+              const inviterName = isDirectStreamInvite
+                ? pendingIncomingPkStream.pkInviteFromName || ''
+                : pendingIncomingPkStream.broadcasterName;
+              const inviterChar = isDirectStreamInvite
+                ? pendingIncomingPkStream.pkInviteFromCharacterId ?? 'broadcaster'
+                : pendingIncomingPkStream.characterId;
+              return (
+                <div className="p-2.5 rounded-2xl bg-[#111827]/95 border border-amber-400/50 shadow-2xl space-y-2 backdrop-blur-md">
+                  <div className="flex items-center gap-2.5">
+                    <div className="shrink-0">
+                      <Character2DSvg characterId={inviterChar} size={38} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-black text-amber-300 flex items-center gap-1">
+                        <Swords className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          {copy.tikbook.pkInviteReceived} {inviterName}
+                        </span>
+                      </p>
+                      <p className="text-[10px] text-slate-300 mt-0.5">
+                        {copy.tikbook.pkDurationLabel}:{' '}
+                        {Math.max(1, Math.round((pendingIncomingPkStream.pkDurationSec ?? 180) / 60))}{' '}
+                        {language === 'en' ? 'min' : 'دقائق'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={respondingPkInvite}
+                      onClick={() => handleRespondPkInviteAction(true, pendingIncomingPkStream.id)}
+                      className="min-h-[40px] rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 disabled:opacity-50 text-white text-[11px] font-black shadow"
+                    >
+                      {copy.tikbook.pkAcceptInvite}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={respondingPkInvite}
+                      onClick={() => handleRespondPkInviteAction(false, pendingIncomingPkStream.id)}
+                      className="min-h-[40px] rounded-xl bg-white/10 hover:bg-rose-600/80 disabled:opacity-50 text-white text-[11px] font-bold border border-white/15"
+                    >
+                      {copy.tikbook.pkDeclineInvite}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Broadcaster PK Control Strip */}
+            {isBroadcaster && (onSendLivePkInvite || activeLiveStream.pkActive || activeLiveStream.pkWinner) && (
+              <div className="flex items-center justify-between gap-1.5 w-full overflow-x-auto no-scrollbar">
+                {!activeLiveStream.pkActive ? (
+                  activeLiveStream.pkWinner ? (
+                    <div className="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
+                      <span className="truncate">
+                        {language === 'en' ? 'PK finished — returning to live...' : 'انتهت الجولة — جاري العودة للبث العادي...'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onClearLivePkResult?.(activeLiveStream.id)}
+                        className="min-h-[30px] px-2.5 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black shrink-0"
+                      >
+                        {language === 'en' ? 'Solo Live' : 'عودة الآن'}
+                      </button>
+                    </div>
+                  ) : activeLiveStream.pkInviteStatus === 'sent' ? (
+                    <div className="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
+                      <span className="inline-flex items-center gap-1.5 truncate">
+                        <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                        <span className="truncate">
+                          {copy.tikbook.pkInviteSentWait} {activeLiveStream.pkInviteTargetName}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onCancelLivePkInvite?.(activeLiveStream.id)}
+                        className="min-h-[30px] px-2.5 rounded-lg bg-black/60 hover:bg-rose-600 text-white text-[10px] font-extrabold shrink-0"
+                      >
+                        {copy.tikbook.pkCancelInvite}
+                      </button>
+                    </div>
+                  ) : activeLiveStream.pkInviteStatus !== 'received' && onSendLivePkInvite ? (
                     <button
                       type="button"
                       onClick={() => {
-                        setConfirmEndLive(false);
-                        onEndLiveStream(activeLiveStream.id);
+                        const defaultTab =
+                          pkInviteEligibleStreams.length === 0 && pkChatParticipants.length > 0
+                            ? 'chat'
+                            : 'streams';
+                        setPkSourceTab(defaultTab);
+                        if (defaultTab === 'streams' && pkInviteEligibleStreams[0]) {
+                          const s = pkInviteEligibleStreams[0];
+                          setSelectedPkCandidate({
+                            targetOwnerId: s.broadcasterOwnerId,
+                            targetName: s.broadcasterName,
+                            targetCharacterId: s.characterId,
+                            targetStreamId: s.id,
+                          });
+                        } else if (pkChatParticipants[0]) {
+                          const c = pkChatParticipants[0];
+                          setSelectedPkCandidate({
+                            targetOwnerId: c.targetOwnerId,
+                            targetName: c.targetName,
+                            targetCharacterId: c.targetCharacterId,
+                            targetStreamId: c.targetStreamId,
+                          });
+                        } else {
+                          setSelectedPkCandidate(null);
+                        }
+                        setPkDurationSecInput(180);
+                        setShowPkSetupModal(true);
                       }}
-                      className="h-7 px-2 rounded-full bg-red-600 text-[10px] font-bold text-white"
+                      className="min-h-[36px] px-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 text-white text-[10.5px] font-black inline-flex items-center gap-1.5 shadow shrink-0"
                     >
-                      تأكيد
+                      <Swords className="w-3.5 h-3.5" />
+                      <span>{copy.tikbook.pkBattle}</span>
                     </button>
+                  ) : null
+                ) : (
+                  <div className="flex items-center gap-1.5 w-full justify-between">
+                    <div className="flex items-center gap-1">
+                      {([1, 2, 3, 5] as const).map((m) => {
+                        const activeMult = (activeLiveStream.pkMultiplier ?? 1) === m;
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => onSetLivePkMultiplier?.(activeLiveStream.id, m)}
+                            className={`min-h-[34px] px-2.5 rounded-xl text-[10px] font-black border transition-all ${
+                              activeMult
+                                ? 'bg-amber-400 border-amber-200 text-slate-950 shadow'
+                                : 'bg-black/60 border-white/15 text-white/80 hover:text-white'
+                            }`}
+                          >
+                            x{m}
+                          </button>
+                        );
+                      })}
+                    </div>
                     <button
                       type="button"
-                      onClick={() => setConfirmEndLive(false)}
-                      className="h-7 px-2 rounded-full bg-black/70 text-[10px] text-slate-200"
+                      onClick={() => {
+                        const h = activeLiveStream.pkHostScore ?? 0;
+                        const o = activeLiveStream.pkOpponentScore ?? 0;
+                        const winner: 'host' | 'opponent' | 'draw' =
+                          h > o ? 'host' : o > h ? 'opponent' : 'draw';
+                        onEndLivePkBattle?.(activeLiveStream.id, winner);
+                      }}
+                      className="min-h-[34px] px-3 rounded-xl bg-red-600/90 hover:bg-red-500 text-white text-[10px] font-bold shrink-0"
                     >
-                      تراجع
+                      {copy.tikbook.pkEndNowBtn}
                     </button>
                   </div>
-                )
-              ) : (
+                )}
+              </div>
+            )}
+
+            {/* Spectator PK Target Selector */}
+            {!isBroadcaster && !isPkOpponent && activeLiveStream.pkActive && activeLiveStream.pkOpponentName && (
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
-                  onClick={() => {
-                    setActiveLiveStreamId(null);
-                    setShowGiftDrawer(false);
-                    setConfirmEndLive(false);
-                  }}
-                  className="w-7 h-7 flex items-center justify-center rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white hover:bg-black/80"
-                  aria-label="إغلاق البث"
+                  onClick={() => setPkTargetSide('host')}
+                  className={`min-h-[36px] px-2.5 rounded-xl text-[10px] font-extrabold border truncate transition-all ${
+                    pkTargetSide === 'host'
+                      ? 'bg-rose-600 border-rose-300 text-white shadow'
+                      : 'bg-black/60 border-white/15 text-white/75'
+                  }`}
                 >
-                  <X className="w-3.5 h-3.5" />
+                  {copy.tikbook.pkSupportHost}:{' '}
+                  {activeLiveStream.pkHostName || activeLiveStream.broadcasterName}
                 </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1 text-[10px] font-mono-tabular font-bold">
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-rose-300">
-                <Heart className="w-2.5 h-2.5 fill-rose-400 text-rose-400" />
-                <span>{(activeLiveStream.likesCount + pendingLikesCount).toLocaleString('en-US')}</span>
-              </span>
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md border border-amber-400/25 text-amber-300">
-                <Coins className="w-2.5 h-2.5 text-amber-400" />
-                <span>{formatCurrency(activeLiveStream.totalGiftsValue)}</span>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Translucent Floating Live Chat & Gifts Stream Overlay (Bottom-Left) */}
-        <div className="mt-auto relative z-20 px-2.5 pb-[78px] pt-2 pointer-events-none">
-          <div className="max-h-[175px] max-w-[84%] overflow-y-auto no-scrollbar space-y-1 pointer-events-auto">
-            {activeStreamMessages.slice(-24).map((msg) => {
-              if (msg.kind === 'system') {
-                return (
-                  <div
-                    key={msg.id}
-                    className="inline-block px-2.5 py-0.5 rounded-full bg-black/40 backdrop-blur-md text-[10px] text-white/75"
-                  >
-                    {msg.text}
-                  </div>
-                );
-              }
-              if (msg.kind === 'gift') {
-                return (
-                  <div
-                    key={msg.id}
-                    className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-500/80 to-rose-500/75 backdrop-blur-md border border-amber-200/40 flex items-center justify-between gap-2 text-[10.5px] shadow-md"
-                  >
-                    <div className="flex items-center gap-1 min-w-0">
-                      <Sparkles className="w-3 h-3 text-yellow-200 shrink-0" />
-                      <span className="font-bold text-white truncate">{msg.senderName}</span>
-                      <span className="text-white/95 shrink-0">أرسل {msg.giftName}</span>
-                    </div>
-                    <span className="font-mono-tabular font-extrabold text-yellow-100 shrink-0">
-                      {formatCurrency(msg.giftAmount ?? 0)}
-                    </span>
-                  </div>
-                );
-              }
-              return (
-                <div
-                  key={msg.id}
-                  className="w-fit max-w-full px-2.5 py-1 rounded-2xl bg-black/45 backdrop-blur-md border border-white/10 text-[11px] leading-snug"
+                <button
+                  type="button"
+                  onClick={() => setPkTargetSide('opponent')}
+                  className={`min-h-[36px] px-2.5 rounded-xl text-[10px] font-extrabold border truncate transition-all ${
+                    pkTargetSide === 'opponent'
+                      ? 'bg-sky-600 border-sky-300 text-white shadow'
+                      : 'bg-black/60 border-white/15 text-white/75'
+                  }`}
                 >
-                  <span className="font-bold text-sky-300 ml-1.5">{msg.senderName}:</span>
-                  <span className="text-white/95 break-words">{msg.text}</span>
-                </div>
-              );
-            })}
-            <div ref={liveChatEndRef} />
-          </div>
-        </div>
-
-        {/* Bottom Transparent Live Controls (Broadcaster Speech & PK Controls OR Viewer Comment + PK Target + Tap-Like + Gift) */}
-        <div className="absolute inset-x-0 bottom-0 z-20 w-full max-w-full px-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-4 bg-gradient-to-t from-black/95 via-black/75 to-transparent space-y-1.5">
-          {/* Incoming PK Challenge Invitation Card (From Active Stream OR Host Stream Chat) */}
-          {!activeLiveStream.pkActive && pendingIncomingPkStream && (() => {
-            const isDirectStreamInvite =
-              pendingIncomingPkStream.pkInviteStatus === 'received' &&
-              pendingIncomingPkStream.broadcasterOwnerId === ownerId;
-            const inviterName = isDirectStreamInvite
-              ? pendingIncomingPkStream.pkInviteFromName || ''
-              : pendingIncomingPkStream.broadcasterName;
-            const inviterChar = isDirectStreamInvite
-              ? pendingIncomingPkStream.pkInviteFromCharacterId ?? 'broadcaster'
-              : pendingIncomingPkStream.characterId;
-            return (
-              <div className="p-2.5 rounded-2xl bg-[#111827]/95 border border-amber-400/50 shadow-2xl space-y-2 backdrop-blur-md">
-                <div className="flex items-center gap-2.5">
-                  <div className="shrink-0">
-                    <Character2DSvg characterId={inviterChar} size={40} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[11px] font-black text-amber-300 flex items-center gap-1">
-                      <Swords className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">
-                        {copy.tikbook.pkInviteReceived} {inviterName}
-                      </span>
-                    </p>
-                    <p className="text-[10px] text-slate-300 mt-0.5">
-                      {copy.tikbook.pkDurationLabel}:{' '}
-                      {Math.max(1, Math.round((pendingIncomingPkStream.pkDurationSec ?? 180) / 60))}{' '}
-                      {language === 'en' ? 'min' : 'دقائق'}
-                    </p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={respondingPkInvite}
-                    onClick={() => handleRespondPkInviteAction(true, pendingIncomingPkStream.id)}
-                    className="h-9 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 disabled:opacity-50 text-white text-[11px] font-black shadow"
-                  >
-                    {copy.tikbook.pkAcceptInvite}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={respondingPkInvite}
-                    onClick={() => handleRespondPkInviteAction(false, pendingIncomingPkStream.id)}
-                    className="h-9 rounded-xl bg-white/10 hover:bg-rose-600/80 disabled:opacity-50 text-white text-[11px] font-bold border border-white/15"
-                  >
-                    {copy.tikbook.pkDeclineInvite}
-                  </button>
-                </div>
+                  {copy.tikbook.pkSupportOpponent}: {activeLiveStream.pkOpponentName}
+                </button>
               </div>
-            );
-          })()}
+            )}
 
-          {/* PK Control Strip (Broadcaster: Challenge Active Stream / Chat User / Sent Status / Multiplier / End) */}
-          {isBroadcaster && (onSendLivePkInvite || activeLiveStream.pkActive) && (
-            <div className="flex items-center justify-between gap-1.5 w-full overflow-x-auto no-scrollbar">
-              {!activeLiveStream.pkActive ? (
-                activeLiveStream.pkInviteStatus === 'sent' ? (
-                  <div className="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
-                    <span className="inline-flex items-center gap-1.5 truncate">
-                      <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                      <span className="truncate">
-                        {copy.tikbook.pkInviteSentWait} {activeLiveStream.pkInviteTargetName}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onCancelLivePkInvite?.(activeLiveStream.id)}
-                      className="px-2 py-0.5 rounded-full bg-black/50 hover:bg-rose-600 text-white text-[9.5px] font-extrabold shrink-0"
-                    >
-                      {copy.tikbook.pkCancelInvite}
-                    </button>
-                  </div>
-                ) : activeLiveStream.pkInviteStatus !== 'received' && onSendLivePkInvite ? (
+            {/* PK Guest/Opponent Speech Mode Switcher (Speech Bubble over Opponent Character vs Chat) */}
+            {isPkOpponent && (
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="grid grid-cols-2 gap-1 flex-1 p-1 rounded-xl bg-black/70 border border-sky-400/35">
                   <button
                     type="button"
-                    onClick={() => {
-                      const defaultTab =
-                        pkInviteEligibleStreams.length === 0 && pkChatParticipants.length > 0
-                          ? 'chat'
-                          : 'streams';
-                      setPkSourceTab(defaultTab);
-                      if (defaultTab === 'streams' && pkInviteEligibleStreams[0]) {
-                        const s = pkInviteEligibleStreams[0];
-                        setSelectedPkCandidate({
-                          targetOwnerId: s.broadcasterOwnerId,
-                          targetName: s.broadcasterName,
-                          targetCharacterId: s.characterId,
-                          targetStreamId: s.id,
-                        });
-                      } else if (pkChatParticipants[0]) {
-                        const c = pkChatParticipants[0];
-                        setSelectedPkCandidate({
-                          targetOwnerId: c.targetOwnerId,
-                          targetName: c.targetName,
-                          targetCharacterId: c.targetCharacterId,
-                          targetStreamId: c.targetStreamId,
-                        });
-                      } else {
-                        setSelectedPkCandidate(null);
-                      }
-                      setPkDurationSecInput(180);
-                      setShowPkSetupModal(true);
-                    }}
-                    className="h-7 px-3 rounded-full bg-gradient-to-r from-amber-500 to-rose-600 text-white text-[10px] font-black inline-flex items-center gap-1 shadow shrink-0"
+                    onClick={() => setPkOpponentInputMode('speech')}
+                    className={`min-h-[32px] px-2 rounded-lg text-[10px] font-extrabold transition-colors ${
+                      pkOpponentInputMode === 'speech'
+                        ? 'bg-sky-500 text-white shadow'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
                   >
-                    <Swords className="w-3 h-3" />
-                    <span>{copy.tikbook.pkBattle}</span>
+                    {language === 'en' ? 'Bubble Above Me' : 'كلام فوق شخصيتي'}
                   </button>
-                ) : null
-              ) : (
-                <div className="flex items-center gap-1 w-full justify-between">
-                  <div className="flex items-center gap-1">
-                    {([1, 2, 3, 5] as const).map((m) => {
-                      const activeMult = (activeLiveStream.pkMultiplier ?? 1) === m;
-                      return (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() => onSetLivePkMultiplier?.(activeLiveStream.id, m)}
-                          className={`h-7 px-2 rounded-full text-[10px] font-black border transition-all ${
-                            activeMult
-                              ? 'bg-amber-400 border-amber-200 text-slate-950 shadow'
-                              : 'bg-black/55 border-white/15 text-white/80 hover:text-white'
-                          }`}
-                        >
-                          x{m}
-                        </button>
-                      );
-                    })}
-                  </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      const h = activeLiveStream.pkHostScore ?? 0;
-                      const o = activeLiveStream.pkOpponentScore ?? 0;
-                      const winner: 'host' | 'opponent' | 'draw' =
-                        h > o ? 'host' : o > h ? 'opponent' : 'draw';
-                      onEndLivePkBattle?.(activeLiveStream.id, winner);
-                    }}
-                    className="h-7 px-2.5 rounded-full bg-red-600/85 hover:bg-red-500 text-white text-[10px] font-bold shrink-0"
+                    onClick={() => setPkOpponentInputMode('chat')}
+                    className={`min-h-[32px] px-2 rounded-lg text-[10px] font-extrabold transition-colors ${
+                      pkOpponentInputMode === 'chat'
+                        ? 'bg-white/20 text-white shadow'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
                   >
-                    {copy.tikbook.pkEndNowBtn}
+                    {language === 'en' ? 'Stream Chat' : 'تعليق بالشات'}
                   </button>
                 </div>
-              )}
-            </div>
-          )}
-
-          {!isBroadcaster && activeLiveStream.pkActive && activeLiveStream.pkOpponentName && (
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setPkTargetSide('host')}
-                className={`h-7 px-2 rounded-full text-[10px] font-extrabold border truncate transition-all ${
-                  pkTargetSide === 'host'
-                    ? 'bg-rose-600 border-rose-300 text-white shadow'
-                    : 'bg-black/55 border-white/15 text-white/75'
-                }`}
-              >
-                {copy.tikbook.pkSupportHost}:{' '}
-                {activeLiveStream.pkHostName || activeLiveStream.broadcasterName}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPkTargetSide('opponent')}
-                className={`h-7 px-2 rounded-full text-[10px] font-extrabold border truncate transition-all ${
-                  pkTargetSide === 'opponent'
-                    ? 'bg-sky-600 border-sky-300 text-white shadow'
-                    : 'bg-black/55 border-white/15 text-white/75'
-                }`}
-              >
-                {copy.tikbook.pkSupportOpponent}: {activeLiveStream.pkOpponentName}
-              </button>
-            </div>
-          )}
-
-          {isBroadcaster ? (
-            <form onSubmit={handleSendSpeechSubmit} className="space-y-1 w-full min-w-0">
-              {cooldownRemainingSec > 0 && (
-                <div className="flex justify-end px-1">
-                  <span className="text-[10px] font-mono-tabular font-bold text-amber-300 bg-black/60 px-2 py-0.5 rounded-full">
-                    انتظر {cooldownRemainingSec} ث...
+                {cooldownRemainingSec > 0 && pkOpponentInputMode === 'speech' && (
+                  <span className="text-[10px] font-mono-tabular font-bold text-amber-300 bg-black/70 px-2.5 py-1 rounded-xl shrink-0">
+                    {cooldownRemainingSec}ث
                   </span>
+                )}
+              </div>
+            )}
+
+            {/* Bottom Primary Input Bar */}
+            {isBroadcaster || (isPkOpponent && pkOpponentInputMode === 'speech') ? (
+              <form onSubmit={handleSendSpeechSubmit} className="space-y-1 w-full min-w-0">
+                {isBroadcaster && cooldownRemainingSec > 0 && (
+                  <div className="flex justify-end px-1">
+                    <span className="text-[10px] font-mono-tabular font-bold text-amber-300 bg-black/65 px-2.5 py-0.5 rounded-full">
+                      انتظر {cooldownRemainingSec} ث...
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center gap-1.5 w-full min-w-0">
+                  <input
+                    type="text"
+                    maxLength={140}
+                    value={speechInput}
+                    onChange={(e) => setSpeechInput(e.target.value)}
+                    placeholder={
+                      isPkOpponent
+                        ? language === 'en'
+                          ? 'Speak over your PK character...'
+                          : 'اكتب كلاماً يظهر فوق شخصيتك...'
+                        : 'اكتب ما تقوله شخصيتك في البث...'
+                    }
+                    className={`min-w-0 flex-1 min-h-[44px] px-3.5 rounded-full bg-white/12 backdrop-blur-md border text-xs text-white placeholder:text-white/60 focus:outline-none ${
+                      isPkOpponent
+                        ? 'border-sky-400/50 focus:border-sky-400'
+                        : 'border-white/20 focus:border-rose-400'
+                    }`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={!speechInput.trim() || sendingSpeech || cooldownRemainingSec > 0}
+                    className={`min-h-[44px] px-4 rounded-full disabled:opacity-45 text-xs font-extrabold text-white shrink-0 ${
+                      isPkOpponent
+                        ? 'bg-sky-600 hover:bg-sky-500'
+                        : 'bg-rose-600 hover:bg-rose-500'
+                    }`}
+                  >
+                    {cooldownRemainingSec > 0 ? `${cooldownRemainingSec}ث` : 'تحدّث'}
+                  </button>
                 </div>
-              )}
-              <div className="flex items-center gap-1.5 w-full min-w-0">
+              </form>
+            ) : (
+              <form
+                onSubmit={handleSendLiveChatSubmit}
+                className="w-full min-w-0 flex items-center gap-1.5"
+              >
                 <input
                   type="text"
-                  maxLength={140}
-                  value={speechInput}
-                  onChange={(e) => setSpeechInput(e.target.value)}
-                  placeholder="اكتب ما تقوله شخصيتك في البث..."
-                  className="min-w-0 flex-1 h-10 px-3.5 rounded-full bg-white/12 backdrop-blur-md border border-white/20 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-rose-400"
+                  maxLength={160}
+                  value={liveChatInput}
+                  onChange={(e) => setLiveChatInput(e.target.value)}
+                  placeholder={copy.tikbook.addComment}
+                  className="min-w-0 flex-1 min-h-[44px] px-3.5 rounded-full bg-white/12 backdrop-blur-md border border-white/20 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-rose-400"
                 />
                 <button
                   type="submit"
-                  disabled={!speechInput.trim() || sendingSpeech || cooldownRemainingSec > 0}
-                  className="h-10 px-4 rounded-full bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-xs font-bold text-white shrink-0"
+                  disabled={!liveChatInput.trim() || sendingLiveChat}
+                  className="w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-40 text-white flex items-center justify-center shrink-0 backdrop-blur-md"
+                  aria-label="إرسال"
                 >
-                  {cooldownRemainingSec > 0 ? `${cooldownRemainingSec}ث` : 'تحدّث'}
+                  <Send className="w-4 h-4" />
                 </button>
-              </div>
-            </form>
-          ) : (
-            <form
-              onSubmit={handleSendLiveChatSubmit}
-              className="w-full min-w-0 flex items-center gap-1.5"
-            >
-              <input
-                type="text"
-                maxLength={160}
-                value={liveChatInput}
-                onChange={(e) => setLiveChatInput(e.target.value)}
-                placeholder={copy.tikbook.addComment}
-                className="min-w-0 flex-1 h-10 px-3 rounded-full bg-white/12 backdrop-blur-md border border-white/20 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-rose-400"
-              />
-              <button
-                type="submit"
-                disabled={!liveChatInput.trim() || sendingLiveChat}
-                className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-40 text-white flex items-center justify-center shrink-0 backdrop-blur-md"
-                aria-label="إرسال"
-              >
-                <Send className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleTapLikeButton}
-                className="relative h-10 min-w-[44px] px-2.5 rounded-full bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-200 flex items-center justify-center gap-1 active:scale-90 transition-transform shrink-0 backdrop-blur-md"
-                title="تكبيس / إعجاب"
-                aria-label="تكبيس"
-              >
-                <Heart className="w-4 h-4 fill-rose-500 text-rose-500 shrink-0" />
-                <span className="hidden min-[360px]:inline text-[10px] font-bold whitespace-nowrap">
-                  تكبيس
-                </span>
-                {pendingLikesCount > 0 && (
-                  <span className="absolute -top-2 -right-1 px-1.5 rounded-full bg-rose-500 text-[9px] font-mono-tabular font-extrabold text-white shadow">
-                    +{pendingLikesCount}
-                  </span>
+                {!isPkOpponent && (
+                  <button
+                    type="button"
+                    onClick={handleTapLikeButton}
+                    className="relative min-h-[44px] min-w-[44px] px-2.5 rounded-full bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-200 flex items-center justify-center gap-1 active:scale-90 transition-transform shrink-0 backdrop-blur-md"
+                    title="تكبيس / إعجاب"
+                    aria-label="تكبيس"
+                  >
+                    <Heart className="w-4 h-4 fill-rose-500 text-rose-500 shrink-0" />
+                    <span className="hidden min-[380px]:inline text-[10px] font-bold whitespace-nowrap">
+                      تكبيس
+                    </span>
+                    {pendingLikesCount > 0 && (
+                      <span className="absolute -top-2 -right-1 px-1.5 rounded-full bg-rose-500 text-[9px] font-mono-tabular font-extrabold text-white shadow">
+                        +{pendingLikesCount}
+                      </span>
+                    )}
+                  </button>
                 )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowGiftDrawer(true)}
-                className="h-10 min-w-[44px] px-2.5 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 flex items-center justify-center gap-1 shadow-lg shrink-0 active:scale-95 transition-transform"
-                title="إرسال هدية دعم"
-                aria-label="إرسال هدية دعم"
-              >
-                <Gift className="w-4 h-4 shrink-0" />
-                <span className="text-[10px] font-black whitespace-nowrap">
-                  {language === 'en' ? 'Gift' : 'دعم'}
-                </span>
-              </button>
-            </form>
-          )}
+                <button
+                  type="button"
+                  onClick={() => setShowGiftDrawer(true)}
+                  className="min-h-[44px] min-w-[44px] px-3 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 flex items-center justify-center gap-1 shadow-lg shrink-0 active:scale-95 transition-transform"
+                  title="إرسال هدية دعم"
+                  aria-label="إرسال هدية دعم"
+                >
+                  <Gift className="w-4 h-4 shrink-0" />
+                  <span className="text-[10px] font-black whitespace-nowrap">
+                    {language === 'en' ? 'Gift' : 'دعم'}
+                  </span>
+                </button>
+              </form>
+            )}
+          </div>
         </div>
 
         {/* Gift Drawer Sheet */}
@@ -3018,7 +3134,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
           >
             <span
               className={`w-1.5 h-1.5 rounded-full ${
-                activeLiveStreams.length > 0 ? 'bg-rose-400 animate-pulse' : !isVideoOverlayNav && isLight ? 'bg-rose-500' : 'bg-white/75'
+                activeLiveStreams.length > 0 ? 'bg-rose-400' : !isVideoOverlayNav && isLight ? 'bg-rose-500' : 'bg-white/75'
               }`}
             />
             <span>{copy.tikbook.live}</span>
@@ -3140,7 +3256,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
           <div className={`flex-1 min-h-0 overflow-y-auto p-3 space-y-3 ${isLight ? 'bg-[#F2F2F7] text-slate-900' : 'bg-[#0B0F19]'}`}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Radio className="w-4 h-4 text-rose-500 animate-pulse" />
+                <Radio className="w-4 h-4 text-rose-500" />
                 <h3 className={`text-xs font-extrabold ${isLight ? 'text-slate-900' : 'text-white'}`}>{copy.tikbook.liveNow}</h3>
               </div>
               <button
@@ -3842,7 +3958,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
               <div>
                 <label className={`block text-[11px] font-semibold mb-1.5 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
-                  اختر الشخصية (10 شخصيات)
+                  اختر الشخصية ({TIKBOOK_LIVE_CHARACTERS.length} شخصيات)
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {TIKBOOK_LIVE_CHARACTERS.map((ch) => (
@@ -3869,7 +3985,7 @@ export const PhoneTikbookApp: React.FC<PhoneTikbookAppProps> = ({
 
               <div>
                 <label className={`block text-[11px] font-semibold mb-1.5 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
-                  اختر الخلفية (9 خلفيات)
+                  اختر الخلفية ({TIKBOOK_LIVE_BACKDROPS.length} خلفيات)
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {TIKBOOK_LIVE_BACKDROPS.map((bg) => (

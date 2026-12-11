@@ -954,12 +954,12 @@ service cloud.firestore {
     match /tikbookLiveStreams/{streamId} {
       function isValidTikbookLiveStream(data) {
         return data.keys().hasAll(['id', 'broadcasterProfileId', 'broadcasterOwnerId', 'broadcasterOwnerType', 'broadcasterName', 'broadcasterUsername', 'broadcasterNationalId', 'title', 'characterId', 'backdropId', 'status', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'startedAt']) &&
-          data.keys().hasOnly(['id', 'broadcasterProfileId', 'broadcasterOwnerId', 'broadcasterOwnerType', 'broadcasterName', 'broadcasterUsername', 'broadcasterNationalId', 'title', 'characterId', 'backdropId', 'status', 'endedReason', 'pkRedirectStreamId', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'startedAt', 'endedAt', 'pkActive', 'pkMatchId', 'pkHostStreamId', 'pkHostOwnerId', 'pkHostName', 'pkHostCharacterId', 'pkOpponentStreamId', 'pkOpponentOwnerId', 'pkOpponentName', 'pkOpponentCharacterId', 'pkOpponentBackdropId', 'pkHostScore', 'pkOpponentScore', 'pkMultiplier', 'pkDurationSec', 'pkStartedAt', 'pkEndsAt', 'pkWinner', 'pkInviteStatus', 'pkInviteFromStreamId', 'pkInviteFromOwnerId', 'pkInviteFromName', 'pkInviteFromCharacterId', 'pkInviteTargetStreamId', 'pkInviteTargetOwnerId', 'pkInviteTargetName', 'pkInviteTargetCharacterId']) &&
+          data.keys().hasOnly(['id', 'broadcasterProfileId', 'broadcasterOwnerId', 'broadcasterOwnerType', 'broadcasterName', 'broadcasterUsername', 'broadcasterNationalId', 'title', 'characterId', 'backdropId', 'status', 'endedReason', 'pkRedirectStreamId', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'startedAt', 'endedAt', 'pkActive', 'pkMatchId', 'pkHostStreamId', 'pkHostOwnerId', 'pkHostName', 'pkHostCharacterId', 'pkOpponentStreamId', 'pkOpponentOwnerId', 'pkOpponentName', 'pkOpponentCharacterId', 'pkOpponentBackdropId', 'pkOpponentSpeech', 'pkOpponentSpeechAt', 'pkHostScore', 'pkOpponentScore', 'pkMultiplier', 'pkDurationSec', 'pkStartedAt', 'pkEndsAt', 'pkWinner', 'pkInviteStatus', 'pkInviteFromStreamId', 'pkInviteFromOwnerId', 'pkInviteFromName', 'pkInviteFromCharacterId', 'pkInviteTargetStreamId', 'pkInviteTargetOwnerId', 'pkInviteTargetName', 'pkInviteTargetCharacterId']) &&
           isValidId(data.id) &&
           isValidId(data.broadcasterProfileId) &&
           data.broadcasterOwnerType in ['citizen', 'admin'] &&
           isNonEmptyStr(data.title, 120) &&
-          data.characterId in ['classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter', 'medic', 'judge', 'gang_boss', 'pilot'] &&
+          data.characterId in ['citizen', 'classic_prisoner', 'masked', 'security', 'suit', 'broadcaster', 'fighter', 'medic', 'judge', 'gang_boss', 'pilot', 'mechanic', 'journalist'] &&
           data.backdropId in ['studio', 'courtroom', 'city_night', 'emergency', 'facility', 'vip_lounge', 'rooftop', 'police_hq', 'arena'] &&
           data.status in ['live', 'ended'] &&
           isBoundedStr(data.currentSpeech, 200) &&
@@ -969,6 +969,7 @@ service cloud.firestore {
           (!('pkActive' in data) || data.pkActive is bool) &&
           (!('pkOpponentCharacterId' in data) || isBoundedStr(data.pkOpponentCharacterId, 24)) &&
           (!('pkOpponentBackdropId' in data) || isBoundedStr(data.pkOpponentBackdropId, 24)) &&
+          (!('pkOpponentSpeech' in data) || isBoundedStr(data.pkOpponentSpeech, 200)) &&
           (!('pkHostScore' in data) || (data.pkHostScore is number && data.pkHostScore >= 0 && data.pkHostScore <= 1000000000)) &&
           (!('pkOpponentScore' in data) || (data.pkOpponentScore is number && data.pkOpponentScore >= 0 && data.pkOpponentScore <= 1000000000)) &&
           (!('pkMultiplier' in data) || data.pkMultiplier in [0, 1, 2, 3, 5]) &&
@@ -984,7 +985,7 @@ service cloud.firestore {
         request.resource.data.broadcasterProfileId == resource.data.broadcasterProfileId &&
         request.resource.data.broadcasterOwnerId == resource.data.broadcasterOwnerId &&
         request.resource.data.startedAt == resource.data.startedAt &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endedReason', 'pkRedirectStreamId', 'endedAt', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'pkActive', 'pkMatchId', 'pkHostStreamId', 'pkHostOwnerId', 'pkHostName', 'pkHostCharacterId', 'pkOpponentStreamId', 'pkOpponentOwnerId', 'pkOpponentName', 'pkOpponentCharacterId', 'pkOpponentBackdropId', 'pkHostScore', 'pkOpponentScore', 'pkMultiplier', 'pkDurationSec', 'pkStartedAt', 'pkEndsAt', 'pkWinner', 'pkInviteStatus', 'pkInviteFromStreamId', 'pkInviteFromOwnerId', 'pkInviteFromName', 'pkInviteFromCharacterId', 'pkInviteTargetStreamId', 'pkInviteTargetOwnerId', 'pkInviteTargetName', 'pkInviteTargetCharacterId']);
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endedReason', 'pkRedirectStreamId', 'endedAt', 'currentSpeech', 'currentSpeechAt', 'likesCount', 'giftsCount', 'totalGiftsValue', 'pkActive', 'pkMatchId', 'pkHostStreamId', 'pkHostOwnerId', 'pkHostName', 'pkHostCharacterId', 'pkOpponentStreamId', 'pkOpponentOwnerId', 'pkOpponentName', 'pkOpponentCharacterId', 'pkOpponentBackdropId', 'pkOpponentSpeech', 'pkOpponentSpeechAt', 'pkHostScore', 'pkOpponentScore', 'pkMultiplier', 'pkDurationSec', 'pkStartedAt', 'pkEndsAt', 'pkWinner', 'pkInviteStatus', 'pkInviteFromStreamId', 'pkInviteFromOwnerId', 'pkInviteFromName', 'pkInviteFromCharacterId', 'pkInviteTargetStreamId', 'pkInviteTargetOwnerId', 'pkInviteTargetName', 'pkInviteTargetCharacterId']);
     }
 
     match /tikbookLiveMessages/{msgId} {
@@ -1279,12 +1280,15 @@ service cloud.firestore {
     match /rideRequests/{rideId} {
       function isValidRideRequest(data) {
         return data.keys().hasAll(['id', 'passengerId', 'passengerName', 'passengerNationalId', 'pickupLocation', 'destination', 'suggestedPrice', 'status', 'createdAt', 'updatedAt']) &&
-          data.keys().hasOnly(['id', 'passengerId', 'passengerName', 'passengerNationalId', 'pickupLocation', 'destination', 'notes', 'suggestedPrice', 'status', 'driverId', 'driverName', 'driverNationalId', 'paidAmount', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'passengerId', 'passengerName', 'passengerNationalId', 'pickupLocation', 'destination', 'notes', 'suggestedPrice', 'initialPrice', 'counterPrice', 'negotiationStatus', 'negotiatingDriverId', 'negotiatingDriverName', 'negotiatingDriverNationalId', 'chatMessages', 'expiresAt', 'cancelReason', 'status', 'driverId', 'driverName', 'driverNationalId', 'paidAmount', 'createdAt', 'updatedAt']) &&
           isValidId(data.id) &&
           isValidId(data.passengerId) &&
           isNonEmptyStr(data.pickupLocation, 160) &&
           isNonEmptyStr(data.destination, 160) &&
           data.suggestedPrice is number && data.suggestedPrice >= 0 && data.suggestedPrice <= 10000000 &&
+          (!('counterPrice' in data) || (data.counterPrice is number && data.counterPrice >= 0 && data.counterPrice <= 10000000)) &&
+          (!('negotiationStatus' in data) || data.negotiationStatus in ['none', 'driver_counter', 'passenger_counter', 'agreed', 'rejected']) &&
+          (!('chatMessages' in data) || (data.chatMessages is list && data.chatMessages.size() <= 60)) &&
           data.status in ['pending', 'accepted', 'en_route', 'in_progress', 'completed', 'cancelled'] &&
           (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 10000000)) &&
           isNonEmptyStr(data.updatedAt, 64);
@@ -1296,7 +1300,7 @@ service cloud.firestore {
         request.resource.data.id == resource.data.id &&
         request.resource.data.passengerId == resource.data.passengerId &&
         request.resource.data.createdAt == resource.data.createdAt &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'driverId', 'driverName', 'driverNationalId', 'paidAmount', 'updatedAt']);
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'suggestedPrice', 'initialPrice', 'counterPrice', 'negotiationStatus', 'negotiatingDriverId', 'negotiatingDriverName', 'negotiatingDriverNationalId', 'chatMessages', 'expiresAt', 'cancelReason', 'driverId', 'driverName', 'driverNationalId', 'paidAmount', 'updatedAt']);
     }
 
     match /taxiDriverApplications/{appId} {

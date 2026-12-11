@@ -249,6 +249,7 @@ import {
   fsRespondTikbookPkInvite,
   fsSetTikbookPkMultiplier,
   fsEndTikbookPkBattle,
+  fsClearTikbookPkBattle,
   fsSendTikbookLiveSpeech,
   fsSendTikbookLiveChatMessage,
   fsIncrementTikbookLiveLikes,
@@ -278,6 +279,9 @@ import {
   fsDeleteJobApplication,
   fsCreateRideRequest,
   fsUpdateRideStatus,
+  fsNegotiateRideOffer,
+  fsSendRideChatMessage,
+  fsExpireRideRequest,
   fsCompleteRideWithPayment,
   fsSubmitTaxiDriverApplication,
   fsUpdateTaxiDriverApplicationStatus,
@@ -2248,11 +2252,17 @@ export default function App() {
     if (!identity) return 'يجب تسجيل الدخول أولاً.';
     const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
     if (!stream || stream.status !== 'live') return 'البث غير نشط حالياً.';
-    if (stream.broadcasterOwnerId !== identity.ownerId) {
-      return 'فقط صاحب البث يمكنه التحدث عبر فقاعة المذيع.';
+    const isHostSpeaker = stream.broadcasterOwnerId === identity.ownerId;
+    const isOpponentSpeaker = Boolean(
+      stream.pkActive && stream.pkOpponentOwnerId === identity.ownerId
+    );
+    if (!isHostSpeaker && !isOpponentSpeaker) {
+      return 'فقط المذيع أو الضيف المشارك في الجولة يمكنه التحدث فوق شخصيته.';
     }
+    const speakerSide: 'host' | 'opponent' = isOpponentSpeaker ? 'opponent' : 'host';
+    const cooldownKey = `${streamId}__${identity.ownerId}`;
     const now = Date.now();
-    const lastSent = lastSpeechSentAtRef.current[streamId] ?? 0;
+    const lastSent = lastSpeechSentAtRef.current[cooldownKey] ?? 0;
     if (now - lastSent < 4000) {
       const waitSec = Math.ceil((4000 - (now - lastSent)) / 1000);
       return `يرجى الانتظار ${waitSec} ثوانٍ قبل إرسال حديث جديد.`;
@@ -2260,22 +2270,28 @@ export default function App() {
     const cleanText = text.trim().slice(0, 140);
     if (!cleanText) return 'اكتب نص الحديث أولاً.';
 
-    lastSpeechSentAtRef.current[streamId] = now;
+    lastSpeechSentAtRef.current[cooldownKey] = now;
+    const speakerProfile = db.tikbookProfiles.find((p) => p.ownerId === identity.ownerId);
+    const speakerName = isOpponentSpeaker
+      ? stream.pkOpponentName ||
+        speakerProfile?.displayName ||
+        (currentPhoneCitizen ? getCitizenFullName(currentPhoneCitizen) : phoneAdminAccount?.fullName ?? 'الضيف')
+      : stream.broadcasterName;
     const speechLog: TikbookLiveSpeechLog = {
       id: generateId('lslog'),
       streamId: stream.id,
       streamTitle: stream.title,
-      broadcasterOwnerId: stream.broadcasterOwnerId,
-      broadcasterName: stream.broadcasterName,
-      broadcasterNationalId: stream.broadcasterNationalId,
+      broadcasterOwnerId: identity.ownerId,
+      broadcasterName: speakerName,
+      broadcasterNationalId: identity.nationalId,
       text: cleanText,
       createdAt: new Date(now).toISOString(),
     };
     try {
-      await fsSendTikbookLiveSpeech(streamId, cleanText, speechLog);
+      await fsSendTikbookLiveSpeech(streamId, cleanText, speechLog, speakerSide);
       return null;
     } catch {
-      return 'تعذر إرسال حديث المذيع إلى السحابة.';
+      return 'تعذر إرسال حديث الشخصية إلى السحابة.';
     }
   };
 
@@ -2816,6 +2832,12 @@ export default function App() {
       }),
       'تعذر إنهاء جولة التحدي.'
     );
+  };
+
+  const handleClearLivePkResult = async (streamId: string) => {
+    const stream = db.tikbookLiveStreams.find((s) => s.id === streamId);
+    if (!stream || stream.pkActive) return;
+    await fsClearTikbookPkBattle(streamId, getPkPartnerStreamId(stream)).catch(() => {});
   };
 
   const handleSaveCitizenNote = async (note: CitizenNote) => {
@@ -7260,7 +7282,9 @@ export default function App() {
       return `رصيدك البنكي أقل من الأجرة المقترحة (${formatCurrency(cleanPrice)}).`;
     }
 
-    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const expiresAtIso = new Date(nowMs + 15 * 60 * 1000).toISOString();
     const ride: RideRequest = {
       id: generateId('ride'),
       passengerId: currentPhoneCitizen.id,
@@ -7270,6 +7294,10 @@ export default function App() {
       destination: cleanDest,
       notes: payload.notes?.trim() || undefined,
       suggestedPrice: cleanPrice,
+      initialPrice: cleanPrice,
+      negotiationStatus: 'none',
+      chatMessages: [],
+      expiresAt: expiresAtIso,
       status: 'pending',
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -7283,6 +7311,210 @@ export default function App() {
     }
     addToast('success', 'تم بث طلب التوصيل للسائقين المتاحين!');
     return null;
+  };
+
+  const handleNegotiateRideOffer = async (params: {
+    rideId: string;
+    action: 'driver_counter' | 'passenger_counter' | 'passenger_accept' | 'driver_accept' | 'reject';
+    price?: number;
+  }): Promise<string | null> => {
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return 'التفاوض متاح لحسابات المواطنين.';
+    }
+    const ride = db.rideRequests.find((r) => r.id === params.rideId);
+    if (!ride) return 'الطلب غير موجود.';
+    if (ride.status !== 'pending') return 'لم يعد هذا الطلب مفتوحاً للتفاوض.';
+    if (ride.expiresAt && Date.now() > Date.parse(ride.expiresAt)) {
+      return 'انتهت مهلة الـ 15 دقيقة لهذا الطلب.';
+    }
+
+    const actorName = getCitizenFullName(currentPhoneCitizen);
+    const isPassenger = ride.passengerId === currentPhoneCitizen.id;
+    const isDriverAction =
+      params.action === 'driver_counter' || params.action === 'driver_accept';
+    if (isDriverAction) {
+      if (isPassenger) return 'لا يمكنك التفاوض كسائق على طلبك الشخصي.';
+      const isApprovedTaxiDriver = db.taxiDriverApplications.some(
+        (a) => a.citizenId === currentPhoneCitizen.id && a.status === 'approved'
+      );
+      if (!isApprovedTaxiDriver) {
+        return 'حسابك غير معتمد كسائق تاكسي حالياً.';
+      }
+    }
+
+    const cleanPrice =
+      typeof params.price === 'number'
+        ? Math.round(Number(params.price) * 100) / 100
+        : undefined;
+    if (
+      (params.action === 'driver_counter' || params.action === 'passenger_counter') &&
+      (cleanPrice === undefined || !Number.isFinite(cleanPrice) || cleanPrice < 0)
+    ) {
+      return 'أدخل سعراً صحيحاً للتفاوض.';
+    }
+
+    if (params.action === 'passenger_counter' && cleanPrice !== undefined) {
+      if ((currentPhoneCitizen.balance ?? 0) < cleanPrice) {
+        return `رصيدك البنكي (${formatCurrency(currentPhoneCitizen.balance ?? 0)}) أقل من السعر المقترح.`;
+      }
+    }
+    if (params.action === 'passenger_accept') {
+      const targetPrice = ride.counterPrice ?? ride.suggestedPrice;
+      if ((currentPhoneCitizen.balance ?? 0) < targetPrice) {
+        return `رصيدك البنكي (${formatCurrency(currentPhoneCitizen.balance ?? 0)}) غير كافٍ لقبول ${formatCurrency(targetPrice)}.`;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const targetPriceLabel = formatCurrency(
+      cleanPrice ?? ride.counterPrice ?? ride.suggestedPrice
+    );
+    const chatMessage =
+      params.action === 'driver_counter'
+        ? {
+            id: generateId('rmsg'),
+            senderId: currentPhoneCitizen.id,
+            senderName: actorName,
+            senderRole: 'driver' as const,
+            kind: 'offer' as const,
+            offerPrice: cleanPrice,
+            text: `اقترح السائق ${actorName} أجرة جديدة: ${targetPriceLabel}`,
+            createdAt: nowIso,
+          }
+        : params.action === 'passenger_counter'
+          ? {
+              id: generateId('rmsg'),
+              senderId: currentPhoneCitizen.id,
+              senderName: actorName,
+              senderRole: 'passenger' as const,
+              kind: 'offer' as const,
+              offerPrice: cleanPrice,
+              text: `اقترح الراكب ${actorName} سعراً مقابلاً: ${targetPriceLabel}`,
+              createdAt: nowIso,
+            }
+          : params.action === 'passenger_accept'
+            ? {
+                id: generateId('rmsg'),
+                senderId: currentPhoneCitizen.id,
+                senderName: actorName,
+                senderRole: 'passenger' as const,
+                kind: 'system' as const,
+                offerPrice: ride.counterPrice ?? ride.suggestedPrice,
+                text: `وافق الراكب على السعر النهائي (${formatCurrency(ride.counterPrice ?? ride.suggestedPrice)}) وتم تأكيد الرحلة!`,
+                createdAt: nowIso,
+              }
+            : params.action === 'driver_accept'
+              ? {
+                  id: generateId('rmsg'),
+                  senderId: currentPhoneCitizen.id,
+                  senderName: actorName,
+                  senderRole: 'driver' as const,
+                  kind: 'system' as const,
+                  offerPrice: ride.suggestedPrice,
+                  text: `وافق السائق ${actorName} على الأجرة (${formatCurrency(ride.suggestedPrice)}) وتم قبول الرحلة!`,
+                  createdAt: nowIso,
+                }
+              : {
+                  id: generateId('rmsg'),
+                  senderId: currentPhoneCitizen.id,
+                  senderName: actorName,
+                  senderRole: isPassenger ? ('passenger' as const) : ('driver' as const),
+                  kind: 'system' as const,
+                  text: isPassenger
+                    ? 'رفض الراكب العرض المقترح — بانتظار عرض آخر.'
+                    : `اعتذر السائق ${actorName} عن التفاوض الحالي.`,
+                  createdAt: nowIso,
+                };
+
+    try {
+      await fsNegotiateRideOffer({
+        rideId: ride.id,
+        action: params.action,
+        actorId: currentPhoneCitizen.id,
+        actorName,
+        actorNationalId: currentPhoneCitizen.nationalId,
+        price: cleanPrice,
+        chatMessage,
+        updatedAt: nowIso,
+      });
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : 'تعذر تحديث عرض التفاوض.';
+    }
+  };
+
+  const handleSendRideChatMessage = async (
+    rideId: string,
+    text: string
+  ): Promise<string | null> => {
+    if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
+      return 'المحادثة متاحة لحسابات المواطنين.';
+    }
+    const cleanText = text.trim().slice(0, 260);
+    if (!cleanText) return 'اكتب رسالة أولاً.';
+    const ride = db.rideRequests.find((r) => r.id === rideId);
+    if (!ride) return 'الرحلة غير موجودة.';
+    if (ride.status === 'completed' || ride.status === 'cancelled') {
+      return 'تم إغلاق هذه الرحلة.';
+    }
+    if (ride.expiresAt && Date.now() > Date.parse(ride.expiresAt)) {
+      return 'انتهت مهلة الـ 15 دقيقة وأُغلقت المحادثة.';
+    }
+    const isPassenger = ride.passengerId === currentPhoneCitizen.id;
+    if (!isPassenger) {
+      const isApprovedTaxiDriver = db.taxiDriverApplications.some(
+        (a) => a.citizenId === currentPhoneCitizen.id && a.status === 'approved'
+      );
+      if (!isApprovedTaxiDriver) {
+        return 'المحادثة مع الراكب متاحة للسائقين المعتمدين فقط.';
+      }
+    }
+    const nowIso = new Date().toISOString();
+    const senderName = getCitizenFullName(currentPhoneCitizen);
+    try {
+      await fsSendRideChatMessage({
+        rideId: ride.id,
+        message: {
+          id: generateId('rmsg'),
+          senderId: currentPhoneCitizen.id,
+          senderName,
+          senderRole: isPassenger ? 'passenger' : 'driver',
+          kind: 'text',
+          text: cleanText,
+          createdAt: nowIso,
+        },
+        negotiatingDriver: !isPassenger
+          ? {
+              id: currentPhoneCitizen.id,
+              name: senderName,
+              nationalId: currentPhoneCitizen.nationalId,
+            }
+          : undefined,
+        updatedAt: nowIso,
+      });
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : 'تعذر إرسال الرسالة.';
+    }
+  };
+
+  const handleExpireRideRequest = async (rideId: string) => {
+    const ride = db.rideRequests.find((r) => r.id === rideId);
+    if (!ride || ride.status !== 'pending') return;
+    const nowIso = new Date().toISOString();
+    await fsExpireRideRequest({
+      rideId,
+      systemMessage: {
+        id: generateId('rmsg'),
+        senderId: ride.passengerId,
+        senderName: 'النظام',
+        senderRole: 'passenger',
+        kind: 'system',
+        text: 'انتهت مهلة الـ 15 دقيقة — تم إغلاق الطلب والمحادثة تلقائياً.',
+        createdAt: nowIso,
+      },
+      updatedAt: nowIso,
+    });
   };
 
   const handleUpdateRideStatus = async (
@@ -8186,6 +8418,9 @@ export default function App() {
               onBack={() => setActivePhoneApp('home')}
               onCreateRide={handleCreateRideRequest}
               onCancelRide={(rideId) => handleUpdateRideStatus(rideId, 'cancelled')}
+              onNegotiateRide={handleNegotiateRideOffer}
+              onSendRideChat={handleSendRideChatMessage}
+              onExpireRide={handleExpireRideRequest}
             />
           ) : activePhoneApp === 'taxi_driver' ? (
             <PhoneTaxiDriverApp
@@ -8199,6 +8434,9 @@ export default function App() {
               onSubmitDriverApplication={handleSubmitTaxiDriverApplication}
               onUpdateRideStatus={handleUpdateRideStatus}
               onCompleteRide={handleCompleteRideWithPayment}
+              onNegotiateRide={handleNegotiateRideOffer}
+              onSendRideChat={handleSendRideChatMessage}
+              onExpireRide={handleExpireRideRequest}
             />
           ) : activePhoneApp === 'messages' ? (
             <PhoneMessagesApp
@@ -8367,6 +8605,7 @@ export default function App() {
               onRespondLivePkInvite={handleRespondLivePkInvite}
               onSetLivePkMultiplier={handleSetLivePkMultiplier}
               onEndLivePkBattle={handleEndLivePkBattle}
+              onClearLivePkResult={handleClearLivePkResult}
               onJoinLiveStream={handleJoinLiveStream}
               onLeaveLiveStream={handleLeaveLiveStream}
               theme={phoneTheme}

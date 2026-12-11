@@ -433,6 +433,7 @@ export interface TikbookVideo {
 }
 
 export type TikbookLiveCharacterId =
+  | 'citizen'
   | 'classic_prisoner'
   | 'masked'
   | 'security'
@@ -442,7 +443,9 @@ export type TikbookLiveCharacterId =
   | 'medic'
   | 'judge'
   | 'gang_boss'
-  | 'pilot';
+  | 'pilot'
+  | 'mechanic'
+  | 'journalist';
 
 export type TikbookLiveBackdropId =
   | 'studio'
@@ -489,6 +492,8 @@ export interface TikbookLiveStream {
   pkOpponentName?: string;
   pkOpponentCharacterId?: TikbookLiveCharacterId;
   pkOpponentBackdropId?: TikbookLiveBackdropId;
+  pkOpponentSpeech?: string;
+  pkOpponentSpeechAt?: string;
   pkHostScore?: number;
   pkOpponentScore?: number;
   pkMultiplier?: 1 | 2 | 3 | 5;
@@ -1078,6 +1083,24 @@ export type RideStatus =
   | 'completed'
   | 'cancelled';
 
+export type RideNegotiationStatus =
+  | 'none'
+  | 'driver_counter'
+  | 'passenger_counter'
+  | 'agreed'
+  | 'rejected';
+
+export interface RideChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderRole: 'passenger' | 'driver';
+  text: string;
+  kind?: 'text' | 'offer' | 'system';
+  offerPrice?: number;
+  createdAt: string;
+}
+
 export interface RideRequest {
   id: string;
   passengerId: string;
@@ -1087,6 +1110,15 @@ export interface RideRequest {
   destination: string;
   notes?: string;
   suggestedPrice: number;
+  initialPrice?: number;
+  counterPrice?: number;
+  negotiationStatus?: RideNegotiationStatus;
+  negotiatingDriverId?: string;
+  negotiatingDriverName?: string;
+  negotiatingDriverNationalId?: string;
+  chatMessages?: RideChatMessage[];
+  expiresAt?: string;
+  cancelReason?: 'expired' | 'user';
   status: RideStatus;
   driverId?: string;
   driverName?: string;

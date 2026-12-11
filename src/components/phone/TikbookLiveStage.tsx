@@ -33,6 +33,12 @@ export interface LiveGiftDef {
 
 export const TIKBOOK_LIVE_CHARACTERS: LiveCharacterDef[] = [
   {
+    id: 'citizen',
+    name: 'المواطن',
+    subtitle: 'سترة يومية وهوية مدنية',
+    accentClass: 'from-cyan-500/25 to-teal-900/25 border-cyan-400/45',
+  },
+  {
     id: 'classic_prisoner',
     name: 'السجين الكلاسيكي',
     subtitle: 'بدلة برتقالية مألوفة',
@@ -91,6 +97,18 @@ export const TIKBOOK_LIVE_CHARACTERS: LiveCharacterDef[] = [
     name: 'الطيار',
     subtitle: 'سترة طيران ونظارات',
     accentClass: 'from-sky-600/25 to-slate-900/30 border-sky-500/40',
+  },
+  {
+    id: 'mechanic',
+    name: 'الميكانيكي',
+    subtitle: 'بدلة ورشة ومفتاح ربط',
+    accentClass: 'from-amber-500/25 to-slate-900/35 border-amber-400/45',
+  },
+  {
+    id: 'journalist',
+    name: 'الصحفي',
+    subtitle: 'سترة صحافة ومايك ميداني',
+    accentClass: 'from-emerald-500/20 to-slate-900/35 border-emerald-400/40',
   },
 ];
 
@@ -531,6 +549,20 @@ export const Character2DSvg: React.FC<{
           eye: '#f59e0b',
           rimGlow: '#a855f7',
         };
+      case 'citizen':
+        return {
+          skinLight: '#f6d1b6',
+          skinDark: '#d69771',
+          torsoLight: '#0ea5e9',
+          torsoDark: '#0f766e',
+          sleeve: '#0284c7',
+          pantsLight: '#334155',
+          pantsDark: '#0f172a',
+          hairLight: '#3b281c',
+          hairDark: '#1a110b',
+          eye: '#0f766e',
+          rimGlow: '#2dd4bf',
+        };
       case 'pilot':
         return {
           skinLight: '#f7d2b6',
@@ -544,6 +576,34 @@ export const Character2DSvg: React.FC<{
           hairDark: '#291a0f',
           eye: '#0369a1',
           rimGlow: '#38bdf8',
+        };
+      case 'mechanic':
+        return {
+          skinLight: '#f3c7a7',
+          skinDark: '#cc8c64',
+          torsoLight: '#334155',
+          torsoDark: '#1e293b',
+          sleeve: '#475569',
+          pantsLight: '#1e293b',
+          pantsDark: '#090d16',
+          hairLight: '#292524',
+          hairDark: '#0c0a09',
+          eye: '#334155',
+          rimGlow: '#f59e0b',
+        };
+      case 'journalist':
+        return {
+          skinLight: '#f8d3b9',
+          skinDark: '#d99873',
+          torsoLight: '#0f766e',
+          torsoDark: '#134e4a',
+          sleeve: '#115e59',
+          pantsLight: '#292524',
+          pantsDark: '#0c0a09',
+          hairLight: '#44403c',
+          hairDark: '#1c1917',
+          eye: '#0f766e',
+          rimGlow: '#34d399',
         };
     }
   })();
@@ -658,6 +718,18 @@ export const Character2DSvg: React.FC<{
         <g transform="translate(103, 94) rotate(-25)">
           <rect x="5" y="4" width="4" height="19" rx="1.5" fill="#78350f" stroke="#090d16" strokeWidth="1.3" />
           <rect x="0" y="0" width="14" height="7" rx="2" fill="#92400e" stroke="#fbbf24" strokeWidth="1.4" />
+        </g>
+      )}
+      {characterId === 'mechanic' && (
+        <g transform="translate(104, 88) rotate(-20)">
+          <rect x="4" y="5" width="4.5" height="22" rx="1.8" fill="#cbd5e1" stroke="#090d16" strokeWidth="1.4" />
+          <path d="M1 2 C1 -1 11 -1 11 2 L9 7 L3 7 Z" fill="#94a3b8" stroke="#090d16" strokeWidth="1.4" />
+        </g>
+      )}
+      {characterId === 'journalist' && (
+        <g transform="translate(103, 91) rotate(-18)">
+          <rect x="4.5" y="7" width="4" height="18" rx="1.5" fill="#0f172a" stroke="#020617" strokeWidth="1.2" />
+          <circle cx="6.5" cy="5" r="5" fill="#334155" stroke="#34d399" strokeWidth="1.4" />
         </g>
       )}
 
@@ -796,6 +868,42 @@ export const Character2DSvg: React.FC<{
         </>
       )}
 
+      {characterId === 'citizen' && (
+        <>
+          {/* Casual Open Hoodie + White Tee + Citizen Lanyard */}
+          <polygon points="57,63 83,63 70,88" fill="#f8fafc" stroke="#090d16" strokeWidth="2" />
+          <line x1="65" y1="67" x2="65" y2="82" stroke="#f8fafc" strokeWidth="2" strokeLinecap="round" />
+          <line x1="75" y1="67" x2="75" y2="82" stroke="#f8fafc" strokeWidth="2" strokeLinecap="round" />
+          <rect x="46" y="88" width="16" height="9" rx="3" fill="#0f766e" stroke="#090d16" strokeWidth="1.4" />
+          <rect x="75" y="79" width="16" height="10" rx="2" fill="#e0f2fe" stroke="#090d16" strokeWidth="1.4" />
+          <circle cx="80" cy="84" r="2" fill="#0284c7" />
+          <rect x="41" y="102" width="58" height="5" fill="#0f172a" fillOpacity="0.65" />
+        </>
+      )}
+
+      {characterId === 'mechanic' && (
+        <>
+          {/* Workshop Coveralls + High-Vis Amber Pocket & Belt */}
+          <polygon points="58,63 82,63 70,79" fill="#f59e0b" stroke="#090d16" strokeWidth="1.8" />
+          <rect x="42" y="78" width="56" height="5" fill="#f59e0b" stroke="#090d16" strokeWidth="1.3" />
+          <rect x="48" y="86" width="16" height="12" rx="2" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.4" />
+          <rect x="76" y="86" width="16" height="12" rx="2" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.4" />
+          <rect x="41" y="102" width="58" height="7" rx="1.5" fill="#090d16" />
+          <rect x="64" y="101.5" width="12" height="8" rx="1.5" fill="#f59e0b" stroke="#090d16" strokeWidth="1.3" />
+        </>
+      )}
+
+      {characterId === 'journalist' && (
+        <>
+          {/* Press Jacket + Lanyard + PRESS Badge */}
+          <polygon points="57,63 83,63 70,84" fill="#f8fafc" stroke="#090d16" strokeWidth="2" />
+          <line x1="70" y1="64" x2="70" y2="113" stroke="#090d16" strokeWidth="2" />
+          <rect x="74" y="79" width="21" height="10" rx="2" fill="#10b981" stroke="#090d16" strokeWidth="1.5" />
+          <line x1="77" y1="84" x2="92" y2="84" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" />
+          <rect x="47" y="82" width="16" height="13" rx="2" fill="#064e3b" stroke="#090d16" strokeWidth="1.4" />
+        </>
+      )}
+
       {/* Neck & Chin Shadow */}
       <rect x="62" y="55" width="16" height="11" rx="4" fill={palette.skinDark} stroke="#090d16" strokeWidth="2.4" />
 
@@ -867,7 +975,20 @@ export const Character2DSvg: React.FC<{
         />
       )}
 
-      {(characterId === 'suit' || characterId === 'broadcaster' || characterId === 'judge' || characterId === 'gang_boss') && (
+      {characterId === 'mechanic' && (
+        <>
+          <path d="M43 27 Q70 7 97 27 Z" fill="#1e293b" stroke="#090d16" strokeWidth="3" />
+          <rect x="43" y="25" width="54" height="4.5" rx="2" fill="#f59e0b" stroke="#090d16" strokeWidth="1.4" />
+          <circle cx="70" cy="18" r="3.5" fill="#f59e0b" stroke="#090d16" strokeWidth="1.3" />
+        </>
+      )}
+
+      {(characterId === 'citizen' ||
+        characterId === 'suit' ||
+        characterId === 'broadcaster' ||
+        characterId === 'judge' ||
+        characterId === 'gang_boss' ||
+        characterId === 'journalist') && (
         <path
           d="M44 30 C44 14 55 8 70 9 C85 8 96 14 96 30 C89 20 80 18 70 21 C60 18 51 20 44 30 Z"
           fill={`url(#${gHair})`}
@@ -915,12 +1036,33 @@ export const Character2DSvg: React.FC<{
         </>
       )}
 
-      {/* Judge Wire-Rim Glasses */}
-      {characterId === 'judge' && (
+      {/* Judge & Journalist Glasses */}
+      {(characterId === 'judge' || characterId === 'journalist') && (
         <>
-          <circle cx="58.5" cy="39" r="6" fill="none" stroke="#fbbf24" strokeWidth="1.6" />
-          <circle cx="81.5" cy="39" r="6" fill="none" stroke="#fbbf24" strokeWidth="1.6" />
-          <line x1="64.5" y1="39" x2="75.5" y2="39" stroke="#fbbf24" strokeWidth="1.5" />
+          <circle
+            cx="58.5"
+            cy="39"
+            r="6"
+            fill="none"
+            stroke={characterId === 'journalist' ? '#34d399' : '#fbbf24'}
+            strokeWidth="1.6"
+          />
+          <circle
+            cx="81.5"
+            cy="39"
+            r="6"
+            fill="none"
+            stroke={characterId === 'journalist' ? '#34d399' : '#fbbf24'}
+            strokeWidth="1.6"
+          />
+          <line
+            x1="64.5"
+            y1="39"
+            x2="75.5"
+            y2="39"
+            stroke={characterId === 'journalist' ? '#34d399' : '#fbbf24'}
+            strokeWidth="1.5"
+          />
         </>
       )}
 
@@ -1041,44 +1183,45 @@ export const TikbookLiveStage: React.FC<TikbookLiveStageProps> = ({
   const pkHostChar = stream.pkHostCharacterId || stream.characterId;
   const pkOppDisplay = stream.pkOpponentName || 'الخصم';
   const pkOppChar = stream.pkOpponentCharacterId || 'fighter';
+  const pkHostBackdrop = stream.backdropId;
   const pkOppBackdrop = stream.pkOpponentBackdropId || stream.backdropId;
 
   if (fullScreenVertical) {
     return (
       <div className="relative w-full h-full overflow-hidden select-none bg-[#070a12]">
-        {/* Full-bleed 9:16 2D Backdrop (Split 50/50 Arena during PK) */}
+        {/* Full-bleed 9:16 2D Backdrop (Locked Split 50/50 Arena during PK: Left = Host, Right = Opponent) */}
         <div className="absolute inset-0">
-          {showPkMode && stream.pkOpponentBackdropId ? (
+          {showPkMode ? (
             <div dir="ltr" className="relative w-full h-full grid grid-cols-2">
               <div className="relative h-full overflow-hidden">
-                <Backdrop2DSvg backdropId={stream.backdropId} />
+                <Backdrop2DSvg backdropId={pkHostBackdrop} />
               </div>
               <div className="relative h-full overflow-hidden border-l border-white/25">
                 <Backdrop2DSvg backdropId={pkOppBackdrop} />
               </div>
             </div>
           ) : (
-            <Backdrop2DSvg backdropId={stream.backdropId} />
+            <Backdrop2DSvg backdropId={pkHostBackdrop} />
           )}
-          <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/82" />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/85" />
         </div>
 
-        {/* PK Top Tug-of-War Score Bar & Timer */}
+        {/* PK Top Tug-of-War Score Bar & Timer (Left = Host, Right = Opponent) */}
         {showPkMode && (
-          <div dir="ltr" className="absolute top-[74px] inset-x-2.5 z-20 space-y-1.5 pointer-events-none">
-            <div className="flex items-center justify-between gap-2 px-1">
+          <div dir="ltr" className="absolute top-[62px] inset-x-2.5 z-20 space-y-1.5 pointer-events-none">
+            <div className="flex items-center justify-between gap-1.5 px-0.5">
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600/90 text-white text-[10px] font-black shadow">
-                <span className="truncate max-w-[90px]">{pkHostDisplay}</span>
+                <span className="truncate max-w-[82px]">{pkHostDisplay}</span>
                 <span className="font-mono-tabular">{hostScore.toLocaleString('en-US')}</span>
               </span>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/80 border border-white/20 text-white text-[11px] font-mono-tabular font-black shadow-lg">
                   <Timer className="w-3 h-3 text-amber-400" />
                   <span>{stream.pkActive ? countdownText : '00:00'}</span>
                 </span>
                 {mult > 1 && stream.pkActive && (
-                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[10px] font-black shadow animate-pulse">
+                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[10px] font-black shadow">
                     <Zap className="w-3 h-3 fill-current" />
                     <span>x{mult}</span>
                   </span>
@@ -1087,12 +1230,12 @@ export const TikbookLiveStage: React.FC<TikbookLiveStageProps> = ({
 
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-600/90 text-white text-[10px] font-black shadow">
                 <span className="font-mono-tabular">{oppScore.toLocaleString('en-US')}</span>
-                <span className="truncate max-w-[90px]">{pkOppDisplay}</span>
+                <span className="truncate max-w-[82px]">{pkOppDisplay}</span>
               </span>
             </div>
 
             {/* Dual Tug-of-War Meter */}
-            <div className="relative h-3.5 w-full rounded-full bg-black/75 border border-white/20 overflow-hidden flex shadow-lg">
+            <div className="relative h-3 w-full rounded-full bg-black/75 border border-white/20 overflow-hidden flex shadow-lg">
               <div
                 className="h-full bg-gradient-to-r from-rose-600 via-pink-500 to-rose-400 transition-all duration-300"
                 style={{ width: `${hostPct}%` }}
@@ -1102,10 +1245,10 @@ export const TikbookLiveStage: React.FC<TikbookLiveStageProps> = ({
                 style={{ width: `${oppPct}%` }}
               />
               <div
-                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-amber-400 border-2 border-white shadow flex items-center justify-center transition-all duration-300"
+                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-amber-400 border-2 border-white shadow flex items-center justify-center transition-all duration-300"
                 style={{ left: `${hostPct}%` }}
               >
-                <Flame className="w-3 h-3 text-slate-950 fill-current" />
+                <Flame className="w-2.5 h-2.5 text-slate-950 fill-current" />
               </div>
             </div>
           </div>
@@ -1116,43 +1259,49 @@ export const TikbookLiveStage: React.FC<TikbookLiveStageProps> = ({
           <div
             key={fh.id}
             style={{ right: `${fh.rightPct}%` }}
-            className={`absolute bottom-16 z-20 pointer-events-none animate-float-heart ${fh.color}`}
+            className={`absolute bottom-28 z-20 pointer-events-none animate-float-heart ${fh.color}`}
           >
             <Heart className="w-6 h-6 fill-current drop-shadow" />
           </div>
         ))}
 
-        {/* Stage Characters (Solo OR Dual PK Arena) */}
+        {/* Stage Characters (Solo OR Dual PK Arena locked Left=Host / Right=Opponent) */}
         {showPkMode ? (
-          <div className="relative z-10 h-full flex flex-col items-center justify-center pb-16 pt-12 px-2">
-            {stream.currentSpeech && (
-              <div className="relative max-w-[82%] mb-2 px-3 py-1.5 rounded-2xl bg-white/95 text-slate-900 shadow-2xl border-2 border-slate-900 text-center text-[11px] font-bold leading-snug">
-                <span>{stream.currentSpeech}</span>
-                <span
-                  className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-2.5 h-2.5 bg-white border-r-2 border-b-2 border-slate-900 rotate-45"
-                  aria-hidden="true"
-                />
-              </div>
-            )}
-
-            <div className="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-1 px-1">
-              {/* Host Fighter */}
-              <div
-                className={`flex flex-col items-center justify-center p-2 rounded-2xl border transition-all ${
-                  hostScore >= oppScore
-                    ? 'bg-rose-500/15 border-rose-400/45 shadow-[0_0_24px_rgba(244,63,94,0.22)]'
-                    : 'bg-black/25 border-white/10'
-                }`}
-              >
-                <Character2DSvg characterId={pkHostChar} size={106} />
-                <span className="mt-1 px-2 py-0.5 rounded-full bg-rose-600/85 text-white text-[9.5px] font-extrabold truncate max-w-[110px]">
-                  {pkHostDisplay}
-                </span>
+          <div className="relative z-10 h-full flex flex-col items-center justify-center pb-28 pt-24 px-2">
+            <div dir="ltr" className="w-full grid grid-cols-[1fr_auto_1fr] items-end gap-1 px-0.5">
+              {/* Left Column: Host Fighter + Host Speech Bubble */}
+              <div className="flex flex-col items-center justify-end min-w-0">
+                <div className="min-h-[42px] flex items-end justify-center w-full mb-1.5 px-1">
+                  {stream.currentSpeech ? (
+                    <div
+                      dir="auto"
+                      className="relative max-w-full px-2.5 py-1.5 rounded-2xl bg-white/95 text-slate-900 shadow-2xl border-2 border-rose-500 text-center text-[10.5px] font-bold leading-snug break-words"
+                    >
+                      <span>{stream.currentSpeech}</span>
+                      <span
+                        className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-2.5 h-2.5 bg-white border-r-2 border-b-2 border-rose-500 rotate-45"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+                <div
+                  className={`w-full flex flex-col items-center justify-center p-2 rounded-2xl border transition-all ${
+                    hostScore >= oppScore
+                      ? 'bg-rose-500/15 border-rose-400/50 shadow-[0_0_24px_rgba(244,63,94,0.22)]'
+                      : 'bg-black/30 border-white/10'
+                  }`}
+                >
+                  <Character2DSvg characterId={pkHostChar} size={96} />
+                  <span className="mt-1 px-2 py-0.5 rounded-full bg-rose-600/90 text-white text-[9.5px] font-extrabold truncate max-w-[104px]">
+                    {pkHostDisplay}
+                  </span>
+                </div>
               </div>
 
               {/* Center Glowing VS Crest */}
-              <div className="flex flex-col items-center justify-center gap-1">
-                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 border-2 border-white/80 shadow-xl flex items-center justify-center text-slate-950 font-black text-xs">
+              <div className="flex flex-col items-center justify-center gap-1 pb-10">
+                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 border-2 border-white/85 shadow-xl flex items-center justify-center text-slate-950 font-black text-[11px]">
                   VS
                 </div>
                 {mult > 1 && stream.pkActive && (
@@ -1162,25 +1311,41 @@ export const TikbookLiveStage: React.FC<TikbookLiveStageProps> = ({
                 )}
               </div>
 
-              {/* Opponent Fighter */}
-              <div
-                className={`flex flex-col items-center justify-center p-2 rounded-2xl border transition-all ${
-                  oppScore > hostScore
-                    ? 'bg-sky-500/15 border-sky-400/45 shadow-[0_0_24px_rgba(14,165,233,0.22)]'
-                    : 'bg-black/25 border-white/10'
-                }`}
-              >
-                <Character2DSvg characterId={pkOppChar} size={106} />
-                <span className="mt-1 px-2 py-0.5 rounded-full bg-sky-600/85 text-white text-[9.5px] font-extrabold truncate max-w-[110px]">
-                  {pkOppDisplay}
-                </span>
+              {/* Right Column: Opponent Fighter + Opponent Speech Bubble */}
+              <div className="flex flex-col items-center justify-end min-w-0">
+                <div className="min-h-[42px] flex items-end justify-center w-full mb-1.5 px-1">
+                  {stream.pkOpponentSpeech ? (
+                    <div
+                      dir="auto"
+                      className="relative max-w-full px-2.5 py-1.5 rounded-2xl bg-white/95 text-slate-900 shadow-2xl border-2 border-sky-500 text-center text-[10.5px] font-bold leading-snug break-words"
+                    >
+                      <span>{stream.pkOpponentSpeech}</span>
+                      <span
+                        className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-2.5 h-2.5 bg-white border-r-2 border-b-2 border-sky-500 rotate-45"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+                <div
+                  className={`w-full flex flex-col items-center justify-center p-2 rounded-2xl border transition-all ${
+                    oppScore > hostScore
+                      ? 'bg-sky-500/15 border-sky-400/50 shadow-[0_0_24px_rgba(14,165,233,0.22)]'
+                      : 'bg-black/30 border-white/10'
+                  }`}
+                >
+                  <Character2DSvg characterId={pkOppChar} size={96} />
+                  <span className="mt-1 px-2 py-0.5 rounded-full bg-sky-600/90 text-white text-[9.5px] font-extrabold truncate max-w-[104px]">
+                    {pkOppDisplay}
+                  </span>
+                </div>
               </div>
             </div>
 
             {/* Celebratory Result Banner on PK End */}
             {!stream.pkActive && stream.pkWinner && (
-              <div className="mt-3 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 border-2 border-amber-200/90 text-white shadow-2xl flex items-center gap-2.5 max-w-[92%]">
-                <Trophy className="w-6 h-6 text-yellow-200 shrink-0 drop-shadow" />
+              <div className="mt-2.5 px-3.5 py-2 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 border-2 border-amber-200/90 text-white shadow-2xl flex items-center gap-2 max-w-[92%]">
+                <Trophy className="w-5 h-5 text-yellow-200 shrink-0 drop-shadow" />
                 <div className="min-w-0">
                   <p className="text-xs font-black truncate">
                     {stream.pkWinner === 'host'
@@ -1193,7 +1358,7 @@ export const TikbookLiveStage: React.FC<TikbookLiveStageProps> = ({
                     {hostScore.toLocaleString('en-US')} — {oppScore.toLocaleString('en-US')}
                   </p>
                 </div>
-                <Crown className="w-5 h-5 text-yellow-200 shrink-0" />
+                <Crown className="w-4 h-4 text-yellow-200 shrink-0" />
               </div>
             )}
           </div>
@@ -1244,17 +1409,17 @@ export const TikbookLiveStage: React.FC<TikbookLiveStageProps> = ({
       }`}
     >
       <div className="absolute inset-0">
-        {showPkMode && stream.pkOpponentBackdropId ? (
+        {showPkMode ? (
           <div dir="ltr" className="relative w-full h-full grid grid-cols-2">
             <div className="relative h-full overflow-hidden">
-              <Backdrop2DSvg backdropId={stream.backdropId} />
+              <Backdrop2DSvg backdropId={pkHostBackdrop} />
             </div>
             <div className="relative h-full overflow-hidden border-l border-white/25">
               <Backdrop2DSvg backdropId={pkOppBackdrop} />
             </div>
           </div>
         ) : (
-          <Backdrop2DSvg backdropId={stream.backdropId} />
+          <Backdrop2DSvg backdropId={pkHostBackdrop} />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/45" />
       </div>
@@ -1348,7 +1513,7 @@ export const TikbookLiveStage: React.FC<TikbookLiveStageProps> = ({
           )
         )}
 
-        <div className="flex items-center gap-2 transition-transform duration-300">
+        <div dir="ltr" className="flex items-center gap-2 transition-transform duration-300">
           <Character2DSvg
             characterId={showPkMode ? pkHostChar : stream.characterId}
             size={compact ? 74 : 108}

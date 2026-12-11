@@ -1,12 +1,17 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CarTaxiFront,
+  CheckCircle2,
   Clock,
   Flag,
   History,
+  Lock,
   MapPin,
+  MessageCircle,
   Navigation,
+  Send,
+  Timer,
   UserCheck,
   Wallet,
   X,
@@ -36,11 +41,33 @@ interface PhoneRidesAppProps {
     notes?: string;
   }) => Promise<string | null>;
   onCancelRide: (rideId: string) => Promise<string | null>;
+  onNegotiateRide?: (params: {
+    rideId: string;
+    action: 'driver_counter' | 'passenger_counter' | 'passenger_accept' | 'driver_accept' | 'reject';
+    price?: number;
+  }) => Promise<string | null>;
+  onSendRideChat?: (rideId: string, text: string) => Promise<string | null>;
+  onExpireRide?: (rideId: string) => void;
 }
 
 type PassengerRidesTab = 'passenger' | 'history';
 
 const ACTIVE_STATUSES: RideStatus[] = ['pending', 'accepted', 'en_route', 'in_progress'];
+const DEFAULT_RIDE_WINDOW_MS = 15 * 60_000;
+
+function getRideExpiresAtMs(ride: RideRequest): number {
+  const explicit = ride.expiresAt ? Date.parse(ride.expiresAt) : NaN;
+  if (!Number.isNaN(explicit)) return explicit;
+  const created = Date.parse(ride.createdAt);
+  return (Number.isNaN(created) ? Date.now() : created) + DEFAULT_RIDE_WINDOW_MS;
+}
+
+function formatCountdownMMSS(remainingMs: number): string {
+  const totalSec = Math.max(0, Math.ceil(remainingMs / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
   currentCitizen,
@@ -51,6 +78,9 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
   onBack,
   onCreateRide,
   onCancelRide,
+  onNegotiateRide,
+  onSendRideChat,
+  onExpireRide,
 }) => {
   const isDark = theme === 'dark';
   const isEn = language === 'en';
@@ -62,8 +92,17 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
   const [destination, setDestination] = useState('');
   const [priceInput, setPriceInput] = useState('150');
   const [notes, setNotes] = useState('');
+  const [counterOfferInput, setCounterOfferInput] = useState('');
+  const [chatInput, setChatInput] = useState('');
+  const [sendingChat, setSendingChat] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+
+  const expiredTriggeredRef = useRef<Set<string>>(new Set());
+  const onExpireRideRef = useRef(onExpireRide);
+  onExpireRideRef.current = onExpireRide;
+  const chatEndRef = useRef<HTMLDivElement>(null);
 
   const sortedRides = useMemo(
     () => [...rides].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
@@ -87,8 +126,50 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
     });
   }, [currentCitizen, isAdminSession, sortedRides]);
 
-  const getStatusLabel = (status: RideStatus) => {
-    switch (status) {
+  // Keep 1s countdown ticking while passenger has an active ride
+  useEffect(() => {
+    if (!myActivePassengerRide) return;
+    setNowMs(Date.now());
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [myActivePassengerRide?.id]);
+
+  // Auto-expire pending passenger ride once 15 minutes elapse
+  useEffect(() => {
+    if (!myActivePassengerRide || myActivePassengerRide.status !== 'pending') return;
+    const remMs = getRideExpiresAtMs(myActivePassengerRide) - nowMs;
+    if (remMs <= 0 && !expiredTriggeredRef.current.has(myActivePassengerRide.id)) {
+      expiredTriggeredRef.current.add(myActivePassengerRide.id);
+      onExpireRideRef.current?.(myActivePassengerRide.id);
+    }
+  }, [myActivePassengerRide, nowMs]);
+
+  // Pre-fill counter-offer input cleanly when driver sends a new counter offer
+  useEffect(() => {
+    if (myActivePassengerRide?.negotiationStatus === 'driver_counter') {
+      const base =
+        myActivePassengerRide.counterPrice ?? myActivePassengerRide.suggestedPrice;
+      setCounterOfferInput(String(Math.max(0, Math.round(base))));
+    } else if (myActivePassengerRide && !counterOfferInput) {
+      setCounterOfferInput(String(Math.max(0, Math.round(myActivePassengerRide.suggestedPrice))));
+    }
+  }, [
+    myActivePassengerRide?.id,
+    myActivePassengerRide?.negotiationStatus,
+    myActivePassengerRide?.counterPrice,
+  ]);
+
+  // Scroll ride chat to bottom when new messages arrive
+  useEffect(() => {
+    if (myActivePassengerRide?.chatMessages?.length) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [myActivePassengerRide?.id, myActivePassengerRide?.chatMessages?.length]);
+
+  const getStatusLabel = (ride: RideRequest) => {
+    switch (ride.status) {
       case 'accepted':
         return {
           label: t.statusAccepted,
@@ -111,7 +192,7 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
         };
       case 'cancelled':
         return {
-          label: t.statusCancelled,
+          label: ride.cancelReason === 'expired' ? t.statusExpired : t.statusCancelled,
           cls: isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-100 text-rose-700',
         };
       default:
@@ -173,12 +254,57 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
     }
   };
 
+  const handleNegotiateAction = async (
+    action: 'passenger_accept' | 'passenger_counter' | 'reject',
+    price?: number
+  ) => {
+    if (!myActivePassengerRide || !onNegotiateRide) return;
+    setBusyId(`neg_${myActivePassengerRide.id}`);
+    setFeedback(null);
+    const err = await onNegotiateRide({
+      rideId: myActivePassengerRide.id,
+      action,
+      price,
+    });
+    setBusyId(null);
+    if (err) {
+      setFeedback({ type: 'error', text: err });
+    } else if (action === 'passenger_accept') {
+      setFeedback({
+        type: 'success',
+        text: isEn ? 'Offer accepted and driver confirmed!' : 'تم قبول السعر وتأكيد السائق بنجاح!',
+      });
+    }
+  };
+
+  const handleSendChatSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!myActivePassengerRide || !onSendRideChat || sendingChat) return;
+    const trimmed = chatInput.trim();
+    if (!trimmed) return;
+    setSendingChat(true);
+    setFeedback(null);
+    const err = await onSendRideChat(myActivePassengerRide.id, trimmed);
+    setSendingChat(false);
+    if (err) {
+      setFeedback({ type: 'error', text: err });
+    } else {
+      setChatInput('');
+    }
+  };
+
   const progressSteps: { status: RideStatus; label: string }[] = [
-    { status: 'pending', label: isEn ? 'Requested' : 'طلب' },
+    { status: 'pending', label: isEn ? 'Negotiate' : 'تفاوض' },
     { status: 'accepted', label: isEn ? 'Accepted' : 'مقبول' },
     { status: 'en_route', label: isEn ? 'En Route' : 'بالطريق' },
     { status: 'in_progress', label: isEn ? 'Riding' : 'جارية' },
   ];
+
+  const activeRemMs = myActivePassengerRide
+    ? Math.max(0, getRideExpiresAtMs(myActivePassengerRide) - nowMs)
+    : 0;
+  const activeChatExpired = Boolean(myActivePassengerRide && activeRemMs <= 0);
+  const activeMessages = myActivePassengerRide?.chatMessages ?? [];
 
   return (
     <div
@@ -197,7 +323,7 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
             <button
               type="button"
               onClick={onBack}
-              className={`w-9 h-9 flex items-center justify-center rounded-full shrink-0 transition-colors ${
+              className={`w-10 h-10 flex items-center justify-center rounded-full shrink-0 transition-colors ${
                 isDark
                   ? 'bg-white/10 text-slate-200 hover:bg-white/20'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -226,7 +352,7 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
           )}
         </div>
 
-        {/* Passenger-Only Mode Tabs */}
+        {/* Passenger Mode Tabs */}
         <div
           className={`p-1 rounded-xl grid grid-cols-2 gap-1 ${
             isDark ? 'bg-[#090D16]' : 'bg-slate-100'
@@ -235,12 +361,12 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('passenger')}
-            className={`min-h-[36px] rounded-lg text-[11px] font-extrabold transition-colors ${
+            className={`min-h-[38px] rounded-lg text-[11px] font-extrabold transition-colors ${
               activeTab === 'passenger'
                 ? 'bg-amber-400 text-slate-950 shadow'
                 : isDark
-                ? 'text-slate-400 hover:text-white'
-                : 'text-slate-600 hover:text-slate-900'
+                  ? 'text-slate-400 hover:text-white'
+                  : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             {t.passengerMode}
@@ -248,12 +374,12 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('history')}
-            className={`min-h-[36px] rounded-lg text-[11px] font-extrabold transition-colors ${
+            className={`min-h-[38px] rounded-lg text-[11px] font-extrabold transition-colors ${
               activeTab === 'history'
                 ? 'bg-amber-400 text-slate-950 shadow'
                 : isDark
-                ? 'text-slate-400 hover:text-white'
-                : 'text-slate-600 hover:text-slate-900'
+                  ? 'text-slate-400 hover:text-white'
+                  : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             {t.historyTab} ({historyRides.length})
@@ -282,31 +408,46 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
           <>
             {myActivePassengerRide ? (
               <div
-                className={`p-4 rounded-2xl border space-y-3.5 ${
+                className={`p-3.5 rounded-2xl border space-y-3 ${
                   isDark
                     ? 'bg-gradient-to-br from-[#1C1C1E] to-[#111827] border-amber-500/35'
                     : 'bg-white border-amber-300 shadow-md'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center">
+                {/* Header Row: Status + 15m Timer + Fare */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
                       <CarTaxiFront className="w-5 h-5" />
                     </div>
-                    <div>
-                      <h3 className="text-xs font-black">{t.activeTrip}</h3>
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-black truncate">{t.activeTrip}</h3>
                       <span
                         className={`inline-block mt-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                          getStatusLabel(myActivePassengerRide.status).cls
+                          getStatusLabel(myActivePassengerRide).cls
                         }`}
                       >
-                        {getStatusLabel(myActivePassengerRide.status).label}
+                        {getStatusLabel(myActivePassengerRide).label}
                       </span>
                     </div>
                   </div>
-                  <span className="text-base font-mono-tabular font-black text-emerald-400">
-                    {formatCurrency(myActivePassengerRide.suggestedPrice)}
-                  </span>
+                  <div className="text-end shrink-0">
+                    <span className="text-base font-mono-tabular font-black text-emerald-400 block">
+                      {formatCurrency(myActivePassengerRide.suggestedPrice)}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10px] font-mono-tabular font-bold px-2 py-0.5 rounded-md mt-0.5 ${
+                        activeChatExpired
+                          ? 'bg-rose-500/15 text-rose-400'
+                          : activeRemMs <= 120_000
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      <Timer className="w-3 h-3" />
+                      <span>{formatCountdownMMSS(activeRemMs)}</span>
+                    </span>
+                  </div>
                 </div>
 
                 {/* Live Timeline */}
@@ -323,8 +464,8 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
                             reached
                               ? 'bg-amber-400'
                               : isDark
-                              ? 'bg-slate-800'
-                              : 'bg-slate-200'
+                                ? 'bg-slate-800'
+                                : 'bg-slate-200'
                           }`}
                         />
                         <span
@@ -339,6 +480,7 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
                   })}
                 </div>
 
+                {/* Pickup & Destination */}
                 <div
                   className={`p-3 rounded-xl border space-y-2 text-xs ${
                     isDark ? 'bg-[#090D16] border-slate-800' : 'bg-slate-50 border-slate-200'
@@ -352,29 +494,253 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
                     <Flag className="w-4 h-4 text-rose-400 shrink-0" />
                     <span className="font-bold">{myActivePassengerRide.destination}</span>
                   </div>
+                  {myActivePassengerRide.notes && (
+                    <p className="text-[11px] opacity-65">{myActivePassengerRide.notes}</p>
+                  )}
                 </div>
 
+                {/* Driver Assigned vs Negotiation Cards */}
                 {myActivePassengerRide.driverName ? (
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <UserCheck className="w-4 h-4 text-amber-400" />
-                      <div>
-                        <p className="font-black">{myActivePassengerRide.driverName}</p>
+                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between text-xs gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <UserCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="font-black truncate">{myActivePassengerRide.driverName}</p>
                         <p className="text-[10px] opacity-65 font-mono-tabular">
                           #{myActivePassengerRide.driverNationalId}
                         </p>
                       </div>
                     </div>
-                    <span className="text-[10px] font-bold text-amber-400">
-                      {isEn ? 'Assigned Captain' : 'الكابتن المعيّن'}
+                    <span className="text-[10px] font-bold text-emerald-400 shrink-0">
+                      {t.agreedPriceBadge}
                     </span>
                   </div>
+                ) : myActivePassengerRide.negotiationStatus === 'driver_counter' &&
+                  myActivePassengerRide.counterPrice !== undefined ? (
+                  <div className="p-3 rounded-xl bg-sky-500/12 border border-sky-400/40 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-black text-sky-300">
+                          {t.driverOfferTitle}
+                        </p>
+                        <p className="text-[10px] text-slate-300 truncate">
+                          {myActivePassengerRide.negotiatingDriverName ||
+                            (isEn ? 'Captain' : 'سائق التاكسي')}
+                        </p>
+                      </div>
+                      <span className="text-lg font-mono-tabular font-black text-amber-300 shrink-0">
+                        {formatCurrency(myActivePassengerRide.counterPrice)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={
+                          busyId === `neg_${myActivePassengerRide.id}` || activeChatExpired
+                        }
+                        onClick={() => handleNegotiateAction('passenger_accept')}
+                        className="min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow"
+                      >
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>{t.acceptOfferBtn}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          busyId === `neg_${myActivePassengerRide.id}` || activeChatExpired
+                        }
+                        onClick={() => handleNegotiateAction('reject')}
+                        className="min-h-[44px] rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 disabled:opacity-50 text-rose-300 text-xs font-extrabold"
+                      >
+                        {t.rejectOfferBtn}
+                      </button>
+                    </div>
+
+                    {/* Send Passenger Counter-Offer Back */}
+                    <div className="pt-2 border-t border-white/10 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-300 block">
+                        {t.counterOfferLabel}
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          value={counterOfferInput}
+                          onChange={(e) => setCounterOfferInput(e.target.value)}
+                          disabled={activeChatExpired}
+                          className="min-w-0 flex-1 min-h-[44px] px-3 rounded-xl bg-[#090D16] border border-slate-700 text-xs font-mono-tabular text-white"
+                        />
+                        <button
+                          type="button"
+                          disabled={
+                            busyId === `neg_${myActivePassengerRide.id}` ||
+                            activeChatExpired ||
+                            counterOfferInput === ''
+                          }
+                          onClick={() =>
+                            handleNegotiateAction(
+                              'passenger_counter',
+                              Math.max(0, Number(counterOfferInput) || 0)
+                            )
+                          }
+                          className="min-h-[44px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-xs font-black shrink-0"
+                        >
+                          {t.sendCounterBtn}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 ) : (
-                  <div className="flex items-center gap-2 text-xs opacity-75">
-                    <Clock className="w-4 h-4 animate-spin text-amber-400" />
-                    <span>{t.statusPending}...</span>
+                  <div className="p-3 rounded-xl bg-[#090D16] border border-slate-800 space-y-2">
+                    <div className="flex items-center gap-2 text-xs text-amber-300 font-bold">
+                      <Clock className="w-4 h-4 shrink-0" />
+                      <span>
+                        {myActivePassengerRide.negotiationStatus === 'passenger_counter'
+                          ? t.waitingDriverResponse
+                          : t.statusPending}
+                      </span>
+                    </div>
+                    {onNegotiateRide && !activeChatExpired && (
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <input
+                          type="number"
+                          min={0}
+                          value={counterOfferInput}
+                          onChange={(e) => setCounterOfferInput(e.target.value)}
+                          placeholder={t.counterOfferLabel}
+                          className="min-w-0 flex-1 min-h-[44px] px-3 rounded-xl bg-[#111827] border border-slate-700 text-xs font-mono-tabular text-white"
+                        />
+                        <button
+                          type="button"
+                          disabled={
+                            busyId === `neg_${myActivePassengerRide.id}` ||
+                            counterOfferInput === ''
+                          }
+                          onClick={() =>
+                            handleNegotiateAction(
+                              'passenger_counter',
+                              Math.max(0, Number(counterOfferInput) || 0)
+                            )
+                          }
+                          className="min-h-[44px] px-3 rounded-xl bg-amber-400/90 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-black shrink-0"
+                        >
+                          {t.sendCounterBtn}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
+
+                {/* Live Ride Negotiation & Pickup Chat (15-Minute Auto-Close) */}
+                <div className="p-3 rounded-xl bg-[#090D16] border border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <MessageCircle className="w-4 h-4 text-sky-400 shrink-0" />
+                      <span className="text-[11px] font-black text-white truncate">
+                        {t.liveChatTitle}
+                      </span>
+                    </div>
+                    <span
+                      className={`text-[10px] font-mono-tabular font-bold px-2 py-0.5 rounded-md shrink-0 ${
+                        activeChatExpired
+                          ? 'bg-rose-500/15 text-rose-400'
+                          : 'bg-sky-500/15 text-sky-300'
+                      }`}
+                    >
+                      {activeChatExpired
+                        ? isEn
+                          ? 'Closed'
+                          : 'مغلقة'
+                        : `${t.chatExpiresIn}: ${formatCountdownMMSS(activeRemMs)}`}
+                    </span>
+                  </div>
+
+                  <div className="max-h-[168px] overflow-y-auto space-y-1.5 pr-0.5">
+                    {activeMessages.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 text-center py-4 leading-relaxed">
+                        {t.emptyChat}
+                      </p>
+                    ) : (
+                      activeMessages.map((msg) => {
+                        if (msg.kind === 'system') {
+                          return (
+                            <div
+                              key={msg.id}
+                              className="text-center text-[10px] text-slate-300 bg-white/5 border border-white/10 rounded-lg px-2.5 py-1"
+                            >
+                              {msg.text}
+                            </div>
+                          );
+                        }
+                        if (msg.kind === 'offer') {
+                          return (
+                            <div
+                              key={msg.id}
+                              className="rounded-xl bg-amber-500/15 border border-amber-400/35 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 flex items-center justify-between gap-2"
+                            >
+                              <span>{msg.text}</span>
+                              {msg.offerPrice !== undefined && (
+                                <span className="font-mono-tabular font-black text-amber-300 shrink-0">
+                                  {formatCurrency(msg.offerPrice)}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        }
+                        const isMine = msg.senderId === currentCitizen?.id;
+                        return (
+                          <div
+                            key={msg.id}
+                            className={`flex flex-col ${isMine ? 'items-start' : 'items-end'}`}
+                          >
+                            <div
+                              className={`max-w-[85%] rounded-2xl px-3 py-1.5 text-[11px] ${
+                                isMine
+                                  ? 'bg-amber-400 text-slate-950 font-semibold'
+                                  : 'bg-[#1C2436] text-white border border-slate-700'
+                              }`}
+                            >
+                              <p className="text-[9px] font-extrabold opacity-75 mb-0.5">
+                                {msg.senderName}
+                              </p>
+                              <p className="leading-snug break-words">{msg.text}</p>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                    <div ref={chatEndRef} />
+                  </div>
+
+                  {activeChatExpired ? (
+                    <div className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-500/30 text-[11px] font-bold text-rose-300 flex items-center gap-2">
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.chatClosedExpired}</span>
+                    </div>
+                  ) : (
+                    onSendRideChat && (
+                      <form onSubmit={handleSendChatSubmit} className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          maxLength={240}
+                          value={chatInput}
+                          onChange={(e) => setChatInput(e.target.value)}
+                          placeholder={t.chatPlaceholder}
+                          className="min-w-0 flex-1 min-h-[44px] px-3 rounded-xl bg-[#111827] border border-slate-700 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!chatInput.trim() || sendingChat}
+                          className="w-11 h-11 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-slate-950 flex items-center justify-center shrink-0"
+                          aria-label={isEn ? 'Send' : 'إرسال'}
+                        >
+                          <Send className="w-4 h-4" />
+                        </button>
+                      </form>
+                    )
+                  )}
+                </div>
 
                 {(myActivePassengerRide.status === 'pending' ||
                   myActivePassengerRide.status === 'accepted') && (
@@ -403,7 +769,9 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
                   <div>
                     <h3 className="text-xs font-black">{t.passengerMode}</h3>
                     <p className="text-[10px] opacity-60">
-                      {isEn ? 'Automatic bank payment on drop-off' : 'دفع آلي عبر البنك عند الوصول'}
+                      {isEn
+                        ? 'Negotiate fare & chat with captain (15m window)'
+                        : 'حدد السعر وتفاوض مع السائق مباشرة (نافذة 15 دقيقة)'}
                     </p>
                   </div>
                 </div>
@@ -418,7 +786,7 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
                     value={pickup}
                     onChange={(e) => setPickup(e.target.value)}
                     placeholder={isEn ? 'e.g., Central Hospital' : 'مثلاً: أمام المستشفى المركزي'}
-                    className={`w-full min-h-[42px] px-3 rounded-xl border text-xs ${
+                    className={`w-full min-h-[44px] px-3 rounded-xl border text-xs ${
                       isDark ? 'bg-[#090D16] border-slate-800 text-white' : 'bg-slate-50 border-slate-200'
                     }`}
                   />
@@ -434,7 +802,7 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
                     value={destination}
                     onChange={(e) => setDestination(e.target.value)}
                     placeholder={isEn ? 'e.g., Car Dealership' : 'مثلاً: معرض السيارات'}
-                    className={`w-full min-h-[42px] px-3 rounded-xl border text-xs ${
+                    className={`w-full min-h-[44px] px-3 rounded-xl border text-xs ${
                       isDark ? 'bg-[#090D16] border-slate-800 text-white' : 'bg-slate-50 border-slate-200'
                     }`}
                   />
@@ -450,12 +818,12 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
                         key={amt}
                         type="button"
                         onClick={() => setPriceInput(amt)}
-                        className={`flex-1 min-h-[36px] rounded-xl text-[11px] font-mono-tabular font-bold border ${
+                        className={`flex-1 min-h-[40px] rounded-xl text-[11px] font-mono-tabular font-bold border ${
                           priceInput === amt
                             ? 'bg-amber-400 border-amber-400 text-slate-950'
                             : isDark
-                            ? 'bg-[#090D16] border-slate-800 text-slate-300'
-                            : 'bg-slate-100 border-slate-200 text-slate-700'
+                              ? 'bg-[#090D16] border-slate-800 text-slate-300'
+                              : 'bg-slate-100 border-slate-200 text-slate-700'
                         }`}
                       >
                         ${amt}
@@ -467,7 +835,7 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
                     min={0}
                     value={priceInput}
                     onChange={(e) => setPriceInput(e.target.value)}
-                    className={`w-full min-h-[42px] px-3 rounded-xl border text-xs font-mono-tabular ${
+                    className={`w-full min-h-[44px] px-3 rounded-xl border text-xs font-mono-tabular ${
                       isDark ? 'bg-[#090D16] border-slate-800 text-white' : 'bg-slate-50 border-slate-200'
                     }`}
                   />
@@ -482,7 +850,7 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder={isEn ? 'Clothes color, landmark...' : 'لون الملابس أو علامة مميزة...'}
-                    className={`w-full min-h-[40px] px-3 rounded-xl border text-xs ${
+                    className={`w-full min-h-[44px] px-3 rounded-xl border text-xs ${
                       isDark ? 'bg-[#090D16] border-slate-800 text-white' : 'bg-slate-50 border-slate-200'
                     }`}
                   />
@@ -491,7 +859,7 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
                 <button
                   type="submit"
                   disabled={busyId === 'create'}
-                  className="w-full min-h-[46px] rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-lg"
+                  className="w-full min-h-[48px] rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-lg"
                 >
                   {busyId === 'create' ? '...' : t.requestBtn}
                 </button>
@@ -512,7 +880,7 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
             </div>
           ) : (
             historyRides.map((ride) => {
-              const st = getStatusLabel(ride.status);
+              const st = getStatusLabel(ride);
               return (
                 <div
                   key={ride.id}
@@ -538,8 +906,8 @@ export const PhoneRidesApp: React.FC<PhoneRidesAppProps> = ({
                           ? `Captain: ${ride.driverName}`
                           : `الكابتن: ${ride.driverName}`
                         : isEn
-                        ? 'Passenger trip'
-                        : 'رحلة راكب'}
+                          ? 'Passenger trip'
+                          : 'رحلة راكب'}
                     </span>
                     <span className="font-mono-tabular">{formatDateTime(ride.updatedAt)}</span>
                   </div>

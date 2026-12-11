@@ -9,6 +9,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   where,
@@ -82,6 +83,8 @@ import {
   PoliceOfficer,
   PoliceRank,
   RecordStatus,
+  RideChatMessage,
+  RideNegotiationStatus,
   RideRequest,
   RideStatus,
   SocialComment,
@@ -133,6 +136,7 @@ function isValidFirestoreDocId(val: unknown, maxLen = 140): val is string {
 }
 
 const VALID_LIVE_CHARACTER_IDS = new Set<TikbookLiveCharacterId>([
+  'citizen',
   'classic_prisoner',
   'masked',
   'security',
@@ -143,6 +147,8 @@ const VALID_LIVE_CHARACTER_IDS = new Set<TikbookLiveCharacterId>([
   'judge',
   'gang_boss',
   'pilot',
+  'mechanic',
+  'journalist',
 ]);
 
 function normalizeLiveCharId(
@@ -787,6 +793,12 @@ function sanitizeTikbookLiveStream(s: TikbookLiveStream): Record<string, unknown
     base.pkOpponentBackdropId = s.pkOpponentBackdropId
       ? normalizeLiveBackdropId(s.pkOpponentBackdropId, 'arena')
       : '';
+  }
+  if (s.pkOpponentSpeech !== undefined) {
+    base.pkOpponentSpeech = clampStr(s.pkOpponentSpeech, 200);
+  }
+  if (s.pkOpponentSpeechAt !== undefined) {
+    base.pkOpponentSpeechAt = clampStr(s.pkOpponentSpeechAt, 64);
   }
   if (s.pkHostScore !== undefined) {
     base.pkHostScore = Math.max(0, Math.min(1000000000, Math.round(Number(s.pkHostScore) || 0)));
@@ -1486,6 +1498,24 @@ function sanitizeJobApplication(a: JobApplication): Record<string, unknown> {
   return base;
 }
 
+function sanitizeRideChatMessage(m: RideChatMessage): Record<string, unknown> {
+  const msg: Record<string, unknown> = {
+    id: clampStr(m.id, 64),
+    senderId: clampStr(m.senderId, 64),
+    senderName: clampStr(m.senderName, 120),
+    senderRole: m.senderRole === 'driver' ? 'driver' : 'passenger',
+    text: clampStr(m.text, 300),
+    createdAt: clampStr(m.createdAt, 64),
+  };
+  if (m.kind === 'text' || m.kind === 'offer' || m.kind === 'system') {
+    msg.kind = m.kind;
+  }
+  if (typeof m.offerPrice === 'number' && Number.isFinite(m.offerPrice)) {
+    msg.offerPrice = Math.max(0, Math.min(10000000, m.offerPrice));
+  }
+  return msg;
+}
+
 function sanitizeRideRequest(r: RideRequest): Record<string, unknown> {
   const base: Record<string, unknown> = {
     id: clampStr(r.id, 64),
@@ -1507,6 +1537,37 @@ function sanitizeRideRequest(r: RideRequest): Record<string, unknown> {
     updatedAt: clampStr(r.updatedAt, 64),
   };
   if (r.notes) base.notes = clampStr(r.notes, 400);
+  if (typeof r.initialPrice === 'number') {
+    base.initialPrice = Math.max(0, Math.min(10000000, r.initialPrice));
+  }
+  if (typeof r.counterPrice === 'number') {
+    base.counterPrice = Math.max(0, Math.min(10000000, r.counterPrice));
+  }
+  if (
+    r.negotiationStatus === 'none' ||
+    r.negotiationStatus === 'driver_counter' ||
+    r.negotiationStatus === 'passenger_counter' ||
+    r.negotiationStatus === 'agreed' ||
+    r.negotiationStatus === 'rejected'
+  ) {
+    base.negotiationStatus = r.negotiationStatus;
+  }
+  if (r.negotiatingDriverId !== undefined) {
+    base.negotiatingDriverId = clampStr(r.negotiatingDriverId, 64);
+  }
+  if (r.negotiatingDriverName !== undefined) {
+    base.negotiatingDriverName = clampStr(r.negotiatingDriverName, 120);
+  }
+  if (r.negotiatingDriverNationalId !== undefined) {
+    base.negotiatingDriverNationalId = clampStr(r.negotiatingDriverNationalId, 24);
+  }
+  if (Array.isArray(r.chatMessages)) {
+    base.chatMessages = r.chatMessages.slice(-60).map(sanitizeRideChatMessage);
+  }
+  if (r.expiresAt) base.expiresAt = clampStr(r.expiresAt, 64);
+  if (r.cancelReason === 'expired' || r.cancelReason === 'user' || r.cancelReason === '') {
+    base.cancelReason = r.cancelReason;
+  }
   if (r.driverId) base.driverId = clampStr(r.driverId, 64);
   if (r.driverName) base.driverName = clampStr(r.driverName, 120);
   if (r.driverNationalId) base.driverNationalId = clampStr(r.driverNationalId, 24);
@@ -5419,17 +5480,28 @@ export async function fsEndTikbookLiveStream(
 export async function fsSendTikbookLiveSpeech(
   streamId: string,
   speechText: string,
-  speechLog: TikbookLiveSpeechLog
+  speechLog: TikbookLiveSpeechLog,
+  speakerSide: 'host' | 'opponent' = 'host'
 ): Promise<void> {
   const cleanStreamId = (streamId ?? '').trim();
   if (!isValidFirestoreDocId(cleanStreamId, 64)) {
     console.error('[fsSendTikbookLiveSpeech] Invalid streamId', {
       functionName: 'fsSendTikbookLiveSpeech',
       path: `tikbookLiveStreams/${streamId ?? ''}`,
-      payload: { streamId, speechText },
+      payload: { streamId, speechText, speakerSide },
     });
     throw new Error('معرّف البث غير صالح أو فارغ.');
   }
+  const speechFields =
+    speakerSide === 'opponent'
+      ? {
+          pkOpponentSpeech: clampStr(speechText.trim(), 200),
+          pkOpponentSpeechAt: clampStr(speechLog.createdAt, 64),
+        }
+      : {
+          currentSpeech: clampStr(speechText.trim(), 200),
+          currentSpeechAt: clampStr(speechLog.createdAt, 64),
+        };
   await commitBatchOps(
     [
       {
@@ -5437,10 +5509,7 @@ export async function fsSendTikbookLiveSpeech(
         merge: true,
         col: 'tikbookLiveStreams',
         id: cleanStreamId,
-        data: {
-          currentSpeech: clampStr(speechText.trim(), 200),
-          currentSpeechAt: clampStr(speechLog.createdAt, 64),
-        },
+        data: speechFields,
       },
       {
         type: 'set',
@@ -5946,6 +6015,8 @@ export async function fsRespondTikbookPkInvite(params: {
     pkOpponentName: clampStr((params.opponentName || 'المنافس').trim(), 80),
     pkOpponentCharacterId: safeOppChar,
     pkOpponentBackdropId: safeOppBackdrop,
+    pkOpponentSpeech: '',
+    pkOpponentSpeechAt: '',
     pkHostScore: 0,
     pkOpponentScore: 0,
     pkMultiplier: 1,
@@ -6196,6 +6267,67 @@ export async function fsEndTikbookPkBattle(params: {
     });
   }
   await commitBatchOps(ops, 'fsEndTikbookPkBattle');
+}
+
+export async function fsClearTikbookPkBattle(
+  streamId: string,
+  partnerStreamId?: string
+): Promise<void> {
+  const cleanStreamId = (streamId ?? '').trim();
+  if (!isValidFirestoreDocId(cleanStreamId, 64)) return;
+  const streamRef = doc(db, 'tikbookLiveStreams', cleanStreamId);
+  const streamSnap = await getDoc(streamRef).catch(() => null);
+  if (!streamSnap?.exists()) return;
+  const streamData = streamSnap.data() as Partial<TikbookLiveStream>;
+  if (streamData.pkActive) return;
+
+  const clearPayload = {
+    pkActive: false,
+    pkMatchId: '',
+    pkHostStreamId: '',
+    pkHostOwnerId: '',
+    pkHostName: '',
+    pkOpponentStreamId: '',
+    pkOpponentOwnerId: '',
+    pkOpponentName: '',
+    pkOpponentBackdropId: '',
+    pkOpponentSpeech: '',
+    pkOpponentSpeechAt: '',
+    pkHostScore: 0,
+    pkOpponentScore: 0,
+    pkMultiplier: 1,
+    pkWinner: '',
+    pkInviteStatus: 'none',
+  };
+
+  const ops: BatchOp[] = [
+    {
+      type: 'set',
+      merge: true,
+      col: 'tikbookLiveStreams',
+      id: cleanStreamId,
+      data: clearPayload,
+    },
+  ];
+  const cleanPartnerId = (partnerStreamId ?? '').trim();
+  if (
+    cleanPartnerId &&
+    !cleanPartnerId.startsWith('pk-chat-') &&
+    isValidFirestoreDocId(cleanPartnerId, 64) &&
+    cleanPartnerId !== cleanStreamId
+  ) {
+    const partnerSnap = await getDoc(doc(db, 'tikbookLiveStreams', cleanPartnerId)).catch(() => null);
+    if (partnerSnap?.exists()) {
+      ops.push({
+        type: 'set',
+        merge: true,
+        col: 'tikbookLiveStreams',
+        id: cleanPartnerId,
+        data: clearPayload,
+      });
+    }
+  }
+  await commitBatchOps(ops, 'fsClearTikbookPkBattle');
 }
 
 export async function fsIncrementTikbookLiveLikes(
@@ -7130,6 +7262,174 @@ export async function fsUpdateRideStatus(params: {
     await updateDoc(doc(db, 'rideRequests', params.rideId), patch);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rideRequests/${params.rideId}`);
+  }
+}
+
+export async function fsNegotiateRideOffer(params: {
+  rideId: string;
+  action: 'driver_counter' | 'passenger_counter' | 'passenger_accept' | 'driver_accept' | 'reject';
+  actorId: string;
+  actorName: string;
+  actorNationalId: string;
+  price?: number;
+  chatMessage?: RideChatMessage;
+  updatedAt: string;
+}): Promise<void> {
+  const rideRef = doc(db, 'rideRequests', params.rideId);
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(rideRef);
+      if (!snap.exists()) {
+        throw new Error('طلب التاكسي غير موجود.');
+      }
+      const current = snap.data() as RideRequest;
+      if (current.status !== 'pending') {
+        throw new Error('لم يعد هذا الطلب مفتوحاً للتفاوض.');
+      }
+      if (current.expiresAt) {
+        const expMs = Date.parse(current.expiresAt);
+        if (!Number.isNaN(expMs) && Date.now() > expMs) {
+          throw new Error('انتهت مهلة الـ 15 دقيقة لهذا الطلب.');
+        }
+      }
+
+      const prevMsgs = Array.isArray(current.chatMessages) ? current.chatMessages : [];
+      const nextMsgs = params.chatMessage
+        ? [...prevMsgs, params.chatMessage].slice(-60).map(sanitizeRideChatMessage)
+        : prevMsgs.slice(-60).map(sanitizeRideChatMessage);
+
+      const safePrice =
+        typeof params.price === 'number' && Number.isFinite(params.price)
+          ? Math.max(0, Math.min(10000000, Math.round(params.price * 100) / 100))
+          : current.counterPrice ?? current.suggestedPrice;
+
+      const patch: Record<string, unknown> = {
+        updatedAt: clampStr(params.updatedAt, 64),
+        chatMessages: nextMsgs,
+      };
+
+      if (params.action === 'driver_counter') {
+        patch.negotiationStatus = 'driver_counter' satisfies RideNegotiationStatus;
+        patch.counterPrice = safePrice;
+        patch.negotiatingDriverId = clampStr(params.actorId, 64);
+        patch.negotiatingDriverName = clampStr(params.actorName, 120);
+        patch.negotiatingDriverNationalId = clampStr(params.actorNationalId, 24);
+      } else if (params.action === 'passenger_counter') {
+        patch.negotiationStatus = 'passenger_counter' satisfies RideNegotiationStatus;
+        patch.suggestedPrice = safePrice;
+        patch.counterPrice = safePrice;
+      } else if (params.action === 'passenger_accept') {
+        const assignedDriverId = current.negotiatingDriverId || params.actorId;
+        const assignedDriverName = current.negotiatingDriverName || params.actorName;
+        const assignedDriverNationalId = current.negotiatingDriverNationalId || params.actorNationalId;
+        patch.status = 'accepted';
+        patch.negotiationStatus = 'agreed' satisfies RideNegotiationStatus;
+        patch.suggestedPrice = safePrice;
+        patch.counterPrice = safePrice;
+        patch.driverId = clampStr(assignedDriverId, 64);
+        patch.driverName = clampStr(assignedDriverName, 120);
+        patch.driverNationalId = clampStr(assignedDriverNationalId, 24);
+      } else if (params.action === 'driver_accept') {
+        patch.status = 'accepted';
+        patch.negotiationStatus = 'agreed' satisfies RideNegotiationStatus;
+        patch.suggestedPrice = safePrice;
+        patch.counterPrice = safePrice;
+        patch.driverId = clampStr(params.actorId, 64);
+        patch.driverName = clampStr(params.actorName, 120);
+        patch.driverNationalId = clampStr(params.actorNationalId, 24);
+        patch.negotiatingDriverId = clampStr(params.actorId, 64);
+        patch.negotiatingDriverName = clampStr(params.actorName, 120);
+        patch.negotiatingDriverNationalId = clampStr(params.actorNationalId, 24);
+      } else if (params.action === 'reject') {
+        patch.negotiationStatus = 'rejected' satisfies RideNegotiationStatus;
+        patch.negotiatingDriverId = '';
+        patch.negotiatingDriverName = '';
+        patch.negotiatingDriverNationalId = '';
+      }
+
+      tx.update(rideRef, patch);
+    });
+  } catch (error) {
+    if (error instanceof Error && !error.message.includes('permission')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, `rideRequests/${params.rideId}`);
+  }
+}
+
+export async function fsSendRideChatMessage(params: {
+  rideId: string;
+  message: RideChatMessage;
+  negotiatingDriver?: { id: string; name: string; nationalId: string };
+  updatedAt: string;
+}): Promise<void> {
+  const rideRef = doc(db, 'rideRequests', params.rideId);
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(rideRef);
+      if (!snap.exists()) {
+        throw new Error('الرحلة غير موجودة.');
+      }
+      const current = snap.data() as RideRequest;
+      if (current.status === 'completed' || current.status === 'cancelled') {
+        throw new Error('تم إغلاق هذه الرحلة ولا يمكن إرسال رسائل.');
+      }
+      if (current.expiresAt) {
+        const expMs = Date.parse(current.expiresAt);
+        if (!Number.isNaN(expMs) && Date.now() > expMs) {
+          throw new Error('انتهت مهلة الـ 15 دقيقة وتم إغلاق المحادثة.');
+        }
+      }
+      const prevMsgs = Array.isArray(current.chatMessages) ? current.chatMessages : [];
+      const nextMsgs = [...prevMsgs, params.message].slice(-60).map(sanitizeRideChatMessage);
+      const patch: Record<string, unknown> = {
+        chatMessages: nextMsgs,
+        updatedAt: clampStr(params.updatedAt, 64),
+      };
+      if (
+        params.negotiatingDriver &&
+        current.status === 'pending' &&
+        !current.negotiatingDriverId
+      ) {
+        patch.negotiatingDriverId = clampStr(params.negotiatingDriver.id, 64);
+        patch.negotiatingDriverName = clampStr(params.negotiatingDriver.name, 120);
+        patch.negotiatingDriverNationalId = clampStr(params.negotiatingDriver.nationalId, 24);
+      }
+      tx.update(rideRef, patch);
+    });
+  } catch (error) {
+    if (error instanceof Error && !error.message.includes('permission')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, `rideRequests/${params.rideId}`);
+  }
+}
+
+export async function fsExpireRideRequest(params: {
+  rideId: string;
+  systemMessage?: RideChatMessage;
+  updatedAt: string;
+}): Promise<void> {
+  const rideRef = doc(db, 'rideRequests', params.rideId);
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(rideRef);
+      if (!snap.exists()) return;
+      const current = snap.data() as RideRequest;
+      if (current.status !== 'pending') return;
+      const prevMsgs = Array.isArray(current.chatMessages) ? current.chatMessages : [];
+      const nextMsgs = params.systemMessage
+        ? [...prevMsgs, params.systemMessage].slice(-60).map(sanitizeRideChatMessage)
+        : prevMsgs.slice(-60).map(sanitizeRideChatMessage);
+      tx.update(rideRef, {
+        status: 'cancelled',
+        cancelReason: 'expired',
+        chatMessages: nextMsgs,
+        updatedAt: clampStr(params.updatedAt, 64),
+      });
+    });
+  } catch {
+    // Best-effort auto-expiry
   }
 }
 
