@@ -55,7 +55,10 @@ export function isFirestoreOfflineError(error: unknown): boolean {
   return (
     combined.includes('the client is offline') ||
     combined.includes('unavailable') ||
-    combined.includes('could not reach cloud firestore backend')
+    combined.includes('could not reach cloud firestore backend') ||
+    combined.includes('deadline-exceeded') ||
+    combined.includes('exceeded the deadline') ||
+    combined.includes('aborted')
   );
 }
 

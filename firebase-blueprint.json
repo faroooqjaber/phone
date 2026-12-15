@@ -74,6 +74,20 @@
         "adminSoundNotificationsEnabled": {
           "type": "boolean",
           "description": "Whether Admin smartphone plays sound alerts on new notifications."
+        },
+        "phonesHacked": {
+          "type": "boolean",
+          "description": "Global Anonymous blackout / phone hacking mode toggled by Admin."
+        },
+        "phonesHackedAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp when phone hacking mode was toggled."
+        },
+        "phonesHackedBy": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Admin actor who toggled phone hacking mode."
         }
       },
       "required": ["cityName", "commandPin", "googleSheetsCsvUrl"]
@@ -336,6 +350,32 @@
         },
         "soundNotificationsEnabled": {
           "type": "boolean"
+        },
+        "isJailed": {
+          "type": "boolean"
+        },
+        "jailReason": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "jailDurationMinutes": {
+          "type": "number"
+        },
+        "jailedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "jailEndsAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "jailedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "jailedByAgency": {
+          "type": "string",
+          "enum": ["justice", "admin", ""]
         },
         "createdAt": {
           "type": "string",

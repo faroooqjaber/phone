@@ -6,7 +6,7 @@ import {
   getDocs,
   increment,
   limit,
-  onSnapshot,
+  onSnapshot as firebaseOnSnapshot,
   orderBy,
   query,
   runTransaction,
@@ -14,6 +14,11 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
+  type DocumentReference,
+  type DocumentSnapshot,
+  type Query,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import {
   db,
@@ -334,6 +339,15 @@ function sanitizeSettings(s: SystemSettings): Record<string, unknown> {
   if (s.adminSoundNotificationsEnabled !== undefined) {
     base.adminSoundNotificationsEnabled = Boolean(s.adminSoundNotificationsEnabled);
   }
+  if (s.phonesHacked !== undefined) {
+    base.phonesHacked = Boolean(s.phonesHacked);
+  }
+  if (s.phonesHackedAt !== undefined) {
+    base.phonesHackedAt = clampStr(s.phonesHackedAt, 64);
+  }
+  if (s.phonesHackedBy !== undefined) {
+    base.phonesHackedBy = clampStr(s.phonesHackedBy, 120);
+  }
   return base;
 }
 
@@ -514,6 +528,27 @@ function sanitizeCitizen(c: Citizen): Record<string, unknown> {
   if (c.soundNotificationsEnabled !== undefined) {
     base.soundNotificationsEnabled = Boolean(c.soundNotificationsEnabled);
   }
+  if (c.isJailed !== undefined) {
+    base.isJailed = Boolean(c.isJailed);
+  }
+  if (c.jailReason !== undefined) {
+    base.jailReason = clampStr(c.jailReason, 400);
+  }
+  if (c.jailDurationMinutes !== undefined) {
+    base.jailDurationMinutes = Math.max(0, Math.min(525600, Math.round(Number(c.jailDurationMinutes) || 0)));
+  }
+  if (c.jailedAt !== undefined) {
+    base.jailedAt = clampStr(c.jailedAt, 64);
+  }
+  if (c.jailEndsAt !== undefined) {
+    base.jailEndsAt = clampStr(c.jailEndsAt, 64);
+  }
+  if (c.jailedBy !== undefined) {
+    base.jailedBy = clampStr(c.jailedBy, 120);
+  }
+  if (c.jailedByAgency === 'justice' || c.jailedByAgency === 'admin' || c.jailedByAgency === '') {
+    base.jailedByAgency = c.jailedByAgency;
+  }
   return base;
 }
 
@@ -541,6 +576,13 @@ function normalizeCitizenDoc(raw: Partial<Citizen>): Citizen {
     phoneLanguage: raw.phoneLanguage,
     phoneSetupCompleted: raw.phoneSetupCompleted,
     soundNotificationsEnabled: raw.soundNotificationsEnabled,
+    isJailed: Boolean(raw.isJailed),
+    jailReason: raw.jailReason ?? '',
+    jailDurationMinutes: typeof raw.jailDurationMinutes === 'number' ? raw.jailDurationMinutes : 0,
+    jailedAt: raw.jailedAt ?? '',
+    jailEndsAt: raw.jailEndsAt ?? '',
+    jailedBy: raw.jailedBy ?? '',
+    jailedByAgency: raw.jailedByAgency ?? '',
   };
 }
 
@@ -1746,8 +1788,8 @@ export async function ensureDatabaseSeeded(): Promise<void> {
         }
       }
     } catch (error) {
-      if (isFirestoreQuotaError(error)) {
-        console.warn('[ensureDatabaseSeeded] Firestore quota reached during admin check.');
+      if (isFirestoreQuotaError(error) || isFirestoreOfflineError(error)) {
+        console.warn('[ensureDatabaseSeeded] Firestore unavailable/quota reached during admin check.');
         return;
       }
       handleFirestoreError(error, OperationType.WRITE, 'accounts/acc-admin');
@@ -1845,8 +1887,8 @@ export async function ensureDatabaseSeeded(): Promise<void> {
         // ignore storage errors
       }
     } catch (error) {
-      if (isFirestoreQuotaError(error)) {
-        console.warn('[ensureDatabaseSeeded] Firestore quota reached during upgrade check.');
+      if (isFirestoreQuotaError(error) || isFirestoreOfflineError(error)) {
+        console.warn('[ensureDatabaseSeeded] Firestore unavailable/quota reached during upgrade check.');
         return;
       }
       handleFirestoreError(error, OperationType.WRITE, 'healthRanks');
@@ -1947,8 +1989,8 @@ export async function ensureDatabaseSeeded(): Promise<void> {
       // ignore storage errors
     }
   } catch (error) {
-    if (isFirestoreQuotaError(error)) {
-      console.warn('[ensureDatabaseSeeded] Firestore quota reached during fresh seed.');
+    if (isFirestoreQuotaError(error) || isFirestoreOfflineError(error)) {
+      console.warn('[ensureDatabaseSeeded] Firestore unavailable/quota reached during fresh seed.');
       return;
     }
     throw error;
@@ -2201,37 +2243,11 @@ export function subscribeToMdtDatabase(
         }, 4000)
       : null;
 
-  const onSnapError = (path: string, key?: string) => (err: unknown) => {
-    if (isFirestoreQuotaError(err)) {
-      if (!notifiedQuota) {
-        notifiedQuota = true;
-        console.warn(`[subscribeToMdtDatabase] Firestore quota exceeded on ${path}`);
-        onQuotaError?.(err);
-      }
-      if (key) {
-        readyKeys.add(key);
-        markReadyIfDone();
-      }
-      return;
-    }
-    if (isFirestoreOfflineError(err)) {
-      console.warn(`[subscribeToMdtDatabase] Firestore temporarily offline on ${path}`);
-      if (key) {
-        readyKeys.add(key);
-        markReadyIfDone();
-      }
-      return;
-    }
-    try {
-      handleFirestoreError(err, OperationType.GET, path);
-    } catch (wrapped) {
-      onFatalError(wrapped);
-    }
-  };
-
   const unsubs: (() => void)[] = [];
   let disposed = false;
   const waveTimers: number[] = [];
+  const retryCallbacks = new WeakMap<(err: unknown) => void, () => void>();
+
   const scheduleWave = (delayMs: number, fn: () => void) => {
     if (typeof window === 'undefined') {
       fn();
@@ -2242,6 +2258,105 @@ export function subscribeToMdtDatabase(
     }, delayMs);
     waveTimers.push(id);
   };
+
+  const onSnapError = (path: string, key?: string) => {
+    const handler = (err: unknown) => {
+      if (isFirestoreQuotaError(err)) {
+        if (!notifiedQuota) {
+          notifiedQuota = true;
+          console.warn(`[subscribeToMdtDatabase] Firestore quota exceeded on ${path}`);
+          onQuotaError?.(err);
+        }
+        if (key) {
+          readyKeys.add(key);
+          markReadyIfDone();
+        }
+        return;
+      }
+      if (isFirestoreOfflineError(err)) {
+        console.warn(`[subscribeToMdtDatabase] Transient Firestore error on ${path}; recovering listener.`);
+        if (key) {
+          readyKeys.add(key);
+          markReadyIfDone();
+        }
+        retryCallbacks.get(handler)?.();
+        return;
+      }
+      try {
+        handleFirestoreError(err, OperationType.GET, path);
+      } catch (wrapped) {
+        onFatalError(wrapped);
+      }
+    };
+    return handler;
+  };
+
+  function onSnapshot(
+    target: DocumentReference<DocumentData>,
+    onNext: (snap: DocumentSnapshot<DocumentData>) => void,
+    onErr: (err: unknown) => void
+  ): () => void;
+  function onSnapshot(
+    target: Query<DocumentData>,
+    onNext: (snap: QuerySnapshot<DocumentData>) => void,
+    onErr: (err: unknown) => void
+  ): () => void;
+  function onSnapshot(
+    target: DocumentReference<DocumentData> | Query<DocumentData>,
+    onNext:
+      | ((snap: DocumentSnapshot<DocumentData>) => void)
+      | ((snap: QuerySnapshot<DocumentData>) => void),
+    onErr: (err: unknown) => void
+  ): () => void {
+    let activeUnsub: (() => void) | null = null;
+    let listenerStopped = false;
+    let retries = 0;
+
+    const attach = () => {
+      if (disposed || listenerStopped) return;
+      if ('type' in target && target.type === 'document') {
+        activeUnsub = firebaseOnSnapshot(
+          target,
+          onNext as (snap: DocumentSnapshot<DocumentData>) => void,
+          onErr
+        );
+      } else {
+        activeUnsub = firebaseOnSnapshot(
+          target as Query<DocumentData>,
+          onNext as (snap: QuerySnapshot<DocumentData>) => void,
+          onErr
+        );
+      }
+    };
+
+    retryCallbacks.set(onErr, () => {
+      if (disposed || listenerStopped || retries >= 3 || typeof window === 'undefined') {
+        return;
+      }
+      retries += 1;
+      const delayMs = 1500 * retries;
+      const timerId = window.setTimeout(() => {
+        if (disposed || listenerStopped) return;
+        try {
+          activeUnsub?.();
+        } catch {
+          // ignore
+        }
+        attach();
+      }, delayMs);
+      waveTimers.push(timerId);
+    });
+
+    attach();
+    return () => {
+      listenerStopped = true;
+      try {
+        activeUnsub?.();
+      } catch {
+        // ignore
+      }
+    };
+  }
 
   unsubs.push(
     onSnapshot(
@@ -2370,6 +2485,7 @@ export function subscribeToMdtDatabase(
     )
   );
 
+  scheduleWave(180, () => {
   unsubs.push(
     onSnapshot(
       query(collection(db, 'assets'), orderBy('addedAt', 'desc'), limit(250)),
@@ -2510,7 +2626,9 @@ export function subscribeToMdtDatabase(
     )
   );
 
-  scheduleWave(120, () => {
+  });
+
+  scheduleWave(360, () => {
   unsubs.push(
     onSnapshot(
       query(collection(db, 'taghreedaProfiles'), limit(250)),
@@ -2642,7 +2760,7 @@ export function subscribeToMdtDatabase(
 
   });
 
-  scheduleWave(240, () => {
+  scheduleWave(540, () => {
   unsubs.push(
     onSnapshot(
       query(collection(db, 'gangs'), limit(150)),
@@ -2778,6 +2896,9 @@ export function subscribeToMdtDatabase(
     )
   );
 
+  });
+
+  scheduleWave(720, () => {
   unsubs.push(
     onSnapshot(
       query(collection(db, 'entityAccounts'), limit(150)),
@@ -2887,7 +3008,7 @@ export function subscribeToMdtDatabase(
 
   });
 
-  scheduleWave(360, () => {
+  scheduleWave(900, () => {
   unsubs.push(
     onSnapshot(
       query(collection(db, 'mapPins'), limit(250)),
@@ -3109,6 +3230,13 @@ export async function fsUpdateCitizen(
       | 'phoneLanguage'
       | 'phoneSetupCompleted'
       | 'soundNotificationsEnabled'
+      | 'isJailed'
+      | 'jailReason'
+      | 'jailDurationMinutes'
+      | 'jailedAt'
+      | 'jailEndsAt'
+      | 'jailedBy'
+      | 'jailedByAgency'
     >
   >,
   log?: OperationLog,
@@ -3152,6 +3280,31 @@ export async function fsUpdateCitizen(
   }
   if (updates.soundNotificationsEnabled !== undefined) {
     sanitized.soundNotificationsEnabled = Boolean(updates.soundNotificationsEnabled);
+  }
+  if (updates.isJailed !== undefined) {
+    sanitized.isJailed = Boolean(updates.isJailed);
+  }
+  if (updates.jailReason !== undefined) {
+    sanitized.jailReason = clampStr(updates.jailReason, 400);
+  }
+  if (updates.jailDurationMinutes !== undefined) {
+    sanitized.jailDurationMinutes = Math.max(0, Math.min(525600, Math.round(Number(updates.jailDurationMinutes) || 0)));
+  }
+  if (updates.jailedAt !== undefined) {
+    sanitized.jailedAt = clampStr(updates.jailedAt, 64);
+  }
+  if (updates.jailEndsAt !== undefined) {
+    sanitized.jailEndsAt = clampStr(updates.jailEndsAt, 64);
+  }
+  if (updates.jailedBy !== undefined) {
+    sanitized.jailedBy = clampStr(updates.jailedBy, 120);
+  }
+  if (
+    updates.jailedByAgency === 'justice' ||
+    updates.jailedByAgency === 'admin' ||
+    updates.jailedByAgency === ''
+  ) {
+    sanitized.jailedByAgency = updates.jailedByAgency;
   }
 
   const ops: BatchOp[] = [{ type: 'update', col: 'citizens', id: citizenId, data: sanitized }];

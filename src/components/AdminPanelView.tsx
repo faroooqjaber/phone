@@ -181,6 +181,7 @@ export interface AdminPanelViewProps {
     age: number;
     province: Province;
     password?: string;
+    phonePin?: string;
     jobId?: string;
     jobTitle?: string;
   }) => Citizen;
@@ -197,6 +198,7 @@ export interface AdminPanelViewProps {
       jobTitle?: string;
     }
   ) => void;
+  onDeleteCitizen?: (citizenId: string) => void;
   onOpenCitizen: (citizenId: string) => void;
   // Jobs & Applications
   jobs: JobDefinition[];
@@ -352,6 +354,13 @@ export interface AdminPanelViewProps {
     adminNote?: string;
   }) => Promise<string | null> | string | null;
   onDeleteTaxiDriverApplication?: (appId: string) => Promise<void> | void;
+  onSetCitizenJail?: (payload: {
+    citizenId: string;
+    isJailed: boolean;
+    reason?: string;
+    durationMinutes?: number;
+  }) => Promise<string | null> | string | null;
+  onTogglePhonesHacked?: (hacked: boolean) => void;
   controlledSubTab?: AdminSubTab;
   onSubTabChange?: (tab: AdminSubTab) => void;
   hideHeaderAndTabs?: boolean;
@@ -483,6 +492,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   taxiDriverApplications = [],
   onReviewTaxiDriverApplication,
   onDeleteTaxiDriverApplication,
+  onTogglePhonesHacked,
   controlledSubTab,
   onSubTabChange,
   hideHeaderAndTabs = false,
@@ -1014,6 +1024,48 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 onChange={handleImportJson}
                 className="hidden"
               />
+            </div>
+
+            <div className="pt-4 border-t border-slate-800 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-emerald-400 flex items-center gap-1.5">
+                    <Skull className="w-4 h-4" />
+                    <span>حدث تهكير الهواتف (الجماعة المجهولة وانقطاع الكهرباء)</span>
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-1">
+                    عند التفعيل، يظهر للمواطنين بعد إدخال رمز الـ PIN شاشة تهكير باللون الأسود والأخضر وتُقفل التطبيقات، مع استثناء حساب الأدمن لإلغاء الحدث في أي وقت.
+                  </p>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-bold shrink-0 ${
+                    settings.phonesHacked
+                      ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                      : 'bg-slate-800 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {settings.phonesHacked ? 'مُفعّل الآن' : 'متوقف'}
+                </span>
+              </div>
+
+              {onTogglePhonesHacked && (
+                <button
+                  type="button"
+                  onClick={() => onTogglePhonesHacked(!settings.phonesHacked)}
+                  className={`w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors ${
+                    settings.phonesHacked
+                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      : 'bg-rose-600 hover:bg-rose-500 text-white'
+                  }`}
+                >
+                  <Power className="w-4 h-4" />
+                  <span>
+                    {settings.phonesHacked
+                      ? 'إلغاء التهكير وإعادة الهواتف للوضع الطبيعي'
+                      : 'تهكير الهواتف'}
+                  </span>
+                </button>
+              )}
             </div>
 
             <div className="pt-4 border-t border-slate-800 space-y-2">

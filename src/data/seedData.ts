@@ -13,6 +13,7 @@ export const INITIAL_SEED_DATA: MDTDatabase = {
     citizenCreateAgencies: [],
     adminWallpaperId: 'ios-titanium',
     jobsInitialized: true,
+    phonesHacked: false,
   },
   provinces: [...DEFAULT_PROVINCES],
   jobs: [

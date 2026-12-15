@@ -21,6 +21,8 @@ import {
   EyeOff,
   IdCard,
   Receipt,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import {
   AgencyType,
@@ -41,7 +43,14 @@ import {
   WarrantSeverity,
   WarrantStatus,
 } from '../types/mdt';
-import { formatCurrency, formatDateTime, generateCitizenPassword, getCitizenFullName } from '../utils/mdtHelpers';
+import {
+  formatCurrency,
+  formatDateTime,
+  formatRemainingJailCountdown,
+  generateCitizenPassword,
+  getCitizenFullName,
+  isCitizenCurrentlyJailed,
+} from '../utils/mdtHelpers';
 import { AVATAR_PRESETS } from '../utils/phoneThemes';
 import {
   getCitizenStatusStyle,
@@ -134,6 +143,13 @@ interface CitizenProfileModalProps {
     reason: string;
   }) => Promise<string | null> | string | null;
   onSaveCitizenAvatar?: (citizenId: string, avatarUrl: string) => void;
+  canManageJail?: boolean;
+  onSetCitizenJail?: (payload: {
+    citizenId: string;
+    isJailed: boolean;
+    reason?: string;
+    durationMinutes?: number;
+  }) => Promise<string | null> | string | null;
   onNotify?: (type: 'success' | 'error' | 'info' | 'warning', text: string) => void;
 }
 
@@ -170,6 +186,8 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
   onDeleteHealthReport,
   onAddCityBill,
   onSaveCitizenAvatar,
+  canManageJail = false,
+  onSetCitizenJail,
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<
@@ -229,8 +247,16 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
   );
   const [billAmt, setBillAmt] = useState('250');
   const [billReason, setBillReason] = useState('');
+  const [showJailForm, setShowJailForm] = useState(false);
+  const [jailReasonInput, setJailReasonInput] = useState('');
+  const [jailDurationMinutesInput, setJailDurationMinutesInput] = useState(15);
 
   if (!citizen) return null;
+
+  const isCurrentlyJailed = isCitizenCurrentlyJailed(citizen);
+  const hasStrictJailAuthority =
+    Boolean(canManageJail && onSetCitizenJail) &&
+    (currentAgency === 'justice' || currentAgency === 'admin');
 
   const citizenRecords = records.filter((r) => r.citizenId === citizen.id);
   const citations = citizenRecords.filter((r) => r.type === 'citation');
@@ -431,13 +457,21 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
                       {cityName}
                     </span>
                   </div>
-                  <span
-                    className={`inline-flex items-center px-2.5 py-0.5 rounded-md border text-xs font-semibold shrink-0 ${getCitizenStatusStyle(
-                      citizen.generalStatus
-                    )}`}
-                  >
-                    {citizen.generalStatus}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isCurrentlyJailed && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border border-rose-500/45 bg-rose-500/15 text-xs font-bold text-rose-300">
+                        <Lock className="w-3 h-3" />
+                        <span>مسجون حالياً</span>
+                      </span>
+                    )}
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-md border text-xs font-semibold shrink-0 ${getCitizenStatusStyle(
+                        citizen.generalStatus
+                      )}`}
+                    >
+                      {citizen.generalStatus}
+                    </span>
+                  </div>
                 </div>
 
                 {/* ID Card Body: Citizen Photo / Default Silhouette + Civil Details */}
@@ -580,6 +614,26 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
                     )}
                   </div>
                 </div>
+
+                {isCurrentlyJailed && (
+                  <div className="relative z-10 px-4 sm:px-5 py-2.5 bg-rose-950/45 border-t border-rose-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 text-rose-200">
+                      <Lock className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                      <span className="font-bold">الحالة الجزائية: مسجون</span>
+                      <span className="text-rose-300/85">
+                        · السبب: {citizen.jailReason?.trim() || 'أمر قضائي / إداري'}
+                      </span>
+                      <span className="font-mono-tabular text-amber-300">
+                        · المتبقي: {formatRemainingJailCountdown(citizen.jailEndsAt)}
+                      </span>
+                    </div>
+                    {citizen.jailedBy && (
+                      <span className="text-[11px] text-rose-300/80">
+                        بواسطة: {citizen.jailedBy}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <form onSubmit={handleSaveIdentity} className="grid grid-cols-1 sm:grid-cols-5 gap-3">
@@ -799,6 +853,7 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
                     setShowWarrantForm(false);
                     setShowAssetForm(false);
                     setShowHealthForm(false);
+                    setShowJailForm(false);
                   }}
                   className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors"
                 >
@@ -806,7 +861,138 @@ export const CitizenProfileModal: React.FC<CitizenProfileModalProps> = ({
                   <span>إصدار فاتورة مالية</span>
                 </button>
               )}
+              {hasStrictJailAuthority && (
+                isCurrentlyJailed ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!onSetCitizenJail) return;
+                      const err = await onSetCitizenJail({
+                        citizenId: citizen.id,
+                        isJailed: false,
+                      });
+                      if (err) {
+                        onNotify?.('error', err);
+                      } else {
+                        setShowJailForm(false);
+                      }
+                    }}
+                    className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    <span>فك السجن (إفراج)</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowJailForm((v) => !v);
+                      setShowRecordForm(false);
+                      setShowWarrantForm(false);
+                      setShowAssetForm(false);
+                      setShowHealthForm(false);
+                      setShowBillForm(false);
+                    }}
+                    className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition-colors"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>سجن المواطن</span>
+                  </button>
+                )
+              )}
             </div>
+
+            {showJailForm && hasStrictJailAuthority && !isCurrentlyJailed && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!onSetCitizenJail) return;
+                  const err = await onSetCitizenJail({
+                    citizenId: citizen.id,
+                    isJailed: true,
+                    reason: jailReasonInput.trim() || 'تنفيذ أمر سجن قضائي / إداري',
+                    durationMinutes: Math.max(0, Number(jailDurationMinutesInput) || 0),
+                  });
+                  if (err) {
+                    onNotify?.('error', err);
+                  } else {
+                    setJailReasonInput('');
+                    setShowJailForm(false);
+                  }
+                }}
+                className="mt-4 p-4 rounded-lg bg-[#0B0F19] border border-rose-500/35 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-rose-400" />
+                    <span>تفعيل السجن على هاتف المواطن (بعد إدخال الـ PIN)</span>
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setShowJailForm(false)}
+                    className="text-xs text-slate-400 hover:text-white py-1 px-2"
+                  >
+                    إغلاق
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs text-slate-400 mb-1">سبب السجن</label>
+                    <input
+                      type="text"
+                      required
+                      value={jailReasonInput}
+                      onChange={(e) => setJailReasonInput(e.target.value)}
+                      placeholder="اذكر سبب السجن أو التهمة..."
+                      className="w-full min-h-[40px] px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      المدة بالدقائق (0 = مفتوح)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={525600}
+                      value={jailDurationMinutesInput}
+                      onChange={(e) => setJailDurationMinutesInput(Math.max(0, Number(e.target.value) || 0))}
+                      className="w-full min-h-[40px] px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-xs font-mono-tabular text-white"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { label: '5 د', mins: 5 },
+                      { label: '15 د', mins: 15 },
+                      { label: '30 د', mins: 30 },
+                      { label: '60 د', mins: 60 },
+                      { label: 'مفتوح حتى الإفراج', mins: 0 },
+                    ].map((preset) => (
+                      <button
+                        key={preset.mins}
+                        type="button"
+                        onClick={() => setJailDurationMinutesInput(preset.mins)}
+                        className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors ${
+                          jailDurationMinutesInput === preset.mins
+                            ? 'bg-rose-600 border-rose-500 text-white'
+                            : 'bg-[#111827] border-slate-700 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white"
+                  >
+                    تأكيد سجن المواطن
+                  </button>
+                </div>
+              </form>
+            )}
 
             {showBillForm && onAddCityBill && (
               <form

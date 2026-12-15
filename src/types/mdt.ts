@@ -193,6 +193,13 @@ export interface Citizen {
   phoneLanguage?: PhoneLanguage;
   phoneSetupCompleted?: boolean;
   soundNotificationsEnabled?: boolean;
+  isJailed?: boolean;
+  jailReason?: string;
+  jailDurationMinutes?: number;
+  jailedAt?: string;
+  jailEndsAt?: string;
+  jailedBy?: string;
+  jailedByAgency?: 'justice' | 'admin' | '';
 }
 
 export interface PoliceOfficer {
@@ -838,6 +845,9 @@ export interface SystemSettings {
   adminPhoneLanguage?: PhoneLanguage;
   adminSoundNotificationsEnabled?: boolean;
   jobsInitialized?: boolean;
+  phonesHacked?: boolean;
+  phonesHackedAt?: string;
+  phonesHackedBy?: string;
 }
 
 export interface MDTDatabase {

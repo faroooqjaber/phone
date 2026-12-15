@@ -116,7 +116,7 @@ import {
   WarrantSeverity,
   WarrantStatus,
 } from './types/mdt';
-import { isFirestoreQuotaError, waitForInitialConnection } from './firebase';
+import { isFirestoreOfflineError, isFirestoreQuotaError, waitForInitialConnection } from './firebase';
 import {
   EXCLUSIVE_ADMIN_PASSWORD,
   EXCLUSIVE_ADMIN_USERNAME,
@@ -132,6 +132,7 @@ import {
   generateUniqueNationalId,
   getCitizenFullName,
   getConversationId,
+  isCitizenCurrentlyJailed,
   parseBooleanFlag,
   parseCsvLines,
   parseDutyStatus,
@@ -310,6 +311,8 @@ import { SmartphoneFrame } from './components/phone/SmartphoneFrame';
 import { SmartphoneLoginScreen } from './components/phone/SmartphoneLoginScreen';
 import { PhoneLockScreen } from './components/phone/PhoneLockScreen';
 import { PhoneSetupWizard } from './components/phone/PhoneSetupWizard';
+import { PhoneHackedScreen } from './components/phone/PhoneHackedScreen';
+import { PhoneJailedScreen } from './components/phone/PhoneJailedScreen';
 import { PhoneHomeScreen } from './components/phone/PhoneHomeScreen';
 import { PhoneBankApp } from './components/phone/PhoneBankApp';
 import { PhoneMessagesApp } from './components/phone/PhoneMessagesApp';
@@ -721,6 +724,10 @@ export default function App() {
               notifyQuotaMode();
               return;
             }
+            if (isFirestoreOfflineError(err)) {
+              setIsCloudReady(true);
+              return;
+            }
             setFatalError(err instanceof Error ? err : new Error(String(err)));
           },
           () => {
@@ -731,6 +738,10 @@ export default function App() {
         if (!active) return;
         if (isFirestoreQuotaError(err)) {
           notifyQuotaMode();
+          return;
+        }
+        if (isFirestoreOfflineError(err)) {
+          setIsCloudReady(true);
           return;
         }
         setFatalError(err instanceof Error ? err : new Error(String(err)));
@@ -842,6 +853,84 @@ export default function App() {
     if (!activePhoneGangSupervisor) return 0;
     return db.gangs.filter((g) => activePhoneGangSupervisor.assignedGangIds.includes(g.id)).length;
   }, [activePhoneGangSupervisor, db.gangs]);
+
+  const [jailClockNow, setJailClockNow] = useState(() => Date.now());
+  const autoReleasedSentenceRef = useRef<string | null>(null);
+
+  const isAdminPhoneExempt = useMemo(
+    () =>
+      phoneSession?.kind === 'admin' ||
+      Boolean(
+        currentPhoneCitizen &&
+          db.accounts.some(
+            (a) => a.citizenId === currentPhoneCitizen.id && a.agency === 'admin' && a.active
+          )
+      ),
+    [phoneSession?.kind, currentPhoneCitizen, db.accounts]
+  );
+
+  const isPhoneHackedActiveForCitizen = Boolean(db.settings.phonesHacked) && !isAdminPhoneExempt;
+  const isPhoneCitizenCurrentlyJailed = Boolean(
+    phoneSession?.kind === 'citizen' &&
+      currentPhoneCitizen &&
+      isCitizenCurrentlyJailed(currentPhoneCitizen, jailClockNow)
+  );
+
+  const getCitizenRestrictionError = (): string | null => {
+    if (phoneSession?.kind === 'admin') return null;
+    if (isPhoneHackedActiveForCitizen) {
+      return 'الهاتف مخترق حالياً — النظام معطل مؤقتاً.';
+    }
+    if (isPhoneCitizenCurrentlyJailed) {
+      return 'أنت مسجون حالياً — هذه الخدمة محظورة حتى الإفراج.';
+    }
+    return null;
+  };
+
+  useEffect(() => {
+    if (!currentPhoneCitizen?.isJailed || !currentPhoneCitizen?.jailEndsAt) return;
+    const citizenId = currentPhoneCitizen.id;
+    const jailEndsAt = currentPhoneCitizen.jailEndsAt;
+    const endMs = Date.parse(jailEndsAt);
+    if (!Number.isFinite(endMs)) return;
+
+    const handleSentenceExpiryCheck = () => {
+      const now = Date.now();
+      setJailClockNow(now);
+      if (now < endMs) return;
+
+      const sentenceKey = `${citizenId}:${jailEndsAt}`;
+      if (autoReleasedSentenceRef.current === sentenceKey) return;
+      autoReleasedSentenceRef.current = sentenceKey;
+
+      const clearUpdates: Partial<Citizen> = {
+        isJailed: false,
+        jailReason: '',
+        jailDurationMinutes: 0,
+        jailedAt: '',
+        jailEndsAt: '',
+        jailedBy: '',
+        jailedByAgency: '',
+      };
+      setDb((prev) => {
+        const next: MDTDatabase = {
+          ...prev,
+          citizens: prev.citizens.map((c) => (c.id === citizenId ? { ...c, ...clearUpdates } : c)),
+        };
+        saveCachedCloudState(next, provinceDocs);
+        return next;
+      });
+      runCloudOp(
+        fsUpdateCitizen(citizenId, clearUpdates),
+        'تعذر تحديث انتهاء مدة السجن في السحابة.'
+      );
+      addToast('success', 'انتهت مدة السجن وتم فتح الهاتف تلقائياً.');
+    };
+
+    handleSentenceExpiryCheck();
+    const timer = window.setInterval(handleSentenceExpiryCheck, 1000);
+    return () => window.clearInterval(timer);
+  }, [currentPhoneCitizen?.id, currentPhoneCitizen?.isJailed, currentPhoneCitizen?.jailEndsAt]);
 
   useEffect(() => {
     soundEnabledRef.current =
@@ -1111,8 +1200,9 @@ export default function App() {
             tag: `msg-${msg.senderId}`,
             onClick: () => {
               setDeviceMode('phone');
-              setIsPhoneLocked(false);
-              setActivePhoneApp('messages');
+              if (!isPhoneHackedActiveForCitizen && !isPhoneCitizenCurrentlyJailed) {
+                setActivePhoneApp('messages');
+              }
             },
           });
         }
@@ -1138,8 +1228,9 @@ export default function App() {
             tag: `gmsg-${gmsg.groupId}`,
             onClick: () => {
               setDeviceMode('phone');
-              setIsPhoneLocked(false);
-              setActivePhoneApp('messages');
+              if (!isPhoneHackedActiveForCitizen && !isPhoneCitizenCurrentlyJailed) {
+                setActivePhoneApp('messages');
+              }
             },
           });
         }
@@ -1294,17 +1385,18 @@ export default function App() {
           body: st.title,
           accent: 'rose',
         });
-        showBrowserNotification({
-          title,
-          body: browserBody,
-          tag: `live-${st.id}`,
-          onClick: () => {
-            setDeviceMode('phone');
-            setIsPhoneLocked(false);
-            setActivePhoneApp('tikbook');
-          },
-        });
-      }
+          showBrowserNotification({
+            title,
+            body: browserBody,
+            tag: `live-${st.id}`,
+            onClick: () => {
+              setDeviceMode('phone');
+              if (!isPhoneHackedActiveForCitizen && !isPhoneCitizenCurrentlyJailed) {
+                setActivePhoneApp('tikbook');
+              }
+            },
+          });
+        }
 
       const isDirectReceivedInvite =
         st.status === 'live' &&
@@ -1336,8 +1428,9 @@ export default function App() {
           tag: `pk-invite-${st.id}`,
           onClick: () => {
             setDeviceMode('phone');
-            setIsPhoneLocked(false);
-            setActivePhoneApp('tikbook');
+            if (!isPhoneHackedActiveForCitizen && !isPhoneCitizenCurrentlyJailed) {
+              setActivePhoneApp('tikbook');
+            }
           },
         });
       }
@@ -1491,7 +1584,7 @@ export default function App() {
       return 'كلمة السر غير صحيحة.';
     }
     setPhoneSession({ kind: 'citizen', citizenId: citizen.id });
-    setIsPhoneLocked(false);
+    setIsPhoneLocked(Boolean(citizen.phoneSetupCompleted && citizen.phonePin));
     setActivePhoneApp('home');
     addToast('success', `تم فتح الهاتف: أهلاً ${getCitizenFullName(citizen)}`);
     return null;
@@ -1829,6 +1922,11 @@ export default function App() {
     content: string,
     imageUrl?: string
   ): string | null => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return restrictedErr;
+    }
     const identity = getPhoneSocialIdentity();
     if (!identity) return 'يجب تسجيل الدخول أولاً.';
     const author = db.taghreedaProfiles.find((p) => p.id === authorId);
@@ -1954,6 +2052,11 @@ export default function App() {
       onUploadProgress?: (pct: number, stage: string) => void;
     }
   ): Promise<string | null> => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return restrictedErr;
+    }
     const identity = getPhoneSocialIdentity();
     if (!identity) return 'يجب تسجيل الدخول أولاً.';
     const author = db.tikbookProfiles.find((p) => p.id === authorId);
@@ -3035,6 +3138,11 @@ export default function App() {
     amount: number,
     reason: string
   ): string | null => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return restrictedErr;
+    }
     if (!currentPhoneCitizen) return 'التحويل المباشر متاح لحسابات المواطنين.';
     const cleanTarget = recipientNationalId.trim();
     const recipient = db.citizens.find((c) => c.nationalId === cleanTarget);
@@ -3313,6 +3421,11 @@ export default function App() {
     text: string,
     replyTo?: { id: string; senderName: string; text: string }
   ) => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return;
+    }
     if (!currentPhoneCitizen) return;
     const receiver = db.citizens.find((c) => c.id === receiverCitizenId);
     if (!receiver) return;
@@ -4096,6 +4209,11 @@ export default function App() {
     amount: number,
     reason: string
   ): string | null => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return restrictedErr;
+    }
     if (!currentPhoneCitizen) return 'العملية متاحة لحسابات المواطنين.';
     const acc = db.entityAccounts.find((a) => a.id === entityAccountId);
     if (!acc) return 'الحساب المالي غير موجود.';
@@ -4157,6 +4275,11 @@ export default function App() {
     amount: number,
     reason: string
   ): string | null => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return restrictedErr;
+    }
     if (!currentPhoneCitizen) return 'العملية متاحة لحسابات المواطنين.';
     const acc = db.entityAccounts.find((a) => a.id === entityAccountId);
     if (!acc) return 'الحساب المالي غير موجود.';
@@ -4361,11 +4484,14 @@ export default function App() {
     age: number;
     province: Province;
     password?: string;
+    phonePin?: string;
     jobId?: string;
     jobTitle?: string;
   }): Citizen => {
     const nationalId = generateUniqueNationalId(db.citizens);
     const personalPassword = payload.password?.trim() || generateCitizenPassword();
+    const cleanPhonePin = payload.phonePin?.trim() ?? '';
+    const hasInitialPin = /^\d{4}$/.test(cleanPhonePin);
     const matchedJob = payload.jobId ? db.jobs.find((j) => j.id === payload.jobId) : undefined;
     const resolvedJobId = matchedJob ? matchedJob.id : '';
     const resolvedJobTitle =
@@ -4387,8 +4513,18 @@ export default function App() {
       avatarUrl: '',
       jobId: resolvedJobId,
       jobTitle: resolvedJobTitle,
+      ...(hasInitialPin
+        ? {
+            phonePin: cleanPhonePin,
+            phoneSetupCompleted: true,
+            phoneTheme: 'dark' as PhoneThemeMode,
+            phoneLanguage: 'ar' as PhoneLanguage,
+          }
+        : {}),
     };
-    if (!canManageCitizens) {
+    const canCreateAsAdminOrAuthorized =
+      phoneSession?.kind === 'admin' || currentUser?.agency === 'admin' || canManageCitizens;
+    if (!canCreateAsAdminOrAuthorized) {
       addToast('error', 'إضافة المواطنين متاحة حصراً للمسؤول العام والمخولين.');
       return newCitizen;
     }
@@ -4396,6 +4532,15 @@ export default function App() {
       'إضافة مواطن جديد',
       `${getCitizenFullName(newCitizen)} (الرقم الوطني: ${nationalId} — الوظيفة: ${resolvedJobTitle})`
     );
+    setDb((prev) => {
+      const next: MDTDatabase = {
+        ...prev,
+        citizens: [newCitizen, ...prev.citizens],
+        logs: [log, ...prev.logs].slice(0, 250),
+      };
+      saveCachedCloudState(next, provinceDocs);
+      return next;
+    });
     runCloudOp(fsCreateCitizen(newCitizen, log), 'تعذر حفظ المواطن في قاعدة البيانات السحابية.');
     addToast('success', `تم تسجيل المواطن برقم وطني: ${nationalId}`);
     return newCitizen;
@@ -5496,6 +5641,127 @@ export default function App() {
     addToast('success', 'تم حفظ إعدادات المدينة والأمان بنجاح.');
   };
 
+  const handleTogglePhonesHacked = (hacked: boolean) => {
+    const isAdminCaller = phoneSession?.kind === 'admin' || currentUser?.agency === 'admin';
+    if (!isAdminCaller) {
+      addToast('error', 'تفعيل أو إيقاف تهكير الهواتف متاح للأدمن فقط.');
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const actorName = phoneAdminAccount?.fullName ?? currentUser?.fullName ?? 'المسؤول العام';
+    const nextSettings: SystemSettings = {
+      ...db.settings,
+      phonesHacked: hacked,
+      phonesHackedAt: hacked ? nowIso : '',
+      phonesHackedBy: hacked ? actorName : '',
+    };
+    const log = makeLog(
+      hacked ? 'تفعيل تهكير الهواتف' : 'إلغاء تهكير الهواتف',
+      hacked
+        ? 'تم تفعيل حدث الجماعة المجهولة وانقطاع الكهرباء على هواتف المواطنين.'
+        : 'تم إيقاف التهكير وإعادة هواتف المواطنين للوضع الطبيعي فوراً.'
+    );
+    const nextDb: MDTDatabase = {
+      ...db,
+      settings: nextSettings,
+      logs: [log, ...db.logs].slice(0, 250),
+    };
+    setDb(nextDb);
+    saveCachedCloudState(nextDb, provinceDocs);
+    runCloudOp(fsUpdateSettings(nextSettings, log), 'تعذر تحديث حالة تهكير الهواتف في السحابة.');
+    addToast(
+      hacked ? 'warning' : 'success',
+      hacked
+        ? 'تم تفعيل وضع تهكير الهواتف وانقطاع الكهرباء على جميع المواطنين.'
+        : 'تم إلغاء التهكير وإعادة الهواتف للوضع الطبيعي فوراً.'
+    );
+  };
+
+  const handleSetCitizenJail = async (payload: {
+    citizenId: string;
+    isJailed: boolean;
+    reason?: string;
+    durationMinutes?: number;
+  }): Promise<string | null> => {
+    const isAdminCaller = phoneSession?.kind === 'admin' || currentUser?.agency === 'admin';
+    const isJusticeCaller = currentUser?.agency === 'justice';
+    if (!isAdminCaller && !isJusticeCaller) {
+      const errMsg = 'صلاحية السجن وفك السجن حصرية للقضاء والأدمن فقط.';
+      addToast('error', errMsg);
+      return errMsg;
+    }
+    const target = db.citizens.find((c) => c.id === payload.citizenId);
+    if (!target) {
+      return 'المواطن غير موجود.';
+    }
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const mins = payload.isJailed
+      ? Math.max(0, Math.min(10080, Math.round(Number(payload.durationMinutes) || 0)))
+      : 0;
+    const cleanReason = payload.isJailed
+      ? (payload.reason ?? '').trim() || 'قرار احتجاز قضائي'
+      : '';
+    const jailEndsAt =
+      payload.isJailed && mins > 0 ? new Date(nowMs + mins * 60_000).toISOString() : '';
+    const actorLabel = isAdminCaller
+      ? `${phoneAdminAccount?.fullName ?? currentUser?.fullName ?? 'المسؤول العام'} (الأدمن)`
+      : `${currentUser?.fullName ?? 'القضاء'} (${currentRankName || 'القضاء'})`;
+    const jailedByAgency: 'justice' | 'admin' | '' = payload.isJailed
+      ? isAdminCaller
+        ? 'admin'
+        : 'justice'
+      : '';
+
+    const updates: Partial<Citizen> = {
+      isJailed: payload.isJailed,
+      jailReason: cleanReason,
+      jailDurationMinutes: mins,
+      jailedAt: payload.isJailed ? nowIso : '',
+      jailEndsAt,
+      jailedBy: payload.isJailed ? actorLabel : '',
+      jailedByAgency,
+    };
+
+    const log = makeLog(
+      payload.isJailed ? 'سجن مواطن' : 'فك سجن مواطن',
+      payload.isJailed
+        ? `${getCitizenFullName(target)} (${target.nationalId}) — السبب: ${cleanReason}${
+            mins > 0 ? ` — المدة: ${mins} دقيقة` : ' — مفتوح حتى الإفراج'
+          }`
+        : `تم فك السجن والإفراج عن ${getCitizenFullName(target)} (${target.nationalId})`
+    );
+
+    const nextDb: MDTDatabase = {
+      ...db,
+      citizens: db.citizens.map((c) => (c.id === target.id ? { ...c, ...updates } : c)),
+      logs: [log, ...db.logs].slice(0, 250),
+    };
+    setDb(nextDb);
+    saveCachedCloudState(nextDb, provinceDocs);
+
+    try {
+      await fsUpdateCitizen(target.id, updates, log);
+    } catch (err) {
+      console.error('[handleSetCitizenJail]', err);
+      if (isFirestoreQuotaError(err)) {
+        addToast('error', 'تم بلوغ الحد اليومي المجاني لقاعدة البيانات، تعذر الحفظ السحابي.');
+        return 'تعذر الحفظ السحابي بسبب حد القراءة/الكتابة.';
+      }
+      const msg = err instanceof Error ? err.message : 'تعذر حفظ حالة السجن في السحابة.';
+      addToast('error', msg);
+      return msg;
+    }
+
+    addToast(
+      payload.isJailed ? 'warning' : 'success',
+      payload.isJailed
+        ? `تم سجن ${getCitizenFullName(target)} وحظر هاتفه بنجاح.`
+        : `تم فك السجن عن ${getCitizenFullName(target)} وإعادة تفعيل هاتفه.`
+    );
+    return null;
+  };
+
   const handleChangeAdminPassword = (newPassword: string) => {
     const adminAcc = db.accounts.find((a) => a.agency === 'admin');
     if (!adminAcc) return;
@@ -6277,6 +6543,11 @@ export default function App() {
     assetId: string,
     principalUsd: number
   ): Promise<string | null> => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return restrictedErr;
+    }
     if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
       return 'التداول متاح لحسابات المواطنين المرتبطة برصيد بنكي.';
     }
@@ -6412,6 +6683,11 @@ export default function App() {
     assetId: string,
     requestedQty: number
   ): Promise<string | null> => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return restrictedErr;
+    }
     if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
       return 'التداول متاح لحسابات المواطنين المرتبطة برصيد بنكي.';
     }
@@ -6672,6 +6948,11 @@ export default function App() {
     durationHours: number;
     imageUrl?: string;
   }): Promise<string | null> => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return restrictedErr;
+    }
     if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
       return 'نشر الإعلانات متاح لحسابات المواطنين المرتبطة بحساب بنكي.';
     }
@@ -6732,6 +7013,11 @@ export default function App() {
   };
 
   const handleBuyMarketFixed = async (listingId: string): Promise<string | null> => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return restrictedErr;
+    }
     if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
       return 'الشراء متاح لحسابات المواطنين المرتبطة برصيد بنكي.';
     }
@@ -6800,6 +7086,11 @@ export default function App() {
     listingId: string,
     bidAmount: number
   ): Promise<string | null> => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return restrictedErr;
+    }
     if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
       return 'المزايدة متاحة لحسابات المواطنين.';
     }
@@ -7079,6 +7370,11 @@ export default function App() {
   };
 
   const handlePayCityBill = async (billId: string): Promise<string | null> => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return restrictedErr;
+    }
     if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
       return 'السداد متاح من حساب المواطن البنكي.';
     }
@@ -7132,6 +7428,11 @@ export default function App() {
   };
 
   const handlePayCitationRecord = async (recordId: string): Promise<string | null> => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return restrictedErr;
+    }
     if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
       return 'السداد متاح من حساب المواطن البنكي.';
     }
@@ -7342,6 +7643,11 @@ export default function App() {
     suggestedPrice: number;
     notes?: string;
   }): Promise<string | null> => {
+    const restrictedErr = getCitizenRestrictionError();
+    if (restrictedErr) {
+      addToast('error', restrictedErr);
+      return restrictedErr;
+    }
     if (phoneSession?.kind !== 'citizen' || !currentPhoneCitizen) {
       return 'طلب التوصيل متاح لحسابات المواطنين.';
     }
@@ -8013,10 +8319,20 @@ export default function App() {
               ? 'City Official'
               : 'جهة رسمية';
 
+    const isPhoneHackedBlocked = isPhoneHackedActiveForCitizen;
+    const isPhoneCitizenJailed = isPhoneCitizenCurrentlyJailed;
+
     const handleNotificationClick = (notif: PhoneNotificationItem) => {
       if (notif.kind === 'toast') {
         setActiveBannerNotif(null);
-        if (notif.navigateOnClick && phoneSession && !needsPhoneSetup && !isPhoneLocked) {
+        if (
+          notif.navigateOnClick &&
+          phoneSession &&
+          !needsPhoneSetup &&
+          !isPhoneLocked &&
+          !isPhoneHackedBlocked &&
+          !isPhoneCitizenJailed
+        ) {
           if (notif.appId === 'gang_tablet') setGangTabletSupervisorLaunch(false);
           setActivePhoneApp(notif.appId);
         }
@@ -8026,7 +8342,13 @@ export default function App() {
         prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n))
       );
       setActiveBannerNotif(null);
-      if (phoneSession && !needsPhoneSetup && !isPhoneLocked) {
+      if (
+        phoneSession &&
+        !needsPhoneSetup &&
+        !isPhoneLocked &&
+        !isPhoneHackedBlocked &&
+        !isPhoneCitizenJailed
+      ) {
         if (notif.appId === 'ministry_bulletins') {
           if (currentUser && currentUser.agency !== 'admin') {
             setActiveTab('announcements');
@@ -8095,7 +8417,10 @@ export default function App() {
               onDeleteDepartment={handleDeleteDepartment}
               onCreateCitizen={handleCreateCitizen}
               onUpdateCitizen={handleUpdateCitizen}
+              onDeleteCitizen={handleDeleteCitizen}
               onOpenCitizen={(id) => setSelectedCitizenId(id)}
+              onSetCitizenJail={handleSetCitizenJail}
+              onTogglePhonesHacked={handleTogglePhonesHacked}
               onAddProvince={handleAddProvince}
               onUpdateProvince={handleUpdateProvince}
               onDeleteProvince={handleDeleteProvince}
@@ -8186,6 +8511,8 @@ export default function App() {
               canIssuePoliceWarrant={true}
               canDeleteRecords={true}
               canManageHealthReports={true}
+              canManageJail={true}
+              onSetCitizenJail={handleSetCitizenJail}
               onClose={() => setSelectedCitizenId(null)}
               onUpdateCitizen={handleUpdateCitizen}
               onAddRecord={handleAddRecord}
@@ -8217,7 +8544,14 @@ export default function App() {
       );
     }
 
-    if (phoneSession && !needsPhoneSetup && !isPhoneLocked && activePhoneApp === 'gang_tablet') {
+    if (
+      phoneSession &&
+      !needsPhoneSetup &&
+      !isPhoneLocked &&
+      !isPhoneHackedBlocked &&
+      !isPhoneCitizenJailed &&
+      activePhoneApp === 'gang_tablet'
+    ) {
       return (
         <div
           className="min-h-screen bg-[#04060D] flex flex-col items-center justify-center lg:p-4 xl:p-6"
@@ -8276,7 +8610,13 @@ export default function App() {
     }
 
     const showBrowserNotifPrompt =
-      Boolean(phoneSession && !needsPhoneSetup && !isPhoneLocked) &&
+      Boolean(
+        phoneSession &&
+          !needsPhoneSetup &&
+          !isPhoneLocked &&
+          !isPhoneHackedBlocked &&
+          !isPhoneCitizenJailed
+      ) &&
       isBrowserNotificationsSupported() &&
       browserNotifPerm === 'default' &&
       !dismissedNotifBanner;
@@ -8328,15 +8668,26 @@ export default function App() {
         )}
         <SmartphoneFrame
           cityName={db.settings.cityName}
-          showHomeBar={Boolean(phoneSession) && !needsPhoneSetup && !isPhoneLocked}
+          showHomeBar={Boolean(
+            phoneSession &&
+              !needsPhoneSetup &&
+              !isPhoneLocked &&
+              !isPhoneHackedBlocked &&
+              !isPhoneCitizenJailed
+          )}
           wideLayout={Boolean(
-            phoneSession && !needsPhoneSetup && !isPhoneLocked && activePhoneApp === 'investments'
+            phoneSession &&
+              !needsPhoneSetup &&
+              !isPhoneLocked &&
+              !isPhoneHackedBlocked &&
+              !isPhoneCitizenJailed &&
+              activePhoneApp === 'investments'
           )}
           theme={phoneTheme}
           language={phoneLanguage}
           timeFormat={phoneTimeFormat}
-          notifications={phoneNotifications}
-          activeBanner={activeBannerNotif}
+          notifications={isPhoneHackedBlocked || isPhoneCitizenJailed ? [] : phoneNotifications}
+          activeBanner={isPhoneHackedBlocked || isPhoneCitizenJailed ? null : activeBannerNotif}
           onDismissBanner={() => setActiveBannerNotif(null)}
           onClickNotification={handleNotificationClick}
           onClearNotifications={() => setPhoneNotifications([])}
@@ -8380,6 +8731,19 @@ export default function App() {
               timeFormat={phoneTimeFormat}
               onUnlock={() => setIsPhoneLocked(false)}
               onNotYouLogout={handlePhoneLogout}
+            />
+          ) : isPhoneHackedBlocked ? (
+            <PhoneHackedScreen
+              cityName={db.settings.cityName}
+              ownerNationalId={phoneOwnerNationalId}
+              hackedAt={db.settings.phonesHackedAt}
+              onLogout={handlePhoneLogout}
+            />
+          ) : isPhoneCitizenJailed && currentPhoneCitizen ? (
+            <PhoneJailedScreen
+              citizen={currentPhoneCitizen}
+              cityName={db.settings.cityName}
+              onLogout={handlePhoneLogout}
             />
           ) : activePhoneApp === 'home' ? (
             <PhoneHomeScreen
@@ -9377,6 +9741,8 @@ export default function App() {
             canIssuePoliceWarrant={canIssuePoliceWarrant}
             canDeleteRecords={canDeleteRecords}
             canManageHealthReports={canManageHealthReports}
+            canManageJail={isJustice}
+            onSetCitizenJail={handleSetCitizenJail}
             onClose={() => setSelectedCitizenId(null)}
             onUpdateCitizen={handleUpdateCitizen}
             onAddRecord={handleAddRecord}

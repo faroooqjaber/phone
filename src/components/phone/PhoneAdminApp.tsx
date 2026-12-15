@@ -27,14 +27,16 @@ import {
   Users,
   Wallet,
   X,
+  ZapOff,
 } from 'lucide-react';
 import { Citizen, PhoneLanguage, PhoneThemeMode } from '../../types/mdt';
 import { formatCurrency, getCitizenFullName } from '../../utils/mdtHelpers';
 import { AdminPanelView, AdminPanelViewProps, AdminSubTab } from '../AdminPanelView';
+import { AdminCitizensSection } from './AdminCitizensSection';
 import { AvatarBadge } from './AvatarBadge';
 import { CityLogo } from '../CityLogo';
 
-type AdminConsoleSection = 'overview' | 'citizen_pins' | AdminSubTab;
+type AdminConsoleSection = 'overview' | 'citizens' | 'citizen_pins' | AdminSubTab;
 
 interface PhoneAdminAppProps extends Omit<AdminPanelViewProps, 'controlledSubTab' | 'onSubTabChange' | 'hideHeaderAndTabs'> {
   adminName: string;
@@ -125,11 +127,16 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
         title: language === 'en' ? 'Citizens & Accounts' : 'المواطنون والحسابات',
         items: [
           {
-            id: 'depts_citizens',
-            label: 'المواطنون والأقسام',
-            icon: <Building2 className="w-4 h-4" />,
+            id: 'citizens',
+            label: language === 'en' ? 'Citizens' : 'المواطنون',
+            icon: <Users className="w-4 h-4" />,
             badge: stats.totalCitizens,
             badgeTone: 'indigo',
+          },
+          {
+            id: 'depts_citizens',
+            label: 'الأقسام الشرطية والمواطنون',
+            icon: <Building2 className="w-4 h-4" />,
           },
           {
             id: 'accounts',
@@ -591,6 +598,33 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
             isLight ? 'bg-[#F2F2F7]' : 'bg-[#070B14]'
           }`}
         >
+          {/* Persistent Phone Hacking Status Bar when Active */}
+          {adminProps.settings.phonesHacked && adminProps.onTogglePhonesHacked && (
+            <div className="max-w-6xl mx-auto mb-5 rounded-2xl border border-emerald-500/45 bg-[#041408] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg shadow-emerald-950/30">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
+                  <Skull className="w-5 h-5 text-emerald-400" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-black text-emerald-300">
+                    حدث تهكير الهواتف مفعّل الآن (انقطاع الكهرباء والشبكة)
+                  </p>
+                  <p className="text-[11px] text-emerald-200/80">
+                    جميع هواتف المواطنين تعرض شاشة التهكير بعد إدخال الـ PIN، بينما حساب الأدمن مستثنى بالكامل.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => adminProps.onTogglePhonesHacked?.(false)}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black inline-flex items-center justify-center gap-1.5 shrink-0 shadow transition-colors"
+              >
+                <ZapOff className="w-4 h-4" />
+                <span>إلغاء التهكير وإيقافه</span>
+              </button>
+            </div>
+          )}
+
           {activeSection === 'overview' && (
             <div className="space-y-6 max-w-6xl mx-auto">
               {/* Hero Summary Banner */}
@@ -629,21 +663,39 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                 </div>
 
                 <div className="flex flex-wrap gap-2 shrink-0">
+                  {adminProps.onTogglePhonesHacked && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        adminProps.onTogglePhonesHacked?.(!adminProps.settings.phonesHacked)
+                      }
+                      className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 shadow transition-colors ${
+                        adminProps.settings.phonesHacked
+                          ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                          : 'bg-rose-600 hover:bg-rose-500 text-white'
+                      }`}
+                    >
+                      <Skull className="w-4 h-4" />
+                      <span>
+                        {adminProps.settings.phonesHacked ? 'إلغاء التهكير' : 'تهكير الهواتف'}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSection('citizens')}
+                    className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 shadow transition-colors"
+                  >
+                    <Users className="w-4 h-4" />
+                    <span>المواطنون</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleSelectSection('citizen_pins')}
                     className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow transition-colors"
                   >
                     <Lock className="w-4 h-4" />
-                    <span>إدارة رموز PIN للمواطنين</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectSection('depts_citizens')}
-                    className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 shadow transition-colors"
-                  >
-                    <Users className="w-4 h-4" />
-                    <span>المواطنون</span>
+                    <span>إدارة رموز PIN</span>
                   </button>
                 </div>
               </div>
@@ -751,6 +803,15 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {(
                     [
+                      {
+                        id: 'citizens',
+                        title: 'المواطنون',
+                        desc: 'إضافة وتعديل وحذف المواطنين، السجن والإفراج، ونسخ بيانات أي مواطن بضغطة زر.',
+                        icon: <Users className={`w-5 h-5 ${isLight ? 'text-indigo-600' : 'text-indigo-400'}`} />,
+                        accent: isLight
+                          ? 'border-indigo-200 hover:border-indigo-400'
+                          : 'border-indigo-500/30 hover:border-indigo-400/60',
+                      },
                       {
                         id: 'citizen_pins',
                         title: 'إدارة رموز القفل (PIN)',
@@ -1109,8 +1170,27 @@ export const PhoneAdminApp: React.FC<PhoneAdminAppProps> = ({
             </div>
           )}
 
+          {/* Dedicated Citizens CRUD & Copy Section */}
+          {activeSection === 'citizens' && (
+            <AdminCitizensSection
+              cityName={adminProps.settings.cityName}
+              citizens={adminProps.citizens}
+              provinces={adminProps.provinces}
+              jobs={adminProps.jobs}
+              isLight={isLight}
+              onCreateCitizen={adminProps.onCreateCitizen}
+              onUpdateCitizen={adminProps.onUpdateCitizen}
+              onDeleteCitizen={adminProps.onDeleteCitizen}
+              onOpenCitizen={adminProps.onOpenCitizen}
+              onAdminUpdateCitizenPin={adminProps.onAdminUpdateCitizenPin}
+              onSetCitizenJail={adminProps.onSetCitizenJail}
+            />
+          )}
+
           {/* Embedded AdminPanelView Sections (kept in dark scoped panel for guaranteed contrast) */}
-          {activeSection !== 'overview' && activeSection !== 'citizen_pins' && (
+          {activeSection !== 'overview' &&
+            activeSection !== 'citizen_pins' &&
+            activeSection !== 'citizens' && (
             <div
               className={
                 isLight

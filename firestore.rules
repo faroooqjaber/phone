@@ -30,7 +30,7 @@ service cloud.firestore {
     match /settings/{settingId} {
       function isValidSystemSettings(data) {
         return data.keys().hasAll(['cityName', 'commandPin', 'googleSheetsCsvUrl']) &&
-          data.keys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized', 'cityMapUrl', 'adminPhonePin', 'adminPhoneTheme', 'adminPhoneLanguage', 'adminSoundNotificationsEnabled']) &&
+          data.keys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized', 'cityMapUrl', 'adminPhonePin', 'adminPhoneTheme', 'adminPhoneLanguage', 'adminSoundNotificationsEnabled', 'phonesHacked', 'phonesHackedAt', 'phonesHackedBy']) &&
           isNonEmptyStr(data.commandPin, 32) &&
           (!('healthCommandPin' in data) || isNonEmptyStr(data.healthCommandPin, 32)) &&
           isBoundedStr(data.googleSheetsCsvUrl, 1000) &&
@@ -39,12 +39,15 @@ service cloud.firestore {
           (!('cityMapUrl' in data) || isBoundedStr(data.cityMapUrl, 450000)) &&
           (!('adminPhoneTheme' in data) || data.adminPhoneTheme in ['dark', 'light']) &&
           (!('adminPhoneLanguage' in data) || data.adminPhoneLanguage in ['ar', 'en']) &&
-          (!('adminSoundNotificationsEnabled' in data) || data.adminSoundNotificationsEnabled is bool);
+          (!('adminSoundNotificationsEnabled' in data) || data.adminSoundNotificationsEnabled is bool) &&
+          (!('phonesHacked' in data) || data.phonesHacked is bool) &&
+          (!('phonesHackedAt' in data) || isBoundedStr(data.phonesHackedAt, 64)) &&
+          (!('phonesHackedBy' in data) || isBoundedStr(data.phonesHackedBy, 120));
       }
       allow get: if settingId == 'main';
       allow create: if settingId == 'main' && isValidSystemSettings(request.resource.data);
       allow update: if settingId == 'main' && isValidSystemSettings(request.resource.data) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized', 'cityMapUrl', 'adminPhonePin', 'adminPhoneTheme', 'adminPhoneLanguage', 'adminSoundNotificationsEnabled']);
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cityName', 'cityLogoUrl', 'commandPin', 'healthCommandPin', 'googleSheetsCsvUrl', 'citizenCreateAgencies', 'adminAvatarUrl', 'adminWallpaperId', 'jobsInitialized', 'cityMapUrl', 'adminPhonePin', 'adminPhoneTheme', 'adminPhoneLanguage', 'adminSoundNotificationsEnabled', 'phonesHacked', 'phonesHackedAt', 'phonesHackedBy']);
     }
 
     match /provinces/{provinceId} {
@@ -179,7 +182,7 @@ service cloud.firestore {
     match /citizens/{citizenId} {
       function isValidCitizen(data) {
         return data.keys().hasAll(['id', 'firstName', 'secondName', 'age', 'province', 'nationalId', 'generalStatus', 'createdAt']) &&
-          data.keys().hasOnly(['id', 'firstName', 'secondName', 'age', 'province', 'nationalId', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps', 'jobId', 'jobTitle', 'phonePin', 'phoneTheme', 'phoneLanguage', 'phoneSetupCompleted', 'soundNotificationsEnabled', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'firstName', 'secondName', 'age', 'province', 'nationalId', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps', 'jobId', 'jobTitle', 'phonePin', 'phoneTheme', 'phoneLanguage', 'phoneSetupCompleted', 'soundNotificationsEnabled', 'isJailed', 'jailReason', 'jailDurationMinutes', 'jailedAt', 'jailEndsAt', 'jailedBy', 'jailedByAgency', 'createdAt']) &&
           isValidId(data.id) &&
           data.age is number && data.age >= 1 && data.age <= 150 &&
           isNonEmptyStr(data.province, 80) &&
@@ -198,6 +201,13 @@ service cloud.firestore {
           (!('phoneLanguage' in data) || data.phoneLanguage in ['ar', 'en']) &&
           (!('phoneSetupCompleted' in data) || data.phoneSetupCompleted is bool) &&
           (!('soundNotificationsEnabled' in data) || data.soundNotificationsEnabled is bool) &&
+          (!('isJailed' in data) || data.isJailed is bool) &&
+          (!('jailReason' in data) || isBoundedStr(data.jailReason, 400)) &&
+          (!('jailDurationMinutes' in data) || (data.jailDurationMinutes is number && data.jailDurationMinutes >= 0 && data.jailDurationMinutes <= 525600)) &&
+          (!('jailedAt' in data) || isBoundedStr(data.jailedAt, 64)) &&
+          (!('jailEndsAt' in data) || isBoundedStr(data.jailEndsAt, 64)) &&
+          (!('jailedBy' in data) || isBoundedStr(data.jailedBy, 120)) &&
+          (!('jailedByAgency' in data) || data.jailedByAgency in ['justice', 'admin', '']) &&
           isNonEmptyStr(data.createdAt, 64);
       }
       allow get: if isValidId(citizenId);
@@ -207,7 +217,7 @@ service cloud.firestore {
         request.resource.data.id == resource.data.id &&
         request.resource.data.nationalId == resource.data.nationalId &&
         request.resource.data.createdAt == resource.data.createdAt &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['firstName', 'secondName', 'age', 'province', 'jobId', 'jobTitle', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps', 'phonePin', 'phoneTheme', 'phoneLanguage', 'phoneSetupCompleted', 'soundNotificationsEnabled']);
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['firstName', 'secondName', 'age', 'province', 'jobId', 'jobTitle', 'generalStatus', 'password', 'balance', 'mdtInstalled', 'avatarUrl', 'wallpaperId', 'installedApps', 'phonePin', 'phoneTheme', 'phoneLanguage', 'phoneSetupCompleted', 'soundNotificationsEnabled', 'isJailed', 'jailReason', 'jailDurationMinutes', 'jailedAt', 'jailEndsAt', 'jailedBy', 'jailedByAgency']);
       allow delete: if isValidId(citizenId);
     }
 

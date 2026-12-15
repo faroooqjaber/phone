@@ -111,6 +111,59 @@ export function getCitizenFullName(citizen?: Citizen | null): string {
   return `${citizen.firstName} ${citizen.secondName}`.trim();
 }
 
+export function isCitizenCurrentlyJailed(
+  citizen?: Citizen | null,
+  nowMs: number = Date.now()
+): boolean {
+  if (!citizen || !citizen.isJailed) return false;
+  if (citizen.jailEndsAt && citizen.jailEndsAt.trim()) {
+    const endMs = Date.parse(citizen.jailEndsAt);
+    if (Number.isFinite(endMs) && nowMs >= endMs) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function formatRemainingJailCountdown(jailEndsAt?: string, nowMs: number = Date.now()): string {
+  if (!jailEndsAt || !jailEndsAt.trim()) return 'مفتوح حتى الإفراج';
+  const endMs = Date.parse(jailEndsAt);
+  if (!Number.isFinite(endMs)) return 'مفتوح حتى الإفراج';
+  const diffSec = Math.max(0, Math.floor((endMs - nowMs) / 1000));
+  const hrs = Math.floor(diffSec / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  const secs = diffSec % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (hrs > 0) return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  return `${pad(mins)}:${pad(secs)}`;
+}
+
+export function formatCitizenDataForCopy(citizen: Citizen, cityName?: string): string {
+  const fullName = getCitizenFullName(citizen);
+  const jailed = isCitizenCurrentlyJailed(citizen);
+  const jailText = jailed
+    ? `مسجون (${citizen.jailReason?.trim() || 'بدون سبب محدد'}${
+        citizen.jailDurationMinutes && citizen.jailDurationMinutes > 0
+          ? ` — ${citizen.jailDurationMinutes} دقيقة`
+          : ' — مفتوح حتى الإفراج'
+      })`
+    : 'غير مسجون';
+  return [
+    `بطاقة بيانات المواطن${cityName ? ` — ${cityName}` : ''}`,
+    '────────────────────────',
+    `الاسم الكامل: ${fullName}`,
+    `الرقم الوطني: ${citizen.nationalId}`,
+    `كلمة السر الموحدة: ${citizen.password?.trim() || 'غير محددة'}`,
+    `رمز قفل الهاتف (PIN): ${citizen.phonePin?.trim() || 'غير مُعيّن'}`,
+    `العمر: ${citizen.age} سنة`,
+    `المحافظة: ${citizen.province}`,
+    `الوظيفة: ${citizen.jobTitle?.trim() || 'مواطن / بدون وظيفة'}`,
+    `الحالة العامة: ${citizen.generalStatus}`,
+    `الرصيد البنكي: ${formatCurrency(citizen.balance ?? 0)}`,
+    `حالة السجن: ${jailText}`,
+  ].join('\n');
+}
+
 export function getConversationId(idA: string, idB: string): string {
   return [idA, idB].sort().join('__');
 }
