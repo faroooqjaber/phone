@@ -1852,6 +1852,33 @@
         "updatedAt": { "type": "string", "minLength": 1, "maxLength": 64 }
       },
       "required": ["id", "ownerId", "ownerType", "title", "content", "checklist", "isPinned", "colorTag", "createdAt", "updatedAt"]
+    },
+    "DarkChatRoom": {
+      "title": "DarkChatRoom",
+      "description": "Encrypted invite-code room for Dark Chat storing only code, anonymous creator alias, and activity timestamps.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 6, "maxLength": 12, "pattern": "^[A-Z0-9]+$" },
+        "createdByAlias": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "lastActivityAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "code", "createdByAlias", "createdAt", "lastActivityAt"]
+    },
+    "DarkChatMessage": {
+      "title": "DarkChatMessage",
+      "description": "Anonymous message inside an encrypted Dark Chat room with no real identity or read-receipt fields.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderAlias": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "kind": { "type": "string", "enum": ["user", "system"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id", "roomId", "senderAlias", "kind", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -2122,6 +2149,14 @@
     "/citizenNotes/{noteId}": {
       "schema": { "$ref": "#/entities/CitizenNote" },
       "description": "Citizen and Admin Apple Notes records and checklists."
+    },
+    "/darkChatRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/DarkChatRoom" },
+      "description": "Invite-only encrypted Dark Chat room metadata accessed directly by room code."
+    },
+    "/darkChatRooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DarkChatMessage" },
+      "description": "Anonymous Dark Chat room messages scoped to an active room."
     }
   }
 }

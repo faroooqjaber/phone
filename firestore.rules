@@ -1356,5 +1356,52 @@ service cloud.firestore {
         request.resource.data.createdAt == resource.data.createdAt &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'content', 'checklist', 'isPinned', 'colorTag', 'updatedAt']);
     }
+
+    match /darkChatRooms/{roomId} {
+      function isValidDarkChatRoom(data) {
+        return data.keys().hasAll(['id', 'code', 'createdByAlias', 'createdAt', 'lastActivityAt']) &&
+          data.keys().hasOnly(['id', 'code', 'createdByAlias', 'createdAt', 'lastActivityAt']) &&
+          isValidId(data.id) &&
+          data.code is string && data.code.matches('^[A-Z0-9]{6,12}$') &&
+          isNonEmptyStr(data.createdByAlias, 32) &&
+          isNonEmptyStr(data.createdAt, 64) &&
+          isNonEmptyStr(data.lastActivityAt, 64);
+      }
+      allow get: if isValidId(roomId);
+      allow create: if isValidId(roomId) &&
+        isValidDarkChatRoom(request.resource.data) &&
+        request.resource.data.id == roomId &&
+        roomId == 'dc_' + request.resource.data.code;
+      allow update: if isValidId(roomId) &&
+        isValidDarkChatRoom(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.code == resource.data.code &&
+        request.resource.data.createdByAlias == resource.data.createdByAlias &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastActivityAt']);
+
+      match /messages/{messageId} {
+        function isValidDarkChatMessage(data) {
+          return data.keys().hasAll(['id', 'roomId', 'senderAlias', 'kind', 'text', 'createdAt']) &&
+            data.keys().hasOnly(['id', 'roomId', 'senderAlias', 'kind', 'text', 'createdAt']) &&
+            isValidId(data.id) &&
+            isValidId(data.roomId) &&
+            isNonEmptyStr(data.senderAlias, 32) &&
+            data.kind in ['user', 'system'] &&
+            isNonEmptyStr(data.text, 500) &&
+            isNonEmptyStr(data.createdAt, 64);
+        }
+        allow get: if isValidId(roomId) && isValidId(messageId) &&
+          exists(/databases/$(database)/documents/darkChatRooms/$(roomId));
+        allow list: if isValidId(roomId) && request.time != null &&
+          request.query.limit <= 60 &&
+          exists(/databases/$(database)/documents/darkChatRooms/$(roomId));
+        allow create: if isValidId(roomId) && isValidId(messageId) &&
+          exists(/databases/$(database)/documents/darkChatRooms/$(roomId)) &&
+          isValidDarkChatMessage(request.resource.data) &&
+          request.resource.data.id == messageId &&
+          request.resource.data.roomId == roomId;
+      }
+    }
   }
 }

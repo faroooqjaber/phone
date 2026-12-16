@@ -1,0 +1,219 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+    --font-display: 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
+  }
+
+  html, body {
+    font-family: var(--font-sans);
+    background-color: #0B0F19;
+    color: #F1F5F9;
+    max-width: 100%;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Clean custom dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0B0F19;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1E293B;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}
+
+@layer utilities {
+  .wallpaper-photo-base {
+    background-color: #05070d;
+  }
+}
+
+@keyframes iosJiggle {
+  0%, 100% {
+    transform: rotate(-1.3deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(1.3deg) translateY(-1px);
+  }
+}
+
+@keyframes floatHeartUp {
+  0% {
+    transform: translateY(0) scale(0.75) rotate(-8deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(-28px) scale(1.1) rotate(6deg);
+  }
+  55% {
+    opacity: 0.95;
+    transform: translateY(-120px) scale(1) rotate(-10deg);
+  }
+  100% {
+    transform: translateY(-220px) scale(1.25) rotate(8deg);
+    opacity: 0;
+  }
+}
+
+@keyframes giftBurst {
+  0% {
+    transform: scale(0.55) translateY(20px);
+    opacity: 0;
+  }
+  20% {
+    transform: scale(1.08) translateY(0px);
+    opacity: 1;
+  }
+  80% {
+    transform: scale(1) translateY(-4px);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.92) translateY(-14px);
+    opacity: 0;
+  }
+}
+
+@keyframes pinShake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
+}
+
+@keyframes notifDrop {
+  0% {
+    transform: translateY(-24px) scale(0.95);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-ios-jiggle {
+  animation: iosJiggle 0.28s infinite ease-in-out;
+}
+
+.animate-float-heart {
+  animation: floatHeartUp 2.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-gift-burst {
+  animation: giftBurst 3.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-pin-shake {
+  animation: pinShake 0.36s ease-in-out;
+}
+
+.animate-notif-drop {
+  animation: notifDrop 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes hackerGlitchShift {
+  0%, 72%, 100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  74% {
+    transform: translate3d(-3px, 1px, 0);
+    opacity: 0.92;
+  }
+  76% {
+    transform: translate3d(3px, -1px, 0);
+    opacity: 0.78;
+  }
+  78% {
+    transform: translate3d(-2px, 0, 0);
+    opacity: 0.95;
+  }
+  80% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes hackerScanlineSweep {
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(1000%);
+  }
+}
+
+@keyframes hackerFlicker {
+  0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% {
+    opacity: 1;
+  }
+  20%, 24%, 55% {
+    opacity: 0.72;
+  }
+}
+
+.hacker-pixel-grid {
+  background-image:
+    linear-gradient(rgba(34, 197, 94, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 197, 94, 0.08) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+
+.hacker-crt-scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(0, 255, 102, 0.055) 3px,
+    rgba(0, 0, 0, 0.35) 4px
+  );
+}
+
+.animate-hacker-glitch {
+  animation: hackerGlitchShift 2.8s steps(2, end) infinite;
+}
+
+.animate-hacker-scanline {
+  animation: hackerScanlineSweep 4.6s linear infinite;
+}
+
+.animate-hacker-flicker {
+  animation: hackerFlicker 5.5s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-hacker-glitch,
+  .animate-hacker-scanline,
+  .animate-hacker-flicker {
+    animation: none !important;
+  }
+}
